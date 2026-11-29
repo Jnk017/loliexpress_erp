@@ -132,7 +132,7 @@ class DocumentService {
       final response = await _client
           .from('document_attachments')
           .select('*')
-          .eq('uploaded_by', user.id)
+          .inFilter('entity_type', ['invoice', 'delivery'])
           .order('uploaded_at', ascending: false);
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {

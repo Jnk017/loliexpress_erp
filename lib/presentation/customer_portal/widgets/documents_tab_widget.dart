@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
@@ -17,6 +18,7 @@ class _DocumentsTabWidgetState extends State<DocumentsTabWidget> {
   String _selectedFilter = 'all';
   final TextEditingController _searchController = TextEditingController();
   bool _isLoading = true;
+  bool _isDownloading = false;
   String? _error;
 
   List<Map<String, dynamic>> _documents = [];
@@ -308,7 +310,7 @@ class _DocumentsTabWidgetState extends State<DocumentsTabWidget> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          document['id'],
+                          document['fileName'] as String? ?? document['id'] as String,
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
@@ -394,7 +396,7 @@ class _DocumentsTabWidgetState extends State<DocumentsTabWidget> {
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () => _downloadDocument(document),
+                      onPressed: _isDownloading ? null : () => _downloadDocument(document),
                       icon: CustomIconWidget(
                         iconName: 'download',
                         color: theme.colorScheme.primary,
@@ -520,7 +522,8 @@ class _DocumentsTabWidgetState extends State<DocumentsTabWidget> {
     if (_searchController.text.isNotEmpty) {
       final query = _searchController.text.toLowerCase();
       filtered = filtered.where((doc) {
-        return (doc['id'] as String).toLowerCase().contains(query) ||
+        return (doc['fileName'] as String? ?? '').toLowerCase().contains(query) ||
+            (doc['id'] as String).toLowerCase().contains(query) ||
             (doc['amount'] as String).toLowerCase().contains(query) ||
             (doc['typeLabel'] as String).toLowerCase().contains(query);
       }).toList();
@@ -652,13 +655,26 @@ class _DocumentsTabWidgetState extends State<DocumentsTabWidget> {
     );
   }
 
-  void _downloadDocument(Map<String, dynamic> document) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Téléchargement de ${document['id']} en cours...'),
-        duration: const Duration(seconds: 2),
-      ),
-    );
+  Future<void> _downloadDocument(Map<String, dynamic> document) async {
+    if (_isDownloading) return;
+    setState(() => _isDownloading = true);
+    try {
+      final bytes = await DocumentService().downloadDocument(
+        document['filePath'] as String,
+      );
+      if (!mounted) return;
+      await FilePicker.platform.saveFile(
+        fileName: document['fileName'] as String,
+        bytes: bytes,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Impossible de télécharger ce document.')),
+      );
+    } finally {
+      if (mounted) setState(() => _isDownloading = false);
+    }
   }
 
   void _shareDocument(Map<String, dynamic> document) {
