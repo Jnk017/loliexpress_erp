@@ -34,3 +34,5 @@
 - [Planification et remise Flutter Web sur Gate](delivery-web.json) pour `e7650ef`. Planification et remise HTTP 200, commande et livraison livrées, stock de 3 à 2 et un seul mouvement de remise. Build Web release réussi et 19 tests Flutter réussis.
 
 - [Menus des tableaux de bord](dashboard-menu-results.json) et [scénario Chromium](test_dashboard_menus_web.py). 8 connexions, 37 ouvertures et trois familles de mutations vérifiées sur Gate. [Contrôle SQL de la politique magasinier](verify_warehouse_product_lookup.sql).
+
+- [Opérations internes sur Gate](internal-operations-results.json). Scénarios Chromium [documents B2B](test_b2b_download_web.py), [dépenses](test_expense_web.py) et [stock](test_stock_operations_web.py). [Contrôle SQL des droits comptable](verify_accountant_expense_queue.sql).

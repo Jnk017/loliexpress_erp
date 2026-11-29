@@ -113,3 +113,9 @@ Les menus testés couvrent l’administrateur, le commercial, le comptable, l’
 La migration 032 autorise la lecture des articles actifs par le magasinier. Le prix d’achat reste exclu par la migration 030. Le code-barres saisi depuis Flutter produit HTTP 201 et un scan rattaché à l’article et à l’opérateur. Les essais B2B ont persisté deux lectures isolées et deux tickets privés. Les fixtures actives ont été retirées.
 
 Restent notamment à vérifier les opérations de facturation, d’encaissement, de dépenses, de stock hors scan et les téléchargements B2B à partir de fixtures dédiées. Le contrôle caméra Android reste ouvert. L’historique visuel du scanner contient encore des exemples statiques. Les preuves antérieures d’achat, de commande commerciale et de remise restent référencées séparément.
+
+### Opérations internes après 034
+
+Les migrations 033 et 034 sont appliquées sur Gate. La première relie le téléchargement Flutter aux documents privés d’une facture ou livraison du client. La recette Chromium a utilisé deux bons de livraison de test et a contrôlé les octets reçus et l’isolation des métadonnées et objets. La seconde rend les dépenses approuvées lisibles par le comptable et conserve le paiement dans la RPC transactionnelle. La recette de 15 CDF est persistée et la caisse est rapprochée. Le transfert de trois unités et l’écart d’inventaire de moins une unité sont rapprochés avec le journal. Les fixtures opérationnelles ont été retirées. [Résultats](internal-operations-results.json).
+
+L’émission de facture et l’encaissement client ont été rejoués avec des transactions SQL annulées. Leur recette Chromium reste à exécuter avec les lignes immuables sur une cible jetable. Les bons B2B ont été téléchargés depuis Chromium. La recette Android reste ouverte.
