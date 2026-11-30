@@ -42,7 +42,6 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
   // Invoice Data
   String _invoiceNumber = '';
   String? _draftId;
-  String? _selectedCustomer;
   Map<String, dynamic>? _selectedCustomerData;
   DateTime _issueDate = DateTime.now();
   DateTime _dueDate = DateTime.now().add(const Duration(days: 30));
@@ -608,7 +607,6 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
     if (selected != null) {
       setState(() {
         _selectedCustomerData = selected;
-        _selectedCustomer = selected['name'] as String;
         _paymentDays = selected['paymentTerms'] as int;
         _dueDate = _issueDate.add(Duration(days: _paymentDays));
         _termsController.text =
@@ -1075,7 +1073,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
   Future<void> _saveDraft() async {
     if (_isProcessing) return;
     if (!_validateDeliveryFee()) return;
-    if (_selectedCustomer == null) {
+    final customerId = _selectedCustomerData?['id'] as String?;
+    if (customerId == null) {
       _showErrorSnackBar('Veuillez sélectionner un client');
       return;
     }
@@ -1089,7 +1088,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
     try {
       final result = await Supabase.instance.client.rpc('save_invoice_draft', params: {
         'p_draft_id': _draftId,
-        'p_customer_id': _selectedCustomer,
+        'p_customer_id': customerId,
         'p_currency': _currency,
         'p_payload': {
           'issue_date': _issueDate.toIso8601String(),
@@ -1118,7 +1117,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
 
   Future<void> _generatePDF() async {
     if (_isProcessing || !_validateDeliveryFee()) return;
-    if (_selectedCustomer == null) {
+    if (_selectedCustomerData == null) {
       _showErrorSnackBar('Veuillez sélectionner un client');
       return;
     }
@@ -1405,7 +1404,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
 
   Future<void> _sendInvoice() async {
     if (_isProcessing || !_validateDeliveryFee()) return;
-    if (_selectedCustomer == null) {
+    if (_selectedCustomerData == null) {
       _showErrorSnackBar('Veuillez sélectionner un client');
       return;
     }
@@ -1490,7 +1489,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
                 children: [
                   InvoiceHeaderWidget(
                     invoiceNumber: _invoiceNumber,
-                    selectedCustomer: _selectedCustomer,
+                    selectedCustomer: _selectedCustomerData?['name'] as String?,
                     onCustomerTap: _selectCustomer,
                   ),
                   SizedBox(height: 2.h),
