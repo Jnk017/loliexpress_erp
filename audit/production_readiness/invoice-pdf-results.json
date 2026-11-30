@@ -1,0 +1,14 @@
+{
+  "passed": true,
+  "phase": "draft_pdf",
+  "pdf_bytes": 4874,
+  "pdf_sha256": "e869cad7faf27049f48e4edf6a6544f19c443b32f83a2db55edce97a0716e373",
+  "draft_pdf_text_verified": true,
+  "base_sha": "5558bd310b4c663d1123bd929a98f725c593f651",
+  "application_sha": "3447d3b",
+  "web_main_sha256": "5a57d0b69d17e10d17519fd2ddcbd853af18642a8f622c31f1f993fa8386f74f",
+  "frozen_invoice_pdf_lines_sql": true,
+  "returns_assertions_passed": 5,
+  "fixtures_removed": true,
+  "issued_pdf_with_lines_chromium": "NOT_RUN"
+}

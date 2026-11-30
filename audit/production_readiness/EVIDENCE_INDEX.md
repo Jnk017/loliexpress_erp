@@ -38,3 +38,5 @@
 - [Opérations internes sur Gate](internal-operations-results.json). Scénarios Chromium [documents B2B](test_b2b_download_web.py), [dépenses](test_expense_web.py) et [stock](test_stock_operations_web.py). [Contrôle SQL des droits comptable](verify_accountant_expense_queue.sql).
 
 - [Brouillon, émission et encaissements Chromium](invoice-web-results.json), [scénario](test_invoice_operations_web.py), [rapprochement PostgreSQL](verify_invoice_web_persistence.sql) et [contrôle SQL de 035](verify_accountant_invoice_sources.sql).
+
+- [PDF de brouillon Chromium et vérification des lignes facturées](invoice-pdf-results.json). [Scénario SQL](verify_frozen_invoice_pdf_lines.sql).

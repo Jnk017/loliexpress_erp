@@ -123,3 +123,5 @@ L’émission de facture et l’encaissement client ont été rejoués avec des 
 ### Facturation et encaissement après 035
 
 Le formulaire transmet désormais l’identifiant du client à la RPC de brouillon. La migration 035 permet au comptable de charger les clients et produits actifs. Les prix d’achat restent exclus du catalogue REST. Chromium confirme deux sauvegardes sur un seul brouillon contenant un article réel de test. La facture émise et payée partait d’une commande de test sans lignes. La caisse, la banque et le compte Mobile Money ont reçu respectivement 10, 5 et 10 CDF. La créance est passée de 25 à 15 puis à zéro. La validation Web de l’émission avec lignes immuables et du PDF correspondant reste ouverte. [Résultats](invoice-web-results.json).
+
+PDF de brouillon Chromium vérifié par extraction de texte et empreinte, 19 tests Flutter et build Web réussis. Les quantités et les montants nets des factures émises viennent de `invoice_lines`. Validation SQL réussie. La recette Chromium du PDF émis avec lignes nécessite toujours une cible jetable. Les fixtures 035 et leurs écritures ont été retirées. [Résultats](invoice-pdf-results.json).
