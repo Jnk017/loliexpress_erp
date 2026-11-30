@@ -36,3 +36,5 @@
 - [Menus des tableaux de bord](dashboard-menu-results.json) et [scénario Chromium](test_dashboard_menus_web.py). 8 connexions, 37 ouvertures et trois familles de mutations vérifiées sur Gate. [Contrôle SQL de la politique magasinier](verify_warehouse_product_lookup.sql).
 
 - [Opérations internes sur Gate](internal-operations-results.json). Scénarios Chromium [documents B2B](test_b2b_download_web.py), [dépenses](test_expense_web.py) et [stock](test_stock_operations_web.py). [Contrôle SQL des droits comptable](verify_accountant_expense_queue.sql).
+
+- [Brouillon, émission et encaissements Chromium](invoice-web-results.json), [scénario](test_invoice_operations_web.py), [rapprochement PostgreSQL](verify_invoice_web_persistence.sql) et [contrôle SQL de 035](verify_accountant_invoice_sources.sql).
