@@ -40,3 +40,5 @@
 - [Brouillon, émission et encaissements Chromium](invoice-web-results.json), [scénario](test_invoice_operations_web.py), [rapprochement PostgreSQL](verify_invoice_web_persistence.sql) et [contrôle SQL de 035](verify_accountant_invoice_sources.sql).
 
 - [PDF de brouillon Chromium et vérification des lignes facturées](invoice-pdf-results.json). [Scénario SQL](verify_frozen_invoice_pdf_lines.sql).
+
+- La recette du PDF émis utilise le scénario `--phases issued_pdf` de [Chromium](test_invoice_operations_web.py) et une [commande locale à deux unités](seed_issued_pdf_local.sql). Le scénario accepte uniquement l’URL locale pour cette phase. Créer préalablement le compte local `qa-invoice-pdf@example.invalid` dans Supabase Auth, appliquer les migrations du dépôt, lancer la fixture SQL puis compiler Flutter avec l’URL et la clé publique de cette pile. Passer au scénario le fichier d’environnement local contenant `SUPABASE_URL`, `COMPTABLE_EMAIL` et `COMPTABLE_PASSWORD`.

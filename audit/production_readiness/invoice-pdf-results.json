@@ -10,5 +10,17 @@
   "frozen_invoice_pdf_lines_sql": true,
   "returns_assertions_passed": 5,
   "fixtures_removed": true,
-  "issued_pdf_with_lines_chromium": "NOT_RUN"
+  "issued_pdf_with_lines_chromium": "BLOCKED_EXTERNAL",
+  "issued_pdf_local_attempt": {
+    "target": "loli-invoice-pdf-qa",
+    "cli_version": "2.79.0",
+    "postgres_image": "17.6.1.095",
+    "registries": [
+      "public.ecr.aws",
+      "docker.io"
+    ],
+    "startup": "FAIL",
+    "blocker": "Docker could not register the PostgreSQL image layer: no space left on device",
+    "chromium": "NOT_RUN"
+  }
 }

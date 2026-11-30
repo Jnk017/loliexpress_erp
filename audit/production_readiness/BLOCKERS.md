@@ -10,3 +10,4 @@
 
 Aucune dépense, intervention destructive ni écriture en production n’est autorisée par ces constats.
 | PERF-003 — double avoir | La préparation du scénario requiert des lignes de facture immuables. Leur suppression de nettoyage échoue volontairement sur Gate. | Exécuter ce scénario sur un projet jetable autorisé, sans désactiver le trigger global du Gate. |
+| PDF émis avec lignes · Chromium | Supabase local ne démarre pas. Docker manque d’espace pour enregistrer une couche PostgreSQL 17, y compris avec le registre alternatif. | Mettre à disposition un environnement Docker avec assez d’espace ou une cible Supabase jetable autorisée. |

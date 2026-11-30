@@ -25,11 +25,13 @@ PAYMENT_CASES = {
 }
 
 
-def verify(result, phases, payment_method):
-    env = load_env(".env.test")
-    assert env["SUPABASE_URL"] == GATE
+def verify(result, phases, payment_method, env_file):
+    env = load_env(env_file)
+    target = env["SUPABASE_URL"]
+    assert target in (GATE, "http://127.0.0.1:54321")
+    assert "issued_pdf" not in phases or target != GATE
     build = Path("build/web")
-    assert GATE.encode() in (build / "main.dart.js").read_bytes()
+    assert target.encode() in (build / "main.dart.js").read_bytes()
     handler = functools.partial(SimpleHTTPRequestHandler, directory=build)
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright() as p:
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -93,11 +95,11 @@ def verify(result, phases, payment_method):
             result.update(pdf_bytes=len(data), pdf_sha256=hashlib.sha256(data).hexdigest(),
                           draft_pdf_text_verified=True)
 
-        if "issue" in phases or "payment" in phases:
+        if any(phase in phases for phase in ("issue", "issued_pdf", "payment")):
             page.mouse.move(700, 500)
             page.mouse.wheel(0, 820)
 
-        if "issue" in phases:
+        if "issue" in phases or "issued_pdf" in phases:
             result["phase"] = "issue"
             label("Émettre depuis une commande").click()
             pick(ORDER)
@@ -105,7 +107,34 @@ def verify(result, phases, payment_method):
                             "issue_order_invoice")
             result["issue_http"] = issued.status
             result["invoice_number"] = issued.json()["invoice_number"]
-            page.get_by_role("alertdialog").get_by_role("button", name="Fermer").click()
+            issued_dialog = page.get_by_role("alertdialog")
+            if "issued_pdf" in phases:
+                result["phase"] = "issued_pdf"
+                with page.expect_download() as downloaded, page.expect_response(
+                    lambda response: "/rest/v1/invoice_lines?" in response.url
+                ) as lines:
+                    issued_dialog.get_by_role("button", name="PDF", exact=True).click()
+                response = lines.value
+                assert response.ok
+                row, = response.json()
+                assert row["original_qty"] == 2
+                assert float(row["net_unit_price"]) == 20
+                assert float(row["net_line_total"]) == 40
+                download = downloaded.value
+                assert download.failure() is None
+                path = download.path()
+                data = path.read_bytes()
+                assert data.startswith(b"%PDF-")
+                extracted = subprocess.check_output(["pdftotext", "-layout", str(path), "-"], text=True)
+                assert result["invoice_number"] in extracted and CUSTOMER in extracted
+                assert "BROUILLON" not in extracted
+                product_row, = [line for line in extracted.splitlines() if PRODUCT in line]
+                assert re.search(r"\b2\b.*20[,.]00.*40[,.]00", product_row), product_row
+                assert re.search(r"Total\s*:\s*40[,.]00 CDF", extracted, re.I)
+                result.update(invoice_lines_http=response.status, pdf_bytes=len(data),
+                              pdf_sha256=hashlib.sha256(data).hexdigest(), issued_pdf_text_verified=True)
+            else:
+                issued_dialog.get_by_role("button", name="Fermer").click()
 
         if "payment" in phases:
             result["phase"] = "payment"
@@ -132,18 +161,19 @@ def verify(result, phases, payment_method):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence", type=Path, required=True)
-    parser.add_argument("--phases", nargs="+", choices=("draft", "pdf", "issue", "payment"),
+    parser.add_argument("--phases", nargs="+", choices=("draft", "pdf", "issue", "issued_pdf", "payment"),
                         default=["draft", "issue", "payment"])
+    parser.add_argument("--env-file", default=".env.test")
     parser.add_argument("--invoice-number")
     parser.add_argument("--payment-method", choices=PAYMENT_CASES, default="cash")
     args = parser.parse_args()
-    if "payment" in args.phases and "issue" not in args.phases and not args.invoice_number:
+    if "payment" in args.phases and not {"issue", "issued_pdf"}.intersection(args.phases) and not args.invoice_number:
         parser.error("--invoice-number is required when only resuming payment")
     result = {"passed": False, "sha": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()}
     if args.invoice_number:
         result["invoice_number"] = args.invoice_number
     try:
-        verify(result, args.phases, args.payment_method)
+        verify(result, args.phases, args.payment_method, args.env_file)
     except Exception as error:
         result["error_kind"] = type(error).__name__
         if result.get("phase") != "login" and str(error):
