@@ -22,5 +22,15 @@
     "startup": "FAIL",
     "blocker": "Docker could not register the PostgreSQL image layer: no space left on device",
     "chromium": "NOT_RUN"
+  },
+  "issued_pdf_local_recovery": {
+    "released_space": "regenerable Android Gradle wrapper and dependency caches",
+    "image_import": "PASS",
+    "image_size_bytes": 1229002254,
+    "container_start": "FAIL",
+    "storage_driver": "vfs",
+    "error": "no space left on device during creation of the PostgreSQL init layer",
+    "import_removed": true,
+    "chromium": "NOT_RUN"
   }
 }
