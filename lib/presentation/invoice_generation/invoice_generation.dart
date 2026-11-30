@@ -55,6 +55,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
   bool _canIssueInvoice = false;
   bool _canCreditDeliveryFee = false;
 
+  Future<void>? _invoiceSources;
   List<Map<String, dynamic>> _customers = [];
   List<Map<String, dynamic>> _products = [];
 
@@ -62,7 +63,6 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
   void initState() {
     super.initState();
     _generateInvoiceNumber();
-    _loadInvoiceSources();
     _loadDefaultInvoiceCurrency();
     _loadInvoicePermissions().then((_) {
       if (mounted && widget.paymentInvoiceId != null) {
@@ -596,7 +596,19 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
     return _calculateSubtotal() + (_readDeliveryFee() ?? 0);
   }
 
+  Future<bool> _ensureInvoiceSources() async {
+    try {
+      await (_invoiceSources ??= _loadInvoiceSources());
+      return mounted;
+    } catch (_) {
+      _invoiceSources = null;
+      if (mounted) _showErrorSnackBar('Les références de facturation sont indisponibles.');
+      return false;
+    }
+  }
+
   Future<void> _selectCustomer() async {
+    if (!await _ensureInvoiceSources() || !mounted) return;
     final selected = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
@@ -883,6 +895,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
   }
 
   Future<void> _addProduct() async {
+    if (!await _ensureInvoiceSources() || !mounted) return;
     final selected = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
@@ -1168,15 +1181,23 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
             'email': '',
             'phone': '',
           };
-    final items = issuedOrder == null
+    final items = issuedInvoice == null
         ? _lineItems
-        : (issuedOrder['order_items'] as List).map((raw) {
-            final item = raw as Map;
+        : (await Supabase.instance.client
+                .from('invoice_lines')
+                .select('original_qty,net_unit_price,net_line_total,'
+                    'order_items(product_id,products(name))')
+                .eq('invoice_id', issuedInvoice['id'] as String)
+                .order('order_item_id'))
+            .map((line) {
+            final orderItem = line['order_items'] as Map?;
             return <String, dynamic>{
-              'productName': (item['products'] as Map?)?['name'] ?? item['product_id'],
-              'quantity': item['quantity'],
-              'unitPrice': (item['unit_price'] as num).toDouble(),
+              'productName': (orderItem?['products'] as Map?)?['name'] ??
+                  orderItem?['product_id'] ?? 'Article',
+              'quantity': line['original_qty'],
+              'unitPrice': (line['net_unit_price'] as num).toDouble(),
               'taxRate': 0.0,
+              'frozenTotal': (line['net_line_total'] as num).toDouble(),
             };
           }).toList();
     final subtotal = (issuedInvoice?['subtotal'] as num?)?.toDouble() ?? _calculateSubtotal();
@@ -1285,7 +1306,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(8),
-                        child: pw.Text('Prix unitaire',
+                        child: pw.Text(issuedInvoice == null ? 'Prix unitaire' : 'Prix unitaire net',
                             style:
                                 pw.TextStyle(fontWeight: pw.FontWeight.bold)),
                       ),
@@ -1297,7 +1318,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(8),
-                        child: pw.Text('Total',
+                        child: pw.Text(issuedInvoice == null ? 'Total' : 'Total net',
                             style:
                                 pw.TextStyle(fontWeight: pw.FontWeight.bold)),
                       ),
@@ -1309,7 +1330,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
                     final taxRate = item['taxRate'] as double;
                     final subtotal = quantity * unitPrice;
                     final tax = subtotal * (taxRate / 100);
-                    final total = subtotal + tax;
+                    final total = item['frozenTotal'] as double? ?? subtotal + tax;
 
                     return pw.TableRow(
                       children: [

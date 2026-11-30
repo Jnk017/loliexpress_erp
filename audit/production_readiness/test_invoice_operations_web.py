@@ -1,6 +1,7 @@
 """Verify the accountant's draft, issuance and partial collection on Gate fixtures."""
 import argparse
 import functools
+import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -52,7 +53,7 @@ def verify(result, phases, payment_method):
             assert response.ok, f"{rpc} HTTP {response.status}"
             return response
 
-        if "draft" in phases:
+        if "draft" in phases or "pdf" in phases:
             result["phase"] = "select_customer"
             label("Sélectionner un client").click()
             result["phase"] = "pick_customer"
@@ -61,6 +62,7 @@ def verify(result, phases, payment_method):
             label("Ajouter un produit").click()
             pick(PRODUCT)
             page.get_by_role("alertdialog").get_by_role("button", name="Confirmer").click()
+        if "draft" in phases:
             result["phase"] = "draft"
             saved = submit(label("Brouillon"), "save_invoice_draft")
             assert saved.request.post_data_json["p_customer_id"] == CUSTOMER_ID
@@ -72,6 +74,24 @@ def verify(result, phases, payment_method):
             assert updated.request.post_data_json["p_draft_id"] == draft_id
             assert updated.json() == draft_id
             result.update(draft_http=saved.status, draft_update_http=updated.status, same_draft=True)
+
+        if "pdf" in phases:
+            result["phase"] = "draft_pdf"
+            with page.expect_download() as completed:
+                label("Générer PDF").click()
+            download = completed.value
+            assert download.failure() is None
+            path = download.path()
+            data = path.read_bytes()
+            assert data.startswith(b"%PDF-")
+            extracted = subprocess.check_output(["pdftotext", "-layout", str(path), "-"], text=True)
+            assert "BROUILLON" in extracted
+            assert CUSTOMER in extracted and PRODUCT in extracted
+            rows = [line for line in extracted.splitlines() if PRODUCT in line]
+            assert len(rows) == 1 and re.search(r"\b1\b.*25[,.]00.*25[,.]00", rows[0]), rows
+            assert re.search(r"Total\s*:\s*25[,.]00 CDF", extracted, re.I)
+            result.update(pdf_bytes=len(data), pdf_sha256=hashlib.sha256(data).hexdigest(),
+                          draft_pdf_text_verified=True)
 
         if "issue" in phases or "payment" in phases:
             page.mouse.move(700, 500)
@@ -112,7 +132,7 @@ def verify(result, phases, payment_method):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence", type=Path, required=True)
-    parser.add_argument("--phases", nargs="+", choices=("draft", "issue", "payment"),
+    parser.add_argument("--phases", nargs="+", choices=("draft", "pdf", "issue", "payment"),
                         default=["draft", "issue", "payment"])
     parser.add_argument("--invoice-number")
     parser.add_argument("--payment-method", choices=PAYMENT_CASES, default="cash")
