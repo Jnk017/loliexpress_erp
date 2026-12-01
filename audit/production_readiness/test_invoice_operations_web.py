@@ -25,11 +25,11 @@ PAYMENT_CASES = {
 }
 
 
-def verify(result, phases, payment_method, env_file):
+def verify(result, phases, payment_method, env_file, gate_fixture):
     env = load_env(env_file)
     target = env["SUPABASE_URL"]
     assert target in (GATE, "http://127.0.0.1:54321")
-    assert "issued_pdf" not in phases or target != GATE
+    assert "issued_pdf" not in phases or target != GATE or gate_fixture
     build = Path("build/web")
     assert target.encode() in (build / "main.dart.js").read_bytes()
     handler = functools.partial(SimpleHTTPRequestHandler, directory=build)
@@ -164,6 +164,8 @@ if __name__ == "__main__":
     parser.add_argument("--phases", nargs="+", choices=("draft", "pdf", "issue", "issued_pdf", "payment"),
                         default=["draft", "issue", "payment"])
     parser.add_argument("--env-file", default=".env.test")
+    parser.add_argument("--gate-fixture", action="store_true",
+                        help="Use the explicitly authorised synthetic fixture on Gate")
     parser.add_argument("--invoice-number")
     parser.add_argument("--payment-method", choices=PAYMENT_CASES, default="cash")
     args = parser.parse_args()
@@ -173,7 +175,7 @@ if __name__ == "__main__":
     if args.invoice_number:
         result["invoice_number"] = args.invoice_number
     try:
-        verify(result, args.phases, args.payment_method, args.env_file)
+        verify(result, args.phases, args.payment_method, args.env_file, args.gate_fixture)
     except Exception as error:
         result["error_kind"] = type(error).__name__
         if result.get("phase") != "login" and str(error):

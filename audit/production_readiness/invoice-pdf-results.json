@@ -10,7 +10,7 @@
   "frozen_invoice_pdf_lines_sql": true,
   "returns_assertions_passed": 5,
   "fixtures_removed": true,
-  "issued_pdf_with_lines_chromium": "BLOCKED_EXTERNAL",
+  "issued_pdf_with_lines_chromium": "PASS",
   "issued_pdf_local_attempt": {
     "target": "loli-invoice-pdf-qa",
     "cli_version": "2.79.0",
@@ -32,5 +32,24 @@
     "error": "no space left on device during creation of the PostgreSQL init layer",
     "import_removed": true,
     "chromium": "NOT_RUN"
+  },
+  "issued_pdf_gate": {
+    "passed": true,
+    "sha": "e27f3e2573414c473f5de5cf2522a6bc3c2a8a95",
+    "phase": "issued_pdf",
+    "issue_http": 200,
+    "invoice_number": "INV-2026-00059",
+    "invoice_lines_http": 200,
+    "pdf_bytes": 4489,
+    "pdf_sha256": "61ccf360f7c71631b8b08782c78348be5c7d54a37e218934a4f51b129ff76d68",
+    "issued_pdf_text_verified": true,
+    "environment": "loliexpress-gate-test",
+    "date_utc": "2026-12-01",
+    "web_main_sha256": "5a57d0b69d17e10d17519fd2ddcbd853af18642a8f622c31f1f993fa8386f74f",
+    "quantity": 2,
+    "net_unit_cdf": 20,
+    "total_cdf": 40,
+    "cleanup": "pending",
+    "immutability_guard": "enabled"
   }
 }

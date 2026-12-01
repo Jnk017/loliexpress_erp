@@ -10,4 +10,4 @@
 
 Aucune dépense, intervention destructive ni écriture en production n’est autorisée par ces constats.
 | PERF-003 — double avoir | La préparation du scénario requiert des lignes de facture immuables. Leur suppression de nettoyage échoue volontairement sur Gate. | Exécuter ce scénario sur un projet jetable autorisé, sans désactiver le trigger global du Gate. |
-| PDF émis avec lignes · Chromium | Supabase local ne démarre pas. L’image PostgreSQL 17 a été importée en une seule couche. Le pilote Docker `vfs` a ensuite saturé le disque en créant la couche du conteneur. L’image importée a été retirée. | Mettre à disposition un environnement Docker avec assez d’espace ou une cible Supabase jetable autorisée. |
+| Nettoyage PDF émis sur Gate | Le connecteur s’interrompt pendant le retrait de la fixture. La ligne est protégée par le verrou des factures émises. | Exécuter la maintenance ciblée sans toucher aux données hors recette ni laisser le verrou désactivé. |
