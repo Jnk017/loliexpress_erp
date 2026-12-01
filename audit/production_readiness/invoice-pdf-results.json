@@ -49,7 +49,9 @@
     "quantity": 2,
     "net_unit_cdf": 20,
     "total_cdf": 40,
-    "cleanup": "pending",
-    "immutability_guard": "enabled"
+    "cleanup": "verified",
+    "immutability_guard": "enabled",
+    "cleanup_maintenance_version": "20261201064001",
+    "immutability_regression_after_cleanup": true
   }
 }
