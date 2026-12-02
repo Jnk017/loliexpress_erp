@@ -265,3 +265,12 @@ Chromium confirme désormais le brouillon comptable (création et mise à jour d
 Le PDF de brouillon est téléchargé et contrôlé dans Chromium. Le générateur de facture émise lit désormais les quantités et montants nets figés. Le scénario SQL couvre la stabilité des montants et le refus de modifier ou de supprimer une ligne émise. La recette Chromium d’une facture émise avec lignes reste ouverte. La commande de test 035 et ses écritures ont été retirées. [Preuves](audit/production_readiness/invoice-pdf-results.json).
 
 Sur Gate, le PDF de la facture émise a été téléchargé et contrôlé dans Chromium. La ligne figée affiche deux unités à 20 CDF net, soit 40 CDF. La protection d’immuabilité est active. La fixture a été supprimée et le test SQL d’immuabilité a réussi après nettoyage. [Preuve](audit/production_readiness/invoice-pdf-results.json).
+
+### 2026-12-02 — Fiche produit
+
+La migration `036_product_editor_fields.sql` est appliquée sur `loliexpress-gate-test`. Elle ajoute l’unité et le seuil minimum, les deux champs manquants qui bloquaient l’enregistrement, et un bucket privé pour les photos du catalogue.
+
+- Flutter 3.35.7. Analyse sans anomalie et 19 tests réussis.
+- PostgreSQL Gate. Création de catégorie, insertion CDF avec unité « paquet » et seuil 8, mise à jour USD et refus d’un seuil négatif. Transaction annulée.
+- Auth, Data API et Storage Gate. Un administrateur éphémère a créé une catégorie, envoyé une photo PNG, enregistré le produit et récupéré les octets de la photo via une URL signée. La mise à jour USD et la suppression du produit, de la photo, de la catégorie et du compte ont réussi.
+- La validation du sélecteur de photos et de l’écran sur un téléphone Android reste à exécuter avec un APK compilé après ce correctif.

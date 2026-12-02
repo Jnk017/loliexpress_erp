@@ -262,6 +262,7 @@ class _ProductCatalogState extends State<ProductCatalog> {
       'criticalStock':
           product['critical_stock_level'] ?? product['criticalStock'] ?? 0,
       'price': (product['unit_price'] ?? product['price'] ?? 0).toString(),
+      'currency': product['currency'] ?? 'CDF',
       'category': product['product_categories'] is Map
           ? product['product_categories']['name'] ?? 'Non classé'
           : 'Non classé',
@@ -351,17 +352,18 @@ class _ProductCatalogState extends State<ProductCatalog> {
           : Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                FloatingActionButton(
-                  heroTag: 'add_product_fab',
-                  onPressed: () => _openAddProductDialog(),
-                  tooltip: 'Ajouter un produit',
-                  child: CustomIconWidget(
-                    iconName: 'add',
-                    color: colorScheme.onPrimary,
-                    size: 28,
+                if (RoleService.instance.canEditPrices)
+                  FloatingActionButton(
+                    heroTag: 'add_product_fab',
+                    onPressed: () => _openAddProductDialog(),
+                    tooltip: 'Ajouter un produit',
+                    child: CustomIconWidget(
+                      iconName: 'add',
+                      color: colorScheme.onPrimary,
+                      size: 28,
+                    ),
                   ),
-                ),
-                SizedBox(height: 1.5.h),
+                if (RoleService.instance.canEditPrices) SizedBox(height: 1.5.h),
                 FloatingActionButton.small(
                   heroTag: 'scan_barcode_fab',
                   onPressed: _scanBarcode,
@@ -443,7 +445,9 @@ class _ProductCatalogState extends State<ProductCatalog> {
         onActionPressed:
             _searchQuery.isNotEmpty || _currentFilters['category'] != 'Toutes'
                 ? _showFilterBottomSheet
-                : () => _openAddProductDialog(),
+                : RoleService.instance.canEditPrices
+                    ? () => _openAddProductDialog()
+                    : null,
       );
     }
 
