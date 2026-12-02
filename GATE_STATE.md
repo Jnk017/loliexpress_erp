@@ -288,3 +288,10 @@ La migration `039_purchase_invoice_documents.sql` est appliquée sur Gate. Elle 
 
 - Gate. Référentiels initialement vides. Recette Auth et HTTP réussie avec des comptes temporaires administrateur, acheteur et comptable. Création du fournisseur, choix du produit, achat de 25 CDF, envoi du PDF, liaison à l’achat et téléchargement signé par le comptable. Données de recette supprimées.
 - Flutter 3.35.7. Analyse sans anomalie et 20 tests réussis. Sélecteur de fichier et parcours complet à vérifier sur téléphone.
+
+### 2026-12-02 — Actions de stock
+
+La migration `040_admin_stock_receipt_queue.sql` est appliquée sur Gate. Depuis Stock, l’administrateur et le magasinier ouvrent directement la file des lignes à réceptionner. Le retour rafraîchit l’aperçu, les mouvements et les alertes. Le transfert et le comptage utilisent les entrepôts actifs et le stock relu au moment de l’opération.
+
+- `audit/verify_stock_receipt_to_count.sql` a réussi sur Gate. Réception de 6 sur 10, rejeu sans double entrée, transfert de 2 avec deux écritures, comptage de 1 à destination avec ajustement de −1. Transaction annulée.
+- Analyse Flutter et 20 tests réussis. Les actions restent à vérifier sur Android avec un nouvel APK.

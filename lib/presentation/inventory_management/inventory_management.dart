@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
-import '../../routes/app_routes.dart';
+import '../purchases/purchases_screen.dart';
 import '../../services/inventory_service.dart';
 import '../../services/role_service.dart';
+import '../../widgets/create_reference_form.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../../widgets/custom_bottom_bar.dart';
 import '../../widgets/custom_icon_widget.dart';
@@ -49,9 +50,12 @@ class _InventoryManagementState extends State<InventoryManagement>
         _locations = {
           _allWarehouses: 'Tous les entrepôts',
           for (final row in rows)
-            if (row['is_active'] == true) row['id'] as String: row['name'] as String,
+            if (row['is_active'] == true)
+              row['id'] as String: row['name'] as String,
         };
-        if (!_locations.containsKey(_warehouseId)) _warehouseId = _allWarehouses;
+        if (!_locations.containsKey(_warehouseId)) {
+          _warehouseId = _allWarehouses;
+        }
       });
     } catch (_) {
       if (!mounted) return;
@@ -65,19 +69,30 @@ class _InventoryManagementState extends State<InventoryManagement>
     if (_operationPending) return;
     setState(() => _operationPending = true);
     try {
+      await _loadWarehouses();
+      if (!mounted) return;
+      if (_locations.length == 1) {
+        _stockMessage('Créez ou activez un entrepôt avant de gérer le stock.');
+        return;
+      }
+      if (transfer && _locations.length < 3) {
+        _stockMessage('Le transfert nécessite deux entrepôts actifs.');
+        return;
+      }
       final rows = await _inventory.getStock(
         warehouseId: _warehouseId.isEmpty ? null : _warehouseId,
       );
       if (!mounted) return;
-      final eligible = rows.where((row) =>
-        row['product_id'] is String &&
-        _locations.containsKey(row['warehouse_id']) &&
-        (!transfer || (row['quantity'] as num) > 0)
-      ).toList();
-      if (eligible.isEmpty || (transfer && _locations.length < 3)) {
+      final eligible = rows
+          .where((row) =>
+              row['product_id'] is String &&
+              _locations.containsKey(row['warehouse_id']) &&
+              (!transfer || (row['quantity'] as num) > 0))
+          .toList();
+      if (eligible.isEmpty) {
         _stockMessage(transfer
-            ? 'Le transfert nécessite du stock et deux entrepôts actifs.'
-            : 'Aucune ligne de stock à compter dans cet entrepôt.');
+            ? 'Aucun stock disponible à transférer dans la sélection.'
+            : 'Aucune ligne de stock à compter. Réceptionnez d’abord les marchandises.');
         return;
       }
       Map<String, dynamic>? selected;
@@ -89,14 +104,16 @@ class _InventoryManagementState extends State<InventoryManagement>
         context: context,
         builder: (dialogContext) => StatefulBuilder(
           builder: (_, updateDialog) => AlertDialog(
-            title: Text(transfer ? 'Transfert de stock' : 'Inventaire physique'),
+            title:
+                Text(transfer ? 'Transfert de stock' : 'Inventaire physique'),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DropdownButtonFormField<Map<String, dynamic>>(
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Article et entrepôt'),
+                    decoration:
+                        const InputDecoration(labelText: 'Article et entrepôt'),
                     items: [
                       for (final row in eligible)
                         DropdownMenuItem(
@@ -110,7 +127,9 @@ class _InventoryManagementState extends State<InventoryManagement>
                     ],
                     onChanged: (value) => updateDialog(() {
                       selected = value;
-                      if (destination == value?['warehouse_id']) destination = null;
+                      if (destination == value?['warehouse_id']) {
+                        destination = null;
+                      }
                     }),
                   ),
                   if (transfer)
@@ -118,18 +137,23 @@ class _InventoryManagementState extends State<InventoryManagement>
                       key: ValueKey(selected?['warehouse_id']),
                       initialValue: destination,
                       isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Entrepôt de destination'),
+                      decoration: const InputDecoration(
+                          labelText: 'Entrepôt de destination'),
                       items: [
                         for (final entry in _locations.entries)
-                          if (entry.key.isNotEmpty && entry.key != selected?['warehouse_id'])
-                            DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+                          if (entry.key.isNotEmpty &&
+                              entry.key != selected?['warehouse_id'])
+                            DropdownMenuItem(
+                                value: entry.key, child: Text(entry.value)),
                       ],
                       onChanged: (value) => destination = value,
                     ),
                   TextField(
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
-                      labelText: transfer ? 'Quantité à transférer' : 'Quantité comptée',
+                      labelText: transfer
+                          ? 'Quantité à transférer'
+                          : 'Quantité comptée',
                     ),
                     onChanged: (value) => quantityText = value,
                   ),
@@ -140,9 +164,10 @@ class _InventoryManagementState extends State<InventoryManagement>
                   if (error != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
-                      child: Text(error!, style: TextStyle(
-                        color: Theme.of(dialogContext).colorScheme.error,
-                      )),
+                      child: Text(error!,
+                          style: TextStyle(
+                            color: Theme.of(dialogContext).colorScheme.error,
+                          )),
                     ),
                 ],
               ),
@@ -155,11 +180,16 @@ class _InventoryManagementState extends State<InventoryManagement>
               FilledButton(
                 onPressed: () {
                   final quantity = int.tryParse(quantityText.trim());
-                  if (selected == null || quantity == null || quantity < 0 ||
+                  if (selected == null ||
+                      quantity == null ||
+                      quantity < 0 ||
                       reasonText.trim().isEmpty ||
-                      (transfer && (destination == null || quantity == 0 ||
-                          quantity > (selected!['quantity'] as num)))) {
-                    updateDialog(() => error = 'Vérifiez l’article, la quantité et le motif.');
+                      (transfer &&
+                          (destination == null ||
+                              quantity == 0 ||
+                              quantity > (selected!['quantity'] as num)))) {
+                    updateDialog(() =>
+                        error = 'Vérifiez l’article, la quantité et le motif.');
                     return;
                   }
                   Navigator.pop(dialogContext, true);
@@ -193,22 +223,43 @@ class _InventoryManagementState extends State<InventoryManagement>
       }
       if (!mounted) return;
       setState(() => _stockRevision++);
-      _stockMessage(transfer ? 'Transfert enregistré.' : 'Comptage enregistré.');
+      _stockMessage(
+          transfer ? 'Transfert enregistré.' : 'Comptage enregistré.');
     } catch (_) {
       if (mounted) {
-        _stockMessage('Opération non confirmée. Actualisez le stock avant de réessayer.');
+        _stockMessage(
+            'Opération non confirmée. Actualisez le stock avant de réessayer.');
       }
     } finally {
       if (mounted) setState(() => _operationPending = false);
     }
   }
 
-  void _stockMessage(String message) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  void _stockMessage(String message) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(message)));
+
+  Future<void> _openReceipts() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+          builder: (_) => const PurchasesScreen(receiptsOnly: true)),
+    );
+    if (!mounted) return;
+    await _loadWarehouses();
+    if (mounted) setState(() => _stockRevision++);
+  }
+
+  Future<void> _createWarehouse() async {
+    final created = await showCreateReferenceForm(
+      context,
+      title: 'Nouvel entrepôt',
+      save: (name, address) =>
+          _inventory.createWarehouse(name: name, address: address),
+    );
+    if (created && mounted) await _loadWarehouses();
+  }
 
   void _showQuickActions() {
     final theme = Theme.of(context);
-    final navigator = Navigator.of(context);
     showModalBottomSheet(
       context: context,
       backgroundColor: theme.colorScheme.surface,
@@ -236,14 +287,24 @@ class _InventoryManagementState extends State<InventoryManagement>
                 style: theme.textTheme.titleLarge,
               ),
               SizedBox(height: 3.h),
-              _buildQuickActionItem(
-                icon: 'inventory',
-                label: 'Recevoir Marchandises',
-                onTap: () {
-                  Navigator.pop(context);
-                  navigator.pushNamed(AppRoutes.purchases);
-                },
-              ),
+              if (RoleService.instance.canViewStockReports)
+                _buildQuickActionItem(
+                  icon: 'inventory',
+                  label: 'Recevoir des marchandises',
+                  onTap: () {
+                    Navigator.pop(context);
+                    _openReceipts();
+                  },
+                ),
+              if (RoleService.instance.currentRole == UserRole.admin)
+                _buildQuickActionItem(
+                  icon: 'location_on',
+                  label: 'Créer un entrepôt',
+                  onTap: () {
+                    Navigator.pop(context);
+                    _createWarehouse();
+                  },
+                ),
               if (RoleService.instance.canViewStockReports)
                 _buildQuickActionItem(
                   icon: 'swap_horiz',
@@ -328,19 +389,6 @@ class _InventoryManagementState extends State<InventoryManagement>
         title: 'Gestion des Stocks',
         root: true,
         variant: CustomAppBarVariant.standard,
-        actions: [
-          IconButton(
-            icon: CustomIconWidget(
-              iconName: 'qr_code_scanner',
-              color: theme.colorScheme.onSurface,
-              size: 24,
-            ),
-            onPressed: () {
-              Navigator.pushNamed(context, '/barcode-scanner');
-            },
-            tooltip: 'Scanner Code-barres',
-          ),
-        ],
       ),
       body: Column(
         children: [
@@ -406,21 +454,23 @@ class _InventoryManagementState extends State<InventoryManagement>
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _operationPending ? null : _showQuickActions,
-        icon: CustomIconWidget(
-          iconName: 'add',
-          color: theme.colorScheme.onPrimary,
-          size: 24,
-        ),
-        label: Text(
-          'Actions',
-          style: theme.textTheme.labelLarge?.copyWith(
-            color: theme.colorScheme.onPrimary,
-          ),
-        ),
-        backgroundColor: theme.colorScheme.primary,
-      ),
+      floatingActionButton: !RoleService.instance.canViewStockReports
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _operationPending ? null : _showQuickActions,
+              icon: CustomIconWidget(
+                iconName: 'add',
+                color: theme.colorScheme.onPrimary,
+                size: 24,
+              ),
+              label: Text(
+                'Actions',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.onPrimary,
+                ),
+              ),
+              backgroundColor: theme.colorScheme.primary,
+            ),
       bottomNavigationBar: const CustomBottomBar(currentIndex: 1),
     );
   }

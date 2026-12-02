@@ -21,7 +21,9 @@ import '../../widgets/custom_bottom_bar.dart';
 import '../../widgets/role_workspace_panel.dart';
 
 class PurchasesScreen extends StatefulWidget {
-  const PurchasesScreen({super.key});
+  const PurchasesScreen({super.key, this.receiptsOnly = false});
+
+  final bool receiptsOnly;
 
   @override
   State<PurchasesScreen> createState() => _PurchasesScreenState();
@@ -36,7 +38,8 @@ class _PurchasesScreenState extends State<PurchasesScreen>
   bool get _canCreatePurchase => const [UserRole.admin, UserRole.acheteur]
       .contains(RoleService.instance.currentRole);
 
-  bool get _isWarehouseStaff =>
+  bool get _showReceiptsOnly =>
+      widget.receiptsOnly ||
       RoleService.instance.currentRole == UserRole.warehouseStaff;
 
   final List<String> _statusTabs = ['Tous', 'En attente', 'Reçus'];
@@ -81,7 +84,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
 
     try {
       final service = PurchaseService.instance;
-      final purchases = _isWarehouseStaff
+      final purchases = _showReceiptsOnly
           ? await service.getWarehouseReceiptQueue()
           : await service.getPurchases(status: _getStatusFilter());
       if (!mounted) return;
@@ -449,6 +452,13 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     try {
       final warehouses = await DeliveryService.instance.getActiveWarehouses();
       if (!mounted) return;
+      if (warehouses.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Aucun entrepôt actif pour réceptionner.')),
+        );
+        return;
+      }
       final warehouse = await _choosePurchaseRow(
         'Entrepôt de réception',
         warehouses,
@@ -498,9 +508,16 @@ class _PurchasesScreenState extends State<PurchasesScreen>
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : _errorMessage != null
-                ? Center(child: Text(_errorMessage!))
+                ? ScreenStateView.error(
+                    message: _errorMessage!, onAction: _loadPurchases)
                 : _purchases.isEmpty
-                    ? const Center(child: Text('Aucun article à réceptionner.'))
+                    ? ScreenStateView(
+                        icon: Icons.inventory_2_outlined,
+                        message:
+                            'Aucun article à réceptionner. Les achats en attente apparaîtront ici.',
+                        actionLabel: 'Actualiser',
+                        onAction: _loadPurchases,
+                      )
                     : ListView(
                         children: [
                           for (final line in _purchases)
@@ -521,7 +538,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
 
   @override
   Widget build(BuildContext context) {
-    if (_isWarehouseStaff) return _buildWarehouseReceiptQueue();
+    if (_showReceiptsOnly) return _buildWarehouseReceiptQueue();
     final theme = Theme.of(context);
 
     return Scaffold(
