@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../core/app_export.dart';
@@ -191,20 +190,6 @@ class _ProductCatalogState extends State<ProductCatalog> {
     );
   }
 
-  Future<void> _scanBarcode() async {
-    try {
-      HapticFeedback.mediumImpact();
-      Navigator.pushNamed(context, '/barcode-scanner');
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Erreur lors du scan: ${e.toString()}'),
-          backgroundColor: Theme.of(context).colorScheme.error,
-        ),
-      );
-    }
-  }
-
   Future<void> _openAddProductDialog({Map<String, dynamic>? product}) async {
     final result = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
@@ -338,7 +323,6 @@ class _ProductCatalogState extends State<ProductCatalog> {
           SearchBarWidget(
             controller: _searchController,
             onChanged: _onSearchChanged,
-            onScanBarcode: _scanBarcode,
             onFilter: _showFilterBottomSheet,
           ),
           Expanded(
@@ -346,36 +330,20 @@ class _ProductCatalogState extends State<ProductCatalog> {
           ),
         ],
       ),
-      floatingActionButton: _isMultiSelectMode ||
-              RoleService.instance.currentRole == UserRole.customer
-          ? null
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (RoleService.instance.canEditPrices)
-                  FloatingActionButton(
-                    heroTag: 'add_product_fab',
-                    onPressed: () => _openAddProductDialog(),
-                    tooltip: 'Ajouter un produit',
-                    child: CustomIconWidget(
-                      iconName: 'add',
-                      color: colorScheme.onPrimary,
-                      size: 28,
-                    ),
-                  ),
-                if (RoleService.instance.canEditPrices) SizedBox(height: 1.5.h),
-                FloatingActionButton.small(
-                  heroTag: 'scan_barcode_fab',
-                  onPressed: _scanBarcode,
-                  tooltip: 'Scanner code-barres',
-                  child: CustomIconWidget(
-                    iconName: 'qr_code_scanner',
-                    color: colorScheme.onPrimary,
-                    size: 22,
-                  ),
-                ),
-              ],
-            ),
+      floatingActionButton: !_isMultiSelectMode &&
+              !_isLoading &&
+              !_hasError &&
+              filteredProducts.isNotEmpty &&
+              RoleService.instance.canEditPrices
+          ? FloatingActionButton.extended(
+              heroTag: 'add_product_fab',
+              onPressed: _openAddProductDialog,
+              backgroundColor: colorScheme.primary,
+              foregroundColor: colorScheme.onPrimary,
+              icon: const Icon(Icons.add),
+              label: const Text('Ajouter un produit'),
+            )
+          : null,
       bottomNavigationBar: const CustomBottomBar(currentIndex: 1),
     );
   }
