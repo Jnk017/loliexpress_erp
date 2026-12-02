@@ -15,6 +15,8 @@ class _QuickCurrencyConverterWidgetState
   final _controller = TextEditingController();
   String _from = 'CDF';
   String _to = 'USD';
+  late Future<double?> _rate =
+      CurrencyService.instance.loadOfficialExchangeRate();
 
   @override
   void dispose() {
@@ -25,7 +27,7 @@ class _QuickCurrencyConverterWidgetState
   @override
   Widget build(BuildContext context) {
     final amount = double.tryParse(_controller.text.replaceAll(',', '.')) ?? 0;
-    final converted = CurrencyService.instance.convert(amount, _from, _to);
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -55,9 +57,34 @@ class _QuickCurrencyConverterWidgetState
               ],
             ),
             const SizedBox(height: 8),
-            Text(
-              '${converted.toStringAsFixed(_to == 'USD' ? 2 : 0)} $_to',
-              style: const TextStyle(fontWeight: FontWeight.bold),
+            FutureBuilder<double?>(
+              future: _rate,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const LinearProgressIndicator();
+                }
+                final rate = snapshot.data;
+                if (_from != _to && (rate == null || rate <= 0)) {
+                  return TextButton(
+                    onPressed: () => setState(() {
+                      _rate =
+                          CurrencyService.instance.loadOfficialExchangeRate();
+                    }),
+                    child: Text(snapshot.hasError
+                        ? 'Taux indisponible · Réessayer'
+                        : 'Taux USD/CDF non défini · Actualiser'),
+                  );
+                }
+                final converted = _from == _to
+                    ? amount
+                    : _from == 'USD'
+                        ? amount * rate!
+                        : amount / rate!;
+                return Text(
+                  '${converted.toStringAsFixed(2)} $_to',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                );
+              },
             ),
           ],
         ),

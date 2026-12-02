@@ -20,8 +20,8 @@ class AdminReportService {
     final response = await _client.rpc(
       'get_admin_total_report',
       params: {
-        'p_start': start.toIso8601String(),
-        'p_end': end.toIso8601String(),
+        'p_start': start.toUtc().toIso8601String(),
+        'p_end': end.toUtc().toIso8601String(),
       },
     );
     return Map<String, dynamic>.from(response as Map);

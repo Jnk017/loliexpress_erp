@@ -301,3 +301,9 @@ La migration `040_admin_stock_receipt_queue.sql` est appliquée sur Gate. Depuis
 La migration `041_enforce_temporary_password_change.sql` et la fonction `create_user` v3 sont actives sur Gate. Le changement effectif du mot de passe Auth met fin à l’obligation de première connexion. La recette HTTP a créé un utilisateur avec un mot de passe temporaire, confirmé que son profil demandait le changement, changé le mot de passe puis vérifié la reconnexion. Comptes de recette supprimés.
 
 Pour les liens Android, autoriser exactement `com.loliexpress.erp://auth/callback` dans **Authentication → URL Configuration → Redirect URLs** du projet Gate. La fonction accepte `INVITE_REDIRECT_URL` si un retour explicite valide est configuré et utilise le lien Android par défaut. Retirer toute valeur locale de `INVITE_REDIRECT_URL` sur Gate. Recompiler l’APK et demander de nouveaux liens pour la recette. L’ouverture depuis la boîte e-mail n’a pas été testée pendant cette session.
+
+### 2026-12-02 — Tableau de bord admin et taux USD/CDF
+
+Le tableau de bord sépare les indicateurs de période et de situation actuelle. Les raccourcis, la mise en route, le taux, le rapport et les analyses ont leurs propres états d’affichage. Le taux est porté par `exchange_rates` et le convertisseur de facturation lit la même ligne. Les données de recette du taux ont été annulées sur Gate.
+
+La recette SQL a vérifié la présence des huit indicateurs, les données de l’évolution des ventes, la lecture des analyses et l’enregistrement puis la relecture du taux avec les droits administrateur. La présentation sur téléphone et le partage du PDF restent à vérifier depuis le nouvel APK.
