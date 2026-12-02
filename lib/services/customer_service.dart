@@ -60,6 +60,69 @@ class CustomerService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> getCustomerOrders(
+    String id, {
+    DateTime? start,
+    DateTime? endExclusive,
+  }) =>
+      _readPages((offset, limit) {
+        var query = _client
+            .from('sales_orders')
+            .select(
+                'id, order_number, order_date, delivery_date, order_status, currency, total_amount')
+            .eq('customer_id', id);
+        if (start != null && endExclusive != null) {
+          query = query
+              .eq('order_status', 'delivered')
+              .gte('order_date', start.toUtc().toIso8601String())
+              .lt('order_date', endExclusive.toUtc().toIso8601String());
+        } else {
+          query = query.inFilter('order_status',
+              ['pending', 'confirmed', 'processing', 'shipped']);
+        }
+        return query
+            .order('order_date', ascending: false)
+            .order('id')
+            .range(offset, offset + limit - 1);
+      });
+
+  Future<List<Map<String, dynamic>>> getCustomerOpenBalances(String id) =>
+      _readPages((offset, limit) async {
+        final balances = await _client
+            .from('invoice_open_balances')
+            .select('invoice_id, due_date, currency, outstanding_amount')
+            .eq('customer_id', id)
+            .order('due_date')
+            .order('invoice_id')
+            .range(offset, offset + limit - 1);
+        if (balances.isEmpty) return balances;
+        final invoices = await _client
+            .from('invoices')
+            .select('id, invoice_number')
+            .eq('customer_id', id)
+            .inFilter('id', balances.map((row) => row['invoice_id']).toList());
+        final numbers = {
+          for (final invoice in invoices)
+            invoice['id']: invoice['invoice_number'],
+        };
+        return [
+          for (final row in balances)
+            {...row, 'invoice_number': numbers[row['invoice_id']]},
+        ];
+      });
+
+  Future<List<Map<String, dynamic>>> _readPages(
+    Future<List<Map<String, dynamic>>> Function(int, int) fetch,
+  ) async {
+    const pageSize = 100;
+    final rows = <Map<String, dynamic>>[];
+    while (true) {
+      final page = await fetch(rows.length, pageSize);
+      rows.addAll(page);
+      if (page.length < pageSize) return rows;
+    }
+  }
+
   Future<void> deleteCustomer(String id) async {
     try {
       await _client.from('customers').delete().eq('id', id);

@@ -274,3 +274,10 @@ La migration `036_product_editor_fields.sql` est appliquée sur `loliexpress-gat
 - PostgreSQL Gate. Création de catégorie, insertion CDF avec unité « paquet » et seuil 8, mise à jour USD et refus d’un seuil négatif. Transaction annulée.
 - Auth, Data API et Storage Gate. Un administrateur éphémère a créé une catégorie, envoyé une photo PNG, enregistré le produit et récupéré les octets de la photo via une URL signée. La mise à jour USD et la suppression du produit, de la photo, de la catégorie et du compte ont réussi.
 - La validation du sélecteur de photos et de l’écran sur un téléphone Android reste à exécuter avec un APK compilé après ce correctif.
+
+### 2026-12-02 — Fiche client
+
+La migration `037_optional_customer_email.sql` a été appliquée sur Gate. La fiche affiche les coordonnées, les commandes livrées selon leur date de commande, les commandes ouvertes et les créances nettes par devise issues de `invoice_open_balances`. Les filtres de dates s’appliquent uniquement à l’historique des achats.
+
+- Gate. Création sans e-mail, modification par un commercial affecté, lecture d’une commande ouverte et vérification des restes dus de 70 CDF et 25 USD sur des factures partiellement payées. Les données ont été annulées avec la transaction de recette.
+- Flutter 3.35.7. Analyse sans anomalie et 20 tests réussis. La navigation complète de la fiche reste à vérifier sur Android.

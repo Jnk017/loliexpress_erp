@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 /// Filter bottom sheet for customer management
 class FilterBottomSheetWidget extends StatefulWidget {
   final Map<String, dynamic> currentFilters;
+  final List<String> locations;
   final Function(Map<String, dynamic>) onApplyFilters;
 
   const FilterBottomSheetWidget({
     super.key,
     required this.currentFilters,
+    required this.locations,
     required this.onApplyFilters,
   });
 
@@ -18,22 +20,6 @@ class FilterBottomSheetWidget extends StatefulWidget {
 
 class _FilterBottomSheetWidgetState extends State<FilterBottomSheetWidget> {
   late Map<String, dynamic> _filters;
-
-  final List<String> _locations = [
-    'Tous',
-    'Dakar',
-    'Thiès',
-    'Saint-Louis',
-    'Kaolack',
-  ];
-
-  final List<String> _paymentTerms = [
-    'Tous',
-    'Comptant',
-    '30 jours',
-    '60 jours',
-    '90 jours',
-  ];
 
   final List<String> _customerTiers = [
     'Tous',
@@ -46,7 +32,6 @@ class _FilterBottomSheetWidgetState extends State<FilterBottomSheetWidget> {
     'Tous',
     'Actif',
     'Inactif',
-    'Suspendu',
   ];
 
   @override
@@ -91,7 +76,6 @@ class _FilterBottomSheetWidgetState extends State<FilterBottomSheetWidget> {
                     setState(() {
                       _filters = {
                         'location': 'Tous',
-                        'paymentTerms': 'Tous',
                         'customerTier': 'Tous',
                         'accountStatus': 'Tous',
                       };
@@ -115,21 +99,13 @@ class _FilterBottomSheetWidgetState extends State<FilterBottomSheetWidget> {
                 children: [
                   _buildFilterSection(
                     title: 'Localisation',
-                    options: _locations,
+                    options: [
+                      'Tous',
+                      ...widget.locations.where((city) => city != 'Tous')
+                    ],
                     selectedValue: _filters['location'] as String? ?? 'Tous',
                     onChanged: (value) {
                       setState(() => _filters['location'] = value);
-                    },
-                    theme: theme,
-                  ),
-                  const SizedBox(height: 24),
-                  _buildFilterSection(
-                    title: 'Conditions de paiement',
-                    options: _paymentTerms,
-                    selectedValue:
-                        _filters['paymentTerms'] as String? ?? 'Tous',
-                    onChanged: (value) {
-                      setState(() => _filters['paymentTerms'] = value);
                     },
                     theme: theme,
                   ),
