@@ -54,9 +54,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     try {
       final results = await Future.wait([
         CustomerService.instance.getCustomers(),
-        ProductService.instance.getProducts(
-          includeStock: RoleService.instance.canViewAllOrders,
-        ),
+        _loadCatalogue(),
       ]);
       final settings = await const CompanySettingsService().load();
 
@@ -82,6 +80,22 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
         _loadError = e.toString().replaceFirst('Exception: ', '');
         _isLoadingData = false;
       });
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _loadCatalogue() async {
+    const pageSize = 100;
+    final includeStock = RoleService.instance.canViewAllOrders;
+    final products = <Map<String, dynamic>>[];
+    while (true) {
+      final page = await ProductService.instance.getProducts(
+        activeOnly: true,
+        includeStock: includeStock,
+        limit: pageSize,
+        offset: products.length,
+      );
+      products.addAll(page);
+      if (page.length < pageSize) return products;
     }
   }
 
@@ -124,8 +138,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       'price': unitPrice,
       'currency': raw['currency'] ?? 'CDF',
       'stock': stock,
-      'image': raw['image_url'] ??
-          'https://images.unsplash.com/photo-1633288485223-84bafb2a1e2d',
+      'image': raw['image_url'] ?? '',
       'semanticLabel': raw['name'] ?? 'Product image',
     };
   }
@@ -167,8 +180,10 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       );
       return;
     }
-    if (!mounted || _selectedCustomer?['id'] != customerId ||
-        _orderCurrency != currency || _isProcessing) {
+    if (!mounted ||
+        _selectedCustomer?['id'] != customerId ||
+        _orderCurrency != currency ||
+        _isProcessing) {
       return;
     }
 
@@ -302,10 +317,6 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     HapticFeedback.heavyImpact();
   }
 
-  void _handleBarcodeScan() {
-    Navigator.pushNamed(context, '/barcode-scanner');
-  }
-
   String _orderCurrency = 'CDF';
 
   double _calculateSubtotal() {
@@ -363,7 +374,8 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                 trailing: Text(
                   _canPlanDelivery(order)
                       ? 'Planifier la livraison'
-                      : _orderNextStatus[order['order_status']]?.$2 ?? 'Consulter',
+                      : _orderNextStatus[order['order_status']]?.$2 ??
+                          'Consulter',
                 ),
                 onTap: () => Navigator.pop(context, order),
               ),
@@ -424,7 +436,8 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     final warehouses = choices[1];
     if (drivers.isEmpty || warehouses.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Un livreur et un entrepôt actifs sont requis.')),
+        const SnackBar(
+            content: Text('Un livreur et un entrepôt actifs sont requis.')),
       );
       return;
     }
@@ -449,7 +462,8 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                     for (final driver in drivers)
                       DropdownMenuItem(
                         value: driver['id'] as String,
-                        child: Text(driver['full_name'] as String? ?? 'Livreur'),
+                        child:
+                            Text(driver['full_name'] as String? ?? 'Livreur'),
                       ),
                   ],
                   onChanged: (value) => update(() => driverId = value),
@@ -467,13 +481,15 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                   onChanged: (value) => update(() => warehouseId = value),
                 ),
                 TextField(
-                  decoration: const InputDecoration(labelText: 'Adresse de livraison'),
+                  decoration:
+                      const InputDecoration(labelText: 'Adresse de livraison'),
                   maxLength: 500,
                   onChanged: (value) => update(() => address = value.trim()),
                 ),
                 TextButton.icon(
                   icon: const Icon(Icons.calendar_today),
-                  label: Text(MaterialLocalizations.of(dialogContext).formatShortDate(routeDate)),
+                  label: Text(MaterialLocalizations.of(dialogContext)
+                      .formatShortDate(routeDate)),
                   onPressed: () async {
                     final date = await showDatePicker(
                       context: dialogContext,
@@ -495,9 +511,10 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
               child: const Text('Fermer'),
             ),
             FilledButton(
-              onPressed: driverId == null || warehouseId == null || address.isEmpty
-                  ? null
-                  : () => Navigator.pop(dialogContext, true),
+              onPressed:
+                  driverId == null || warehouseId == null || address.isEmpty
+                      ? null
+                      : () => Navigator.pop(dialogContext, true),
               child: const Text('Planifier la livraison'),
             ),
           ],
@@ -802,17 +819,28 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                     child: DropdownButton<String>(
                       value: _orderCurrency,
                       items: const [
-                        DropdownMenuItem(value: 'CDF', child: Text('Commande en CDF')),
-                        DropdownMenuItem(value: 'USD', child: Text('Commande en USD')),
+                        DropdownMenuItem(
+                            value: 'CDF', child: Text('Commande en CDF')),
+                        DropdownMenuItem(
+                            value: 'USD', child: Text('Commande en USD')),
                       ],
-                      onChanged: _isProcessing ? null : (currency) {
-                        if (currency == null || currency == _orderCurrency) return;
-                        setState(() {
-                          _orderCurrency = currency;
-                          _orderItems.clear();
-                        });
-                      },
+                      onChanged: _isProcessing
+                          ? null
+                          : (currency) {
+                              if (currency == null ||
+                                  currency == _orderCurrency) {
+                                return;
+                              }
+                              setState(() {
+                                _orderCurrency = currency;
+                                _orderItems.clear();
+                              });
+                            },
                     ),
+                  ),
+                  ProductSelectionSection(
+                    products: _products,
+                    onProductAdd: _handleProductAdd,
                   ),
                   OrderItemsList(
                     orderItems: _orderItems,
@@ -820,11 +848,6 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                     onQuantityChange: _handleQuantityChange,
                     onRemove: _handleRemoveItem,
                     onEdit: _handleEditItem,
-                  ),
-                  ProductSelectionSection(
-                    products: _products,
-                    onProductAdd: _handleProductAdd,
-                    onBarcodeScan: _handleBarcodeScan,
                   ),
                   SizedBox(height: 16 + MediaQuery.paddingOf(context).bottom),
                 ],

@@ -30,19 +30,23 @@ class ProductService {
       String? search,
       int limit = 50,
       int offset = 0,
-      bool includeStock = false}) async {
+      bool includeStock = false,
+      bool activeOnly = false}) async {
     try {
       final selection = includeStock
           ? '$_productSelection, inventory_stock(quantity)'
           : _productSelection;
       var query = _client.from('products').select(selection);
+      if (activeOnly) query = query.eq('is_active', true);
       if (categoryId != null) query = query.eq('category_id', categoryId);
       if (search != null && search.isNotEmpty) {
         query = query.or(
             'name.ilike.%$search%,sku.ilike.%$search%,barcode.ilike.%$search%');
       }
-      final response =
-          await query.order('name').range(offset, offset + limit - 1);
+      final response = await query
+          .order('name')
+          .order('id')
+          .range(offset, offset + limit - 1);
       return _withImageUrls(List<Map<String, dynamic>>.from(response));
     } catch (e) {
       throw Exception('Erreur lors du chargement des produits: $e');

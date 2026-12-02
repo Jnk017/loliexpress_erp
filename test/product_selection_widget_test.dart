@@ -22,7 +22,6 @@ void main() {
           body: ProductSelectionSection(
             products: [product('Produit A', 3), product('Produit B', null)],
             onProductAdd: (_) {},
-            onBarcodeScan: () {},
           ),
         ),
       ),
@@ -31,6 +30,11 @@ void main() {
     expect(find.text('Catalogue 10.00 CDF'), findsNWidgets(2));
     expect(find.text('3 en stock'), findsOneWidget);
     expect(find.text('Stock non communiqué'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), ' inconnue ');
+    await tester.pump();
+    expect(find.text('Aucun produit ne correspond à cette recherche.'),
+        findsOneWidget);
+    expect(find.byTooltip('Scanner code-barres'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

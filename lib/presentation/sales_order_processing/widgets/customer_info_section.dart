@@ -19,24 +19,17 @@ class CustomerInfoSection extends StatelessWidget {
     required this.isExpanded,
   });
 
-  Future<void> _makePhoneCall(String phoneNumber) async {
-    final Uri launchUri = Uri(
-      scheme: 'tel',
-      path: phoneNumber,
-    );
-    if (await canLaunchUrl(launchUri)) {
-      await launchUrl(launchUri);
+  Future<void> _openContactApp(BuildContext context, Uri uri) async {
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // The device may not have an application for this contact method.
     }
-  }
-
-  Future<void> _sendSMS(String phoneNumber) async {
-    final Uri launchUri = Uri(
-      scheme: 'sms',
-      path: phoneNumber,
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+          content: Text('Aucune application compatible disponible.')),
     );
-    if (await canLaunchUrl(launchUri)) {
-      await launchUrl(launchUri);
-    }
   }
 
   @override
@@ -45,7 +38,11 @@ class CustomerInfoSection extends StatelessWidget {
     final name = (customerData['name'] as String).trim();
     final displayName = name.isEmpty ? 'Client sans nom' : name;
     final phone = (customerData['phone'] as String).trim();
-    final hasPhone = phone.isNotEmpty && !RegExp(r'^0+$').hasMatch(phone);
+    final dialNumber = phone.replaceAll(RegExp(r'[\s().-]'), '');
+    final hasPhone = RegExp(r'^\+?\d+$').hasMatch(dialNumber) &&
+        RegExp(r'[1-9]').hasMatch(dialNumber);
+    final email = (customerData['email'] as String).trim();
+    final hasEmail = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email);
 
     return Card(
       margin: EdgeInsets.symmetric(horizontal: 4.w, vertical: 1.h),
@@ -68,8 +65,7 @@ class CustomerInfoSection extends StatelessWidget {
                     ),
                     child: Center(
                       child: Text(
-                        displayName.characters.first
-                            .toUpperCase(),
+                        displayName.characters.first.toUpperCase(),
                         style: theme.textTheme.titleLarge?.copyWith(
                           color: theme.colorScheme.primary,
                           fontWeight: FontWeight.w600,
@@ -120,17 +116,34 @@ class CustomerInfoSection extends StatelessWidget {
                       color: theme.colorScheme.primary,
                       size: 20,
                     ),
-                    onPressed: hasPhone ? () => _makePhoneCall(phone) : null,
+                    onPressed: hasPhone
+                        ? () => _openContactApp(
+                            context, Uri(scheme: 'tel', path: dialNumber))
+                        : null,
                     tooltip: 'Appeler',
                   ),
-                  IconButton(
-                    icon: CustomIconWidget(
-                      iconName: 'message',
-                      color: theme.colorScheme.primary,
-                      size: 20,
-                    ),
-                    onPressed: hasPhone ? () => _sendSMS(phone) : null,
+                  PopupMenuButton<Uri>(
+                    icon: Icon(Icons.message_outlined,
+                        color: theme.colorScheme.primary),
                     tooltip: 'Message',
+                    onSelected: (uri) => _openContactApp(context, uri),
+                    itemBuilder: (_) => [
+                      if (hasPhone)
+                        PopupMenuItem(
+                          value: Uri(scheme: 'sms', path: dialNumber),
+                          child: const Text('Envoyer un SMS'),
+                        ),
+                      if (hasEmail)
+                        PopupMenuItem(
+                          value: Uri(scheme: 'mailto', path: email),
+                          child: const Text('Envoyer un e-mail'),
+                        ),
+                      if (!hasPhone && !hasEmail)
+                        const PopupMenuItem(
+                          enabled: false,
+                          child: Text('Aucun moyen de contact renseigné'),
+                        ),
+                    ],
                   ),
                   CustomIconWidget(
                     iconName: isExpanded ? 'expand_less' : 'expand_more',
