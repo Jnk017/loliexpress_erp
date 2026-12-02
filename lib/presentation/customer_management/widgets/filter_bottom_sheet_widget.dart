@@ -3,13 +3,13 @@ import 'package:flutter/material.dart';
 /// Filter bottom sheet for customer management
 class FilterBottomSheetWidget extends StatefulWidget {
   final Map<String, dynamic> currentFilters;
-  final List<String> locations;
+  final List<Map<String, dynamic>> customers;
   final Function(Map<String, dynamic>) onApplyFilters;
 
   const FilterBottomSheetWidget({
     super.key,
     required this.currentFilters,
-    required this.locations,
+    required this.customers,
     required this.onApplyFilters,
   });
 
@@ -76,6 +76,8 @@ class _FilterBottomSheetWidgetState extends State<FilterBottomSheetWidget> {
                     setState(() {
                       _filters = {
                         'location': 'Tous',
+                        'commune': 'Tous',
+                        'quartier': 'Tous',
                         'customerTier': 'Tous',
                         'accountStatus': 'Tous',
                       };
@@ -97,18 +99,12 @@ class _FilterBottomSheetWidgetState extends State<FilterBottomSheetWidget> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildFilterSection(
-                    title: 'Localisation',
-                    options: [
-                      'Tous',
-                      ...widget.locations.where((city) => city != 'Tous')
-                    ],
-                    selectedValue: _filters['location'] as String? ?? 'Tous',
-                    onChanged: (value) {
-                      setState(() => _filters['location'] = value);
-                    },
-                    theme: theme,
-                  ),
+                  _addressFilter('Ville', 'location'),
+                  const SizedBox(height: 16),
+                  _addressFilter('Commune', 'commune', parents: ['location']),
+                  const SizedBox(height: 16),
+                  _addressFilter('Quartier', 'quartier',
+                      parents: ['location', 'commune']),
                   const SizedBox(height: 24),
                   _buildFilterSection(
                     title: 'Niveau client',
@@ -135,44 +131,120 @@ class _FilterBottomSheetWidgetState extends State<FilterBottomSheetWidget> {
               ),
             ),
           ),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(
-                  color: theme.colorScheme.outline.withValues(alpha: 0.2),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: theme.colorScheme.outline.withValues(alpha: 0.2),
+                  ),
                 ),
               ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                      ),
+                      child: const Text('Annuler'),
                     ),
-                    child: const Text('Annuler'),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      widget.onApplyFilters(_filters);
-                      Navigator.pop(context);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () {
+                        widget.onApplyFilters(_filters);
+                        Navigator.pop(context);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                      ),
+                      child: const Text('Appliquer'),
                     ),
-                    child: const Text('Appliquer'),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  static const _cities = [
+    'Bandundu',
+    'Beni',
+    'Bukavu',
+    'Bunia',
+    'Butembo',
+    'Gbadolite',
+    'Gemena',
+    'Goma',
+    'Isiro',
+    'Kalemie',
+    'Kananga',
+    'Kenge',
+    'Kikwit',
+    'Kindu',
+    'Kinshasa',
+    'Kisangani',
+    'Kolwezi',
+    'Likasi',
+    'Lisala',
+    'Lubumbashi',
+    'Lusambo',
+    'Matadi',
+    'Mbandaka',
+    'Mbuji-Mayi',
+    'Muanda',
+    'Tshikapa',
+  ];
+
+  Widget _addressFilter(String title, String key,
+      {List<String> parents = const []}) {
+    final labels = <String, String>{};
+    for (final value in [
+      if (parents.isEmpty) ..._cities,
+      for (final customer in widget.customers)
+        if (parents.every((parent) {
+          final selected = _filters[parent] as String? ?? 'Tous';
+          return selected != 'Tous' &&
+              selected.toLowerCase() ==
+                  (customer[parent] as String).toLowerCase();
+        }))
+          customer[key] as String,
+    ]) {
+      if (value.isEmpty || value.toLowerCase() == 'tous') continue;
+      labels.putIfAbsent(value.toLowerCase(), () => value);
+    }
+    final options = labels.values.toList()..sort();
+    final selected =
+        labels[(_filters[key] as String? ?? '').toLowerCase()] ?? 'Tous';
+    return DropdownButtonFormField<String>(
+      key: ValueKey((key, selected)),
+      initialValue: selected,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: title),
+      items: [
+        const DropdownMenuItem(value: 'Tous', child: Text('Tous')),
+        for (final option in options)
+          DropdownMenuItem(
+              value: option,
+              child: Text(option, overflow: TextOverflow.ellipsis)),
+      ],
+      onChanged: options.isEmpty
+          ? null
+          : (value) {
+              setState(() {
+                _filters[key] = value ?? 'Tous';
+                if (key == 'location') _filters['commune'] = 'Tous';
+                if (key != 'quartier') _filters['quartier'] = 'Tous';
+              });
+            },
     );
   }
 

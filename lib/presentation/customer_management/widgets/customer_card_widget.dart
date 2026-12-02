@@ -22,6 +22,10 @@ class CustomerCardWidget extends StatelessWidget {
         subtitle: Text([
           if (contact.isNotEmpty) contact,
           if (city.isNotEmpty) city,
+          if ((customer['commune'] as String).isNotEmpty)
+            customer['commune'] as String,
+          if ((customer['quartier'] as String).isNotEmpty)
+            customer['quartier'] as String,
           customer['accountStatus'] as String,
         ].join(' · ')),
         trailing: const Icon(Icons.chevron_right),

@@ -104,6 +104,8 @@ class _CustomerFormState extends State<CustomerForm> {
                     keyboard: TextInputType.emailAddress),
                 _field('address', 'Adresse'),
                 _field('city', 'Ville'),
+                _field('commune', 'Commune'),
+                _field('quartier', 'Quartier'),
                 _field('postal_code', 'Code postal'),
                 if (_error != null)
                   Text(_error!,

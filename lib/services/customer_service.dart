@@ -15,13 +15,19 @@ class CustomerService {
         query = query.or(
             'company_name.ilike.%$search%,contact_person.ilike.%$search%,email.ilike.%$search%');
       }
-      final response =
-          await query.order('company_name').range(offset, offset + limit - 1);
+      final response = await query
+          .order('company_name')
+          .order('id')
+          .range(offset, offset + limit - 1);
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
       throw Exception('Erreur lors du chargement des clients: $e');
     }
   }
+
+  Future<List<Map<String, dynamic>>> getCustomerDirectory({String? search}) =>
+      _readPages((offset, limit) =>
+          getCustomers(search: search, offset: offset, limit: limit));
 
   Future<Map<String, dynamic>?> getCustomerById(String id) async {
     try {

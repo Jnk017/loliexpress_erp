@@ -29,6 +29,8 @@ class _CustomerManagementState extends State<CustomerManagement> {
 
   Map<String, dynamic> _currentFilters = {
     'location': 'Tous',
+    'commune': 'Tous',
+    'quartier': 'Tous',
     'customerTier': 'Tous',
     'accountStatus': 'Tous',
   };
@@ -62,7 +64,7 @@ class _CustomerManagementState extends State<CustomerManagement> {
 
     try {
       final query = _searchController.text.trim();
-      final results = await CustomerService.instance.getCustomers(
+      final results = await CustomerService.instance.getCustomerDirectory(
         search: query.isNotEmpty ? query : null,
       );
       if (!mounted) return;
@@ -86,7 +88,9 @@ class _CustomerManagementState extends State<CustomerManagement> {
       'id': raw['id'],
       'companyName': raw['company_name'] ?? '',
       'contactPerson': raw['contact_person'] ?? '',
-      'location': raw['city'] ?? '',
+      'location': (raw['city'] as String? ?? '').trim(),
+      'commune': (raw['commune'] as String? ?? '').trim(),
+      'quartier': (raw['quartier'] as String? ?? '').trim(),
       'customerTier': creditLimit >= 5000000
           ? 'Premium'
           : creditLimit >= 1000000
@@ -100,8 +104,11 @@ class _CustomerManagementState extends State<CustomerManagement> {
 
   void _applyLocalFilters() {
     _filteredCustomers = _customers.where((customer) {
-      final matchesLocation = _currentFilters['location'] == 'Tous' ||
-          customer['location'] == _currentFilters['location'];
+      final matchesLocation = ['location', 'commune', 'quartier'].every((key) {
+        final filter = _currentFilters[key] as String? ?? 'Tous';
+        return filter == 'Tous' ||
+            (customer[key] as String).toLowerCase() == filter.toLowerCase();
+      });
 
       final matchesTier = _currentFilters['customerTier'] == 'Tous' ||
           customer['customerTier'] == _currentFilters['customerTier'];
@@ -124,12 +131,7 @@ class _CustomerManagementState extends State<CustomerManagement> {
       backgroundColor: Colors.transparent,
       builder: (context) => FilterBottomSheetWidget(
         currentFilters: _currentFilters,
-        locations: _customers
-            .map((row) => row['location'] as String)
-            .where((city) => city.isNotEmpty)
-            .toSet()
-            .toList()
-          ..sort(),
+        customers: _customers,
         onApplyFilters: (filters) {
           setState(() {
             _currentFilters = filters;

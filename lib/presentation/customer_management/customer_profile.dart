@@ -191,6 +191,8 @@ class _CustomerProfileState extends State<CustomerProfile> {
                       'email': 'E-mail',
                       'address': 'Adresse',
                       'city': 'Ville',
+                      'commune': 'Commune',
+                      'quartier': 'Quartier',
                       'postal_code': 'Code postal',
                     }.entries)
                       Padding(
