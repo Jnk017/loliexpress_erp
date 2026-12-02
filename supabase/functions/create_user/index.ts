@@ -12,7 +12,11 @@ export function validateCreateUserPayload(body: Record<string, unknown> | null):
   const role = String(body?.role ?? "");
   if (!email || !email.includes("@")) return "Invalid email";
   if (!allowedRoles.has(role)) return "Invalid role";
-  if (body && "password" in body) return "Passwords must never be supplied by administrators";
+  if (body && "password" in body) return "Use the temporary password field";
+  const temporary = body?.temporary_password;
+  if (temporary !== undefined &&
+      (typeof temporary !== "string" || temporary.trim().length < 12 || temporary.length > 72 ||
+       new TextEncoder().encode(temporary).length > 72)) return "Invalid temporary password";
   return null;
 }
 
@@ -51,14 +55,25 @@ export function createUserHandler(serviceClient: SupabaseClient, supabaseUrl: st
       return json({ error: validationError }, 400);
     }
 
-    const redirectTo = Deno.env.get("INVITE_REDIRECT_URL") ?? Deno.env.get("SITE_URL");
-    const { data: invited, error } = await serviceClient.auth.admin.inviteUserByEmail(email, {
-      redirectTo,
-      data: { full_name: String(body?.full_name ?? ""), must_change_password: true },
-    });
+    const temporary = body?.temporary_password as string | undefined;
+    const redirectTo = Deno.env.get("INVITE_REDIRECT_URL")?.trim() ||
+      "com.loliexpress.erp://auth/callback";
+    const target = URL.parse(redirectTo);
+    if (!temporary && (!target ||
+      (target.href !== "com.loliexpress.erp://auth/callback" &&
+       (target.protocol !== "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) ||
+        target.username || target.password)))) {
+      return json({ error: "Invalid invitation redirect configuration" }, 503);
+    }
+    const metadata = { full_name: String(body?.full_name ?? ""), must_change_password: true };
+    const { data: invited, error } = temporary === undefined
+      ? await serviceClient.auth.admin.inviteUserByEmail(email, { redirectTo, data: metadata })
+      : await serviceClient.auth.admin.createUser({
+        email, password: temporary, email_confirm: true, user_metadata: metadata,
+      });
     if (error || !invited.user) {
       console.error(JSON.stringify({ event: "create_user_invitation_failed", actor_id: authUser.user.id }));
-      return json({ error: error?.message ?? "User invitation failed" }, 400);
+      return json({ error: "User provisioning failed" }, 400);
     }
 
     const { error: profileError } = await serviceClient.from("user_profiles").upsert({
@@ -82,7 +97,7 @@ export function createUserHandler(serviceClient: SupabaseClient, supabaseUrl: st
       record_id: invited.user.id,
       action_type: "insert",
       user_id: authUser.user.id,
-      new_values: { operation: "user_created_by_admin", email, role, invitation_sent: true },
+      new_values: { operation: "user_created_by_admin", email, role, invitation_sent: temporary === undefined },
     });
     if (auditError) {
       await serviceClient.auth.admin.deleteUser(invited.user.id);
@@ -90,7 +105,7 @@ export function createUserHandler(serviceClient: SupabaseClient, supabaseUrl: st
       return json({ error: "User creation rolled back because audit logging failed" }, 500);
     }
     console.info(JSON.stringify({ event: "user_created_by_admin", actor_id: authUser.user.id, user_id: invited.user.id, role }));
-    return json({ id: invited.user.id, invitation_sent: true }, 201);
+    return json({ id: invited.user.id, invitation_sent: temporary === undefined }, 201);
   };
 }
 

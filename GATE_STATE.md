@@ -295,3 +295,9 @@ La migration `040_admin_stock_receipt_queue.sql` est appliquée sur Gate. Depuis
 
 - `audit/verify_stock_receipt_to_count.sql` a réussi sur Gate. Réception de 6 sur 10, rejeu sans double entrée, transfert de 2 avec deux écritures, comptage de 1 à destination avec ajustement de −1. Transaction annulée.
 - Analyse Flutter et 20 tests réussis. Les actions restent à vérifier sur Android avec un nouvel APK.
+
+### 2026-12-02 — Invitations et mots de passe temporaires
+
+La migration `041_enforce_temporary_password_change.sql` et la fonction `create_user` v3 sont actives sur Gate. Le changement effectif du mot de passe Auth met fin à l’obligation de première connexion. La recette HTTP a créé un utilisateur avec un mot de passe temporaire, confirmé que son profil demandait le changement, changé le mot de passe puis vérifié la reconnexion. Comptes de recette supprimés.
+
+Pour les liens Android, autoriser exactement `com.loliexpress.erp://auth/callback` dans **Authentication → URL Configuration → Redirect URLs** du projet Gate. La fonction accepte `INVITE_REDIRECT_URL` si un retour explicite valide est configuré et utilise le lien Android par défaut. Retirer toute valeur locale de `INVITE_REDIRECT_URL` sur Gate. Recompiler l’APK et demander de nouveaux liens pour la recette. L’ouverture depuis la boîte e-mail n’a pas été testée pendant cette session.
