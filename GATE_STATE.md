@@ -281,3 +281,10 @@ La migration `037_optional_customer_email.sql` a été appliquée sur Gate. La f
 
 - Gate. Création sans e-mail, modification par un commercial affecté, lecture d’une commande ouverte et vérification des restes dus de 70 CDF et 25 USD sur des factures partiellement payées. Les données ont été annulées avec la transaction de recette.
 - Flutter 3.35.7. Analyse sans anomalie et 20 tests réussis. La navigation complète de la fiche reste à vérifier sur Android.
+
+### 2026-12-02 — Justificatifs d’achat
+
+La migration `039_purchase_invoice_documents.sql` est appliquée sur Gate. Elle autorise l’acheteur à joindre un fichier provenant de son espace de stockage à un achat accessible et permet aux rôles de gestion des achats de consulter les fichiers associés. La preuve reste dans le bucket privé et l’envoi peut être relancé sans recréer l’achat.
+
+- Gate. Référentiels initialement vides. Recette Auth et HTTP réussie avec des comptes temporaires administrateur, acheteur et comptable. Création du fournisseur, choix du produit, achat de 25 CDF, envoi du PDF, liaison à l’achat et téléchargement signé par le comptable. Données de recette supprimées.
+- Flutter 3.35.7. Analyse sans anomalie et 20 tests réussis. Sélecteur de fichier et parcours complet à vérifier sur téléphone.

@@ -1,6 +1,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../core/request_id.dart';
 import './supabase_service.dart';
 
 /// Service for managing document attachments in the ERP system
@@ -14,12 +17,26 @@ class DocumentService {
     required File file,
     String? description,
   }) async {
+    return uploadDocumentBytes(
+      entityType: entityType,
+      entityId: entityId,
+      fileName: file.uri.pathSegments.last,
+      bytes: await file.readAsBytes(),
+      description: description,
+    );
+  }
+
+  Future<String> uploadDocumentBytes({
+    required String entityType,
+    required String entityId,
+    required String fileName,
+    required Uint8List bytes,
+    String? description,
+  }) async {
     try {
       final user = _client.auth.currentUser;
-      if (user == null) throw Exception('User not authenticated');
+      if (user == null) throw StateError('Session absente');
 
-      final fileName = file.path.split('/').last;
-      final fileSize = await file.length();
       final fileExtension = fileName.split('.').last.toLowerCase();
 
       // Map file extension to MIME type
@@ -47,12 +64,16 @@ class DocumentService {
       }
 
       // Generate unique file path
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final filePath = '${user.id}/$entityType/${timestamp}_$fileName';
+      final filePath =
+          '${user.id}/$entityType/${newRequestId()}.$fileExtension';
 
       // Storage and PostgreSQL cannot share a transaction. Remove the object if
       // metadata validation/RLS fails so an orphaned private file is not left behind.
-      await _client.storage.from('erp-documents').upload(filePath, file);
+      await _client.storage.from('erp-documents').uploadBinary(
+            filePath,
+            bytes,
+            fileOptions: FileOptions(contentType: mimeType),
+          );
       try {
         final response = await _client
             .from('document_attachments')
@@ -61,7 +82,7 @@ class DocumentService {
               'entity_id': entityId,
               'file_name': fileName,
               'file_path': filePath,
-              'file_size': fileSize,
+              'file_size': bytes.length,
               'mime_type': mimeType,
               'uploaded_by': user.id,
               'description': description,
@@ -125,6 +146,14 @@ class DocumentService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> getPurchaseDocuments(String purchaseId) =>
+      _client
+          .from('document_attachments')
+          .select('id, file_name, file_path')
+          .eq('entity_type', 'purchase_order')
+          .eq('entity_id', purchaseId)
+          .order('uploaded_at', ascending: false);
+
   Future<List<Map<String, dynamic>>> getMyDocuments() async {
     try {
       final user = _client.auth.currentUser;
@@ -132,8 +161,8 @@ class DocumentService {
       final response = await _client
           .from('document_attachments')
           .select('*')
-          .inFilter('entity_type', ['invoice', 'delivery'])
-          .order('uploaded_at', ascending: false);
+          .inFilter('entity_type', ['invoice', 'delivery']).order('uploaded_at',
+              ascending: false);
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
       throw Exception('Failed to fetch user documents: $e');
