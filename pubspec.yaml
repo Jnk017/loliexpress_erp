@@ -70,12 +70,14 @@ flutter:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/images/logo_loliexpress.png"
-  adaptive_icon_background: "#1A1A2E"
-  adaptive_icon_foreground: "assets/images/logo_loliexpress.png"
+  image_path: "assets/images/loliexpress_brand_logo.png"
+  adaptive_icon_background: "#ffffff"
+  adaptive_icon_foreground: "assets/images/loliexpress_brand_logo.png"
 
 flutter_native_splash:
-  color: "#1A1A2E"
-  image: "assets/images/logo_loliexpress.png"
+  color: "#191b1e"
+  image: "assets/images/loliexpress_brand_logo.png"
   android: true
   ios: true
+  android_12:
+    color: "#191b1e"
