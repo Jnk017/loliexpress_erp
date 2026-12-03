@@ -203,7 +203,7 @@ class ProductCardWidget extends StatelessWidget {
                           ),
                           // Price
                           Text(
-                            '${product['price']} FC',
+                            '${product['price']} ${product['currency'] ?? 'CDF'}',
                             style: theme.textTheme.titleMedium?.copyWith(
                               color: colorScheme.primary,
                               fontWeight: FontWeight.w700,

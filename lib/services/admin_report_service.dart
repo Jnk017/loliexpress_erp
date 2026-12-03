@@ -1,9 +1,11 @@
-import 'dart:typed_data';
-
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'company_settings_service.dart';
 
 class AdminReportService {
   static AdminReportService? _instance;
@@ -20,8 +22,8 @@ class AdminReportService {
     final response = await _client.rpc(
       'get_admin_total_report',
       params: {
-        'p_start': start.toIso8601String(),
-        'p_end': end.toIso8601String(),
+        'p_start': start.toUtc().toIso8601String(),
+        'p_end': end.toUtc().toIso8601String(),
       },
     );
     return Map<String, dynamic>.from(response as Map);
@@ -37,49 +39,184 @@ class AdminReportService {
   }
 
   Future<void> exportReportPdf(Map<String, dynamic> report) async {
-    final bytes = await buildReportPdf(report);
-    await Printing.sharePdf(bytes: bytes, filename: 'rapport_admin.pdf');
+    final company = await const CompanySettingsService().load();
+    final bytes = await buildReportPdf(report, company: company);
+    final date = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    await Printing.sharePdf(bytes: bytes, filename: 'rapport_admin_$date.pdf');
   }
 
-  Future<Uint8List> buildReportPdf(Map<String, dynamic> report) async {
-    final pdf = pw.Document();
-    final sales = Map<String, dynamic>.from(report['sales'] as Map? ?? {});
-    final finance = Map<String, dynamic>.from(report['finance'] as Map? ?? {});
-    final operations =
-        Map<String, dynamic>.from(report['operations'] as Map? ?? {});
+  static const _accent = PdfColor.fromInt(0xffbe1326);
+  static const _ink = PdfColor.fromInt(0xff211c1e);
+  static const _muted = PdfColor.fromInt(0xff594f53);
+  static const _line = PdfColor.fromInt(0xffe6dfe1);
+  static const _tint = PdfColor.fromInt(0xfff8eff1);
 
-    pdf.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        build: (context) => [
-          pw.Text('Rapport admin LoliExpress ERP',
-              style:
-                  pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold)),
-          pw.SizedBox(height: 16),
-          _pdfMetric('Chiffre d’affaires CDF', sales['revenue_cdf']),
-          _pdfMetric('Bénéfice net CDF', finance['net_profit_cdf']),
-          _pdfMetric('Dépenses CDF', finance['expenses_cdf']),
-          _pdfMetric('Achats CDF', finance['purchase_cost_cdf']),
-          _pdfMetric('Créances CDF', operations['receivables_cdf']),
-          _pdfMetric('Valeur stock CDF', operations['stock_value_cdf']),
-          _pdfMetric('Caisse CDF', operations['cash_balance_cdf']),
-          _pdfMetric('Banques CDF', operations['bank_balance_cdf']),
-        ],
+  Future<Uint8List> buildReportPdf(
+    Map<String, dynamic> report, {
+    required Map<String, dynamic> company,
+  }) async {
+    final regular = await rootBundle.load('assets/fonts/Inter-Regular.ttf');
+    final bold = await rootBundle.load('assets/fonts/Inter-Bold.ttf');
+    final image = await rootBundle.load('assets/images/loliexpress_brand_logo.png');
+    final logo = pw.MemoryImage(image.buffer.asUint8List(
+      image.offsetInBytes,
+      image.lengthInBytes,
+    ));
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: pw.Font.ttf(regular),
+        bold: pw.Font.ttf(bold),
       ),
+      title: 'Rapport de gestion',
     );
+    final companyName = _text(company, 'company_name') ?? 'LoliExpress';
+    final sales = report['sales'] as Map? ?? {};
+    final finance = report['finance'] as Map? ?? {};
+    final operations = report['operations'] as Map? ?? {};
+    final period = report['period'] as Map? ?? {};
+    final start = _date(period['start']);
+    final end = _date(period['end']);
+
+    pdf.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(36),
+      header: (_) => _header(logo, companyName, company),
+      footer: (page) =>
+          _footer(page, companyName, _text(company, 'pdf_footer')),
+      build: (_) => [
+        pw.SizedBox(height: 22),
+        pw.Text('Rapport de gestion', style: _style(27, bold: true)),
+        pw.SizedBox(height: 5),
+        if (start != null && end != null)
+          pw.Text('Période du $start au $end',
+              style: _style(11, color: _muted)),
+        pw.SizedBox(height: 18),
+        _metricSection('Résultats de la période', [
+          ('Chiffre d’affaires', sales['revenue_cdf']),
+          ('Résultat net', finance['net_profit_cdf']),
+          ('Dépenses', finance['expenses_cdf']),
+          ('Achats', finance['purchase_cost_cdf']),
+        ]),
+        pw.SizedBox(height: 18),
+        _metricSection('Situation actuelle', [
+          ('Créances', operations['receivables_cdf']),
+          ('Valeur du stock', operations['stock_value_cdf']),
+          ('Caisse', operations['cash_balance_cdf']),
+          ('Banques', operations['bank_balance_cdf']),
+        ]),
+      ],
+    ));
     return pdf.save();
   }
 
-  pw.Widget _pdfMetric(String label, dynamic value) {
-    return pw.Padding(
-      padding: const pw.EdgeInsets.only(bottom: 8),
-      child: pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: [
-          pw.Text(label),
-          pw.Text('${(value as num?)?.toStringAsFixed(2) ?? value ?? 0}'),
-        ],
-      ),
+  pw.Widget _header(
+      pw.MemoryImage logo, String name, Map<String, dynamic> company) {
+    final address = _text(company, 'company_address');
+    final phone = _text(company, 'company_phone');
+    final email = _text(company, 'sender_email');
+    final taxId = _text(company, 'tax_identifier');
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        pw.Container(height: 4, color: _accent),
+        pw.SizedBox(height: 14),
+        pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Image(logo, width: 105, height: 85, fit: pw.BoxFit.contain),
+            pw.SizedBox(width: 15),
+            pw.Expanded(
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(name, style: _style(17, bold: true)),
+                  pw.SizedBox(height: 4),
+                  for (final value in [
+                    address,
+                    phone == null ? null : 'Tél. $phone',
+                    email,
+                    taxId == null ? null : 'Identifiant fiscal $taxId',
+                  ].whereType<String>())
+                    pw.Text(value, style: _style(9, color: _muted)),
+                ],
+              ),
+            ),
+          ],
+        ),
+        pw.SizedBox(height: 12),
+        pw.Divider(color: _line),
+      ],
     );
+  }
+
+  pw.Widget _metricSection(String title, List<(String, Object?)> metrics) {
+    final amounts = NumberFormat('#,##0.00', 'fr');
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        pw.Container(
+          color: _tint,
+          padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          child: pw.Text(title, style: _style(13, bold: true, color: _accent)),
+        ),
+        for (final (label, value) in metrics)
+          pw.Container(
+            decoration: const pw.BoxDecoration(
+              border: pw.Border(bottom: pw.BorderSide(color: _line)),
+            ),
+            padding:
+                const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(label, style: _style(11)),
+                pw.Text(
+                  value is num
+                      ? '${amounts.format(value).replaceAll(' ', ' ')} CDF'
+                      : '—',
+                  style: _style(11, bold: true),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  pw.Widget _footer(pw.Context page, String companyName, String? footer) =>
+      pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          pw.Divider(color: _line),
+          pw.Row(
+            children: [
+              pw.Expanded(
+                  child: pw.Text(footer ?? companyName,
+                      style: _style(8, color: _muted))),
+              pw.SizedBox(width: 12),
+              pw.Text('Page ${page.pageNumber} / ${page.pagesCount}',
+                  style: _style(8, color: _muted)),
+            ],
+          ),
+        ],
+      );
+
+  pw.TextStyle _style(double size,
+          {bool bold = false, PdfColor color = _ink}) =>
+      pw.TextStyle(
+          fontSize: size,
+          color: color,
+          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal);
+
+  String? _date(Object? value) {
+    final date = value is String ? DateTime.tryParse(value) : null;
+    return date == null
+        ? null
+        : DateFormat('dd/MM/yyyy').format(date.toLocal());
+  }
+
+  String? _text(Map<String, dynamic> data, String key) {
+    final text = (data[key] as String?)?.trim();
+    return text == null || text.isEmpty ? null : text;
   }
 }

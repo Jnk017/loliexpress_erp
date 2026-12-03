@@ -1,0 +1,121 @@
+{
+  "environment": "Supabase Gate",
+  "sql_run_date_utc": "2026-11-26",
+  "web_run_date_utc": "2026-11-29",
+  "web_main_sha256": "c10a224f2087f2ad35465fcfb299d9f569faa92c91ce7210d7a7b8607deb67f3",
+  "download_b2b": {
+    "environment": "Gate",
+    "results": [
+      {
+        "account": "A",
+        "passed": true,
+        "phase": "download",
+        "metadata_http": 200,
+        "foreign_metadata_hidden": true,
+        "storage_http": 200,
+        "sha256": "70fb6362d0425b26168f1917052a498fc8e86e8105621372520466e9a87593ef"
+      },
+      {
+        "account": "B",
+        "passed": true,
+        "phase": "download",
+        "metadata_http": 200,
+        "foreign_metadata_hidden": true,
+        "storage_http": 200,
+        "sha256": "bffe274edf23ce705bff90d9ac53b73f919ebc67d616f071be083138a3403ec7"
+      }
+    ],
+    "base_sha": "8924c648b5130658c4a5be58aa80d28a942f26d0",
+    "application_sha": "17fedfcf9c9e2112d8e88d3f10ae5bc4655142d6",
+    "postgresql": [
+      {
+        "account": "A",
+        "metadata_isolated": true,
+        "storage_isolated": true
+      },
+      {
+        "account": "B",
+        "metadata_isolated": true,
+        "storage_isolated": true
+      }
+    ],
+    "fixtures_removed": true
+  },
+  "expense": {
+    "ui_submission_and_approval": {
+      "create_http": 201,
+      "approve_http": 204
+    },
+    "ui_payment_after_034": {
+      "passed": true,
+      "phase": "pay",
+      "pay_http": 204
+    },
+    "postgresql": {
+      "status": "paid",
+      "currency": "CDF",
+      "amount": 15,
+      "opening_balance": 100,
+      "closing_balance": 85,
+      "matching_debits": 1,
+      "history": [
+        "submitted",
+        "approved",
+        "paid"
+      ]
+    },
+    "fixtures_removed": true,
+    "accountant_read_only_policy_verified": true
+  },
+  "stock": {
+    "passed": true,
+    "phase": "Inventaire Physique",
+    "transfer_stock_http": 200,
+    "record_physical_stock_count_http": 200,
+    "postgresql": {
+      "source_quantity": 7,
+      "destination_quantity": 2,
+      "journal": [
+        [
+          "manual_adjustment",
+          10
+        ],
+        [
+          "warehouse_transfer",
+          -3
+        ],
+        [
+          "warehouse_transfer",
+          3
+        ],
+        [
+          "physical_count",
+          -1
+        ]
+      ]
+    },
+    "fixtures_removed": true
+  },
+  "transactional_sql": {
+    "audit/verify_p1a_invoice_delivery.sql": [
+      "delivery_fee_in_outstanding_balance",
+      "issue_retry_returns_same_invoice",
+      "optional_delivery_and_zero_tax"
+    ],
+    "audit/verify_operational_treasury.sql": {
+      "reconciled": true,
+      "closing_stock": 15,
+      "cash_cdf": 105,
+      "bank_cdf": 200,
+      "wallet_cdf": 30,
+      "cash_usd": 8
+    },
+    "audit/verify_stock_transfer_and_count.sql": {
+      "stock_workflows_pass": true
+    }
+  },
+  "not_run": [
+    "Chromium invoice issuance and actual customer collection",
+    "Android downloads"
+  ]
+}

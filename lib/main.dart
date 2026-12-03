@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sizer/sizer.dart';
@@ -46,8 +49,72 @@ void main() async {
   });
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  final _navigator = GlobalKey<NavigatorState>();
+  StreamSubscription<Uri>? _links;
+  Uri? _lastCallback;
+
+  @override
+  void initState() {
+    super.initState();
+    if (SupabaseService.usesAndroidCallback) {
+      _links = AppLinks().uriLinkStream.listen(
+            _openAuthCallback,
+            onError: (Object _) {},
+          );
+    }
+  }
+
+  Future<void> _openAuthCallback(Uri uri) async {
+    final callback = Uri.parse(SupabaseService.androidAuthCallback);
+    if (uri.scheme != callback.scheme ||
+        uri.authority != callback.authority ||
+        uri.path != callback.path ||
+        uri == _lastCallback) {
+      return;
+    }
+    try {
+      final type = Uri.splitQueryString(uri.fragment)['type'];
+      if (type != 'invite' &&
+          type != 'recovery' &&
+          !uri.queryParameters.containsKey('error')) {
+        return;
+      }
+      _lastCallback = uri;
+      final client = SupabaseService.instance.client;
+      await client.auth.getSessionFromUrl(uri);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      _navigator.currentState?.pushNamedAndRemoveUntil(
+        AppRoutes.forcePasswordChange,
+        (_) => false,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      await WidgetsBinding.instance.endOfFrame;
+      final context = _navigator.currentContext;
+      if (context != null && context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+              content:
+                  Text('Lien invalide ou expiré. Demandez un nouveau lien.')),
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _links?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +124,7 @@ class MyApp extends StatelessWidget {
         return Sizer(
           builder: (context, orientation, screenType) {
             return MaterialApp(
+              navigatorKey: _navigator,
               title: 'loliexpress_erp',
               theme: AppTheme.lightTheme,
               darkTheme: AppTheme.darkTheme,

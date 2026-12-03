@@ -4,19 +4,15 @@ import 'package:sizer/sizer.dart';
 import '../../../core/app_export.dart';
 
 /// Product selection section widget
-/// Displays searchable product list with barcode scan integration
+/// Displays searchable products from the catalogue.
 class ProductSelectionSection extends StatefulWidget {
   final List<Map<String, dynamic>> products;
   final Function(Map<String, dynamic>) onProductAdd;
-  final VoidCallback onBarcodeScan;
-  final String customerTier;
 
   const ProductSelectionSection({
     super.key,
     required this.products,
     required this.onProductAdd,
-    required this.onBarcodeScan,
-    required this.customerTier,
   });
 
   @override
@@ -26,80 +22,33 @@ class ProductSelectionSection extends StatefulWidget {
 
 class _ProductSelectionSectionState extends State<ProductSelectionSection> {
   final TextEditingController _searchController = TextEditingController();
-  List<Map<String, dynamic>> _filteredProducts = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _filteredProducts = widget.products;
-  }
-
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
   }
 
-  void _filterProducts(String query) {
-    setState(() {
-      if (query.isEmpty) {
-        _filteredProducts = widget.products;
-      } else {
-        _filteredProducts = widget.products.where((product) {
-          final name = (product["name"] as String).toLowerCase();
-          final code = (product["code"] as String).toLowerCase();
-          final searchLower = query.toLowerCase();
-          return name.contains(searchLower) || code.contains(searchLower);
-        }).toList();
-      }
-    });
-  }
-
-  double _getCustomPrice(Map<String, dynamic> product) {
-    final basePrice = product["price"] as double;
-    final discount =
-        product["tierDiscounts"][widget.customerTier] as double? ?? 0.0;
-    return basePrice * (1 - discount);
-  }
-
-  bool _hasDiscount(Map<String, dynamic> product) {
-    final discount =
-        product["tierDiscounts"][widget.customerTier] as double? ?? 0.0;
-    return discount > 0;
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final query = _searchController.text.trim().toLowerCase();
+    final filteredProducts = widget.products.where((product) {
+      return (product['name'] as String).toLowerCase().contains(query) ||
+          (product['code'] as String).toLowerCase().contains(query);
+    }).toList();
 
     return Card(
       margin: EdgeInsets.symmetric(horizontal: 4.w, vertical: 1.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header
           Padding(
-            padding: EdgeInsets.all(4.w),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Sélection de produits',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: CustomIconWidget(
-                    iconName: 'qr_code_scanner',
-                    color: theme.colorScheme.primary,
-                    size: 24,
-                  ),
-                  onPressed: widget.onBarcodeScan,
-                  tooltip: 'Scanner code-barres',
-                ),
-              ],
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            child: Text(
+              'Sélection de produits',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           // Search field
@@ -107,9 +56,9 @@ class _ProductSelectionSectionState extends State<ProductSelectionSection> {
             padding: EdgeInsets.symmetric(horizontal: 4.w),
             child: TextField(
               controller: _searchController,
-              onChanged: _filterProducts,
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                hintText: 'Rechercher un produit...',
+                hintText: 'Rechercher un produit…',
                 prefixIcon: CustomIconWidget(
                   iconName: 'search',
                   color: theme.colorScheme.onSurfaceVariant,
@@ -124,7 +73,7 @@ class _ProductSelectionSectionState extends State<ProductSelectionSection> {
                         ),
                         onPressed: () {
                           _searchController.clear();
-                          _filterProducts('');
+                          setState(() {});
                         },
                       )
                     : null,
@@ -138,16 +87,20 @@ class _ProductSelectionSectionState extends State<ProductSelectionSection> {
               ),
             ),
           ),
-          SizedBox(height: 2.h),
+          const SizedBox(height: 6),
           // Product list
           Container(
-            constraints: BoxConstraints(maxHeight: 40.h),
-            child: _filteredProducts.isEmpty
-                ? Center(
+            constraints: const BoxConstraints(maxHeight: 260),
+            child: filteredProducts.isEmpty
+                ? Align(
+                    alignment: Alignment.topLeft,
+                    heightFactor: 1,
                     child: Padding(
                       padding: EdgeInsets.all(4.w),
                       child: Text(
-                        'Aucun produit trouvé',
+                        widget.products.isEmpty
+                            ? 'Aucun produit actif dans le catalogue.'
+                            : 'Aucun produit ne correspond à cette recherche.',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -155,14 +108,16 @@ class _ProductSelectionSectionState extends State<ProductSelectionSection> {
                     ),
                   )
                 : ListView.separated(
+                    primary: false,
                     shrinkWrap: true,
-                    itemCount: _filteredProducts.length,
+                    padding: const EdgeInsets.only(bottom: 4),
+                    itemCount: filteredProducts.length,
                     separatorBuilder: (context, index) => Divider(
                       height: 1,
                       color: theme.colorScheme.outline.withValues(alpha: 0.2),
                     ),
                     itemBuilder: (context, index) {
-                      final product = _filteredProducts[index];
+                      final product = filteredProducts[index];
                       return _buildProductItem(context, product);
                     },
                   ),
@@ -174,10 +129,9 @@ class _ProductSelectionSectionState extends State<ProductSelectionSection> {
 
   Widget _buildProductItem(BuildContext context, Map<String, dynamic> product) {
     final theme = Theme.of(context);
-    final customPrice = _getCustomPrice(product);
-    final hasDiscount = _hasDiscount(product);
-    final stock = product["stock"] as int;
-    final isLowStock = stock < 10;
+    final cataloguePrice = product["price"] as num;
+    final stock = product["stock"] as int?;
+    final isLowStock = stock != null && stock < 10;
 
     return InkWell(
       onTap: () => widget.onProductAdd(product),
@@ -198,13 +152,15 @@ class _ProductSelectionSectionState extends State<ProductSelectionSection> {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: CustomImageWidget(
-                  imageUrl: product["image"] as String,
-                  width: 15.w,
-                  height: 15.w,
-                  fit: BoxFit.cover,
-                  semanticLabel: product["semanticLabel"] as String,
-                ),
+                child: (product['image'] as String).isEmpty
+                    ? const Icon(Icons.inventory_2_outlined)
+                    : CustomImageWidget(
+                        imageUrl: product["image"] as String,
+                        width: 15.w,
+                        height: 15.w,
+                        fit: BoxFit.cover,
+                        semanticLabel: product["semanticLabel"] as String,
+                      ),
               ),
             ),
             SizedBox(width: 3.w),
@@ -229,28 +185,12 @@ class _ProductSelectionSectionState extends State<ProductSelectionSection> {
                     ),
                   ),
                   SizedBox(height: 0.5.h),
-                  Row(
-                    children: [
-                      if (hasDiscount) ...[
-                        Text(
-                          '${product["price"]} FC',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                            decoration: TextDecoration.lineThrough,
-                          ),
-                        ),
-                        SizedBox(width: 2.w),
-                      ],
-                      Text(
-                        '${customPrice.toStringAsFixed(0)} FC',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: hasDiscount
-                              ? theme.colorScheme.tertiary
-                              : theme.colorScheme.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                  Text(
+                    'Catalogue ${cataloguePrice.toStringAsFixed(2)} ${product["currency"] ?? 'CDF'}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   SizedBox(height: 0.5.h),
                   Row(
@@ -264,7 +204,9 @@ class _ProductSelectionSectionState extends State<ProductSelectionSection> {
                       ),
                       SizedBox(width: 1.w),
                       Text(
-                        '$stock en stock',
+                        stock == null
+                            ? 'Stock non communiqué'
+                            : '$stock en stock',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: isLowStock
                               ? theme.colorScheme.error

@@ -6,12 +6,10 @@ import '../../../widgets/custom_icon_widget.dart';
 /// Empty state widget for customer management
 class EmptyStateWidget extends StatelessWidget {
   final VoidCallback onAddCustomer;
-  final VoidCallback onImportContacts;
 
   const EmptyStateWidget({
     super.key,
     required this.onAddCustomer,
-    required this.onImportContacts,
   });
 
   @override
@@ -49,7 +47,7 @@ class EmptyStateWidget extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'Commencez par ajouter votre premier client ou importez vos contacts existants',
+              'Ajoutez un client à votre répertoire.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -65,22 +63,6 @@ class EmptyStateWidget extends StatelessWidget {
               ),
               label: const Text('Ajouter un client'),
               style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 16,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: onImportContacts,
-              icon: CustomIconWidget(
-                iconName: 'upload_file',
-                size: 20,
-                color: theme.colorScheme.primary,
-              ),
-              label: const Text('Importer des contacts'),
-              style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 24,
                   vertical: 16,

@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class CurrencyService {
   static CurrencyService? _instance;
@@ -24,6 +25,27 @@ class CurrencyService {
     _exchangeRate = rate;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble('exchange_rate', rate);
+  }
+
+  Future<double?> loadOfficialExchangeRate() async {
+    final row = await Supabase.instance.client
+        .from('exchange_rates')
+        .select('rate')
+        .eq('currency_pair', 'USD/CDF')
+        .maybeSingle();
+    return (row?['rate'] as num?)?.toDouble();
+  }
+
+  Future<void> saveOfficialExchangeRate(double rate) async {
+    if (!rate.isFinite || rate < 0.000001 || rate >= 1000000000000) {
+      throw ArgumentError.value(rate, 'rate', 'Taux USD/CDF invalide');
+    }
+    await Supabase.instance.client.from('exchange_rates').upsert({
+      'currency_pair': 'USD/CDF',
+      'rate': rate,
+      'source': 'manual',
+      'effective_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'currency_pair');
   }
 
   Future<void> setDisplayCurrency(String currency) async {

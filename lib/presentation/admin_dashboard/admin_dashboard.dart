@@ -1,8 +1,13 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
+import 'package:intl/intl.dart';
 
 import '../../services/admin_report_service.dart';
+import '../../services/currency_service.dart';
+import '../../services/role_service.dart';
+import '../../widgets/custom_bottom_bar.dart';
+import '../../widgets/role_workspace_panel.dart';
+import '../../widgets/screen_state_view.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -12,226 +17,429 @@ class AdminDashboard extends StatefulWidget {
 }
 
 class _AdminDashboardState extends State<AdminDashboard> {
-  DateTime _start = DateTime(DateTime.now().year, DateTime.now().month, 1);
-  DateTime _end = DateTime.now();
-  bool _isLoading = true;
-  Map<String, dynamic> _report = {};
-  List<Map<String, dynamic>> _insights = [];
-  String? _error;
+  final _reports = AdminReportService.instance;
+  final _currency = CurrencyService.instance;
+  final _numbers = NumberFormat.decimalPattern('fr')..maximumFractionDigits = 6;
+  late DateTimeRange _period;
+  late Future<Map<String, dynamic>> _report;
+  late Future<List<Map<String, dynamic>>> _insights;
+  late Future<double?> _rate;
+  bool _editingRate = false;
+  bool _exporting = false;
 
   @override
   void initState() {
     super.initState();
+    final today = DateUtils.dateOnly(DateTime.now());
+    _period = DateTimeRange(
+      start: DateTime(today.year, today.month),
+      end: today,
+    );
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  void _load() {
+    final end = _period.end;
+    final tomorrow = DateTime(end.year, end.month, end.day + 1);
+    _report = _reports.getTotalReport(
+      start: _period.start,
+      end: tomorrow.subtract(const Duration(microseconds: 1)),
+    );
+    _insights = _reports.getAiInsights();
+    _rate = _currency.loadOfficialExchangeRate();
+    // The insights card can mount after its request finishes when it is off-screen.
+    _report.then<void>((_) {}, onError: (Object _) {});
+    _insights.then<void>((_) {}, onError: (Object _) {});
+  }
+
+  Future<void> _refresh() async {
+    setState(_load);
     try {
-      final report = await AdminReportService.instance.getTotalReport(
-        start: _start,
-        end: _end,
-      );
-      final insights = await AdminReportService.instance.getAiInsights();
-      if (!mounted) return;
-      setState(() {
-        _report = report;
-        _insights = insights;
-        _isLoading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _isLoading = false;
-      });
+      await Future.wait<Object?>([_report, _insights, _rate]);
+    } catch (_) {
+      // Each card displays its own error.
     }
   }
 
-  Future<void> _pickStart() async {
-    final picked = await showDatePicker(
+  Future<void> _choosePeriod() async {
+    final range = await showDateRangePicker(
       context: context,
-      initialDate: _start,
       firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 1)),
+      lastDate: DateTime.now(),
+      initialDateRange: _period,
     );
-    if (picked == null) return;
-    setState(() => _start = picked);
-    await _load();
+    if (!mounted || range == null) return;
+    setState(() => _period = range);
+    await _refresh();
   }
 
-  Future<void> _pickEnd() async {
-    final picked = await showDatePicker(
+  Future<void> _editRate(double? current) async {
+    if (_editingRate) return;
+    var input = current == null ? '' : current.toString();
+    String? error;
+    final rate = await showDialog<double>(
       context: context,
-      initialDate: _end,
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 1)),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (_, update) => AlertDialog(
+          title: const Text('Fixer le taux USD/CDF'),
+          content: TextFormField(
+            initialValue: input,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+                labelText: '1 USD vaut', suffixText: 'CDF', errorText: error),
+            onChanged: (value) => input = value,
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Annuler')),
+            FilledButton(
+              onPressed: () {
+                final value = input.trim().replaceAll(',', '.');
+                if (!RegExp(r'^\d{1,12}(\.\d{1,6})?$').hasMatch(value) ||
+                    double.parse(value) <= 0) {
+                  update(() => error = 'Saisissez un taux positif.');
+                  return;
+                }
+                Navigator.pop(dialogContext, double.parse(value));
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
     );
-    if (picked == null) return;
-    setState(() => _end = picked);
-    await _load();
+    if (!mounted || rate == null) return;
+    setState(() => _editingRate = true);
+    try {
+      await _currency.saveOfficialExchangeRate(rate);
+      if (!mounted) return;
+      _message('Taux USD/CDF enregistré.');
+      await _refresh();
+    } catch (_) {
+      if (mounted) _message('Le taux n’a pas pu être enregistré.');
+    } finally {
+      if (mounted) setState(() => _editingRate = false);
+    }
   }
+
+  void _message(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _export(Map<String, dynamic> report) async {
+    setState(() => _exporting = true);
+    try {
+      await _reports.exportReportPdf(report);
+    } catch (_) {
+      if (mounted) _message('Impossible d’exporter le rapport.');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  String _date(DateTime value) => DateFormat('dd/MM/yyyy').format(value);
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    if (_isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-    if (_error != null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Dashboard admin')),
-        body: Center(
-          child: Padding(
-            padding: EdgeInsets.all(4.w),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Tableau de bord admin'),
+        actions: [
+          IconButton(
+            tooltip: 'Actualiser',
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      bottomNavigationBar: const CustomBottomBar(currentIndex: 0),
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            children: [
+              _rateCard(),
+              const RoleWorkspacePanel(),
+              const SizedBox(height: 12),
+              _section(
+                'Rapport de gestion',
+                FutureBuilder<Map<String, dynamic>>(
+                  future: _report,
+                  builder: (context, snapshot) {
+                    final waiting =
+                        snapshot.connectionState != ConnectionState.done;
+                    final report = waiting ? null : snapshot.data;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: _choosePeriod,
+                              icon: const Icon(Icons.calendar_month_outlined),
+                              label: Text(
+                                  '${_date(_period.start)} – ${_date(_period.end)}'),
+                            ),
+                            if (report != null)
+                              TextButton.icon(
+                                onPressed:
+                                    _exporting ? null : () => _export(report),
+                                icon: const Icon(Icons.picture_as_pdf_outlined),
+                                label: const Text('Exporter le PDF'),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        if (waiting)
+                          const LinearProgressIndicator()
+                        else if (report == null)
+                          ScreenStateView.error(
+                            message:
+                                'Le rapport administrateur est indisponible.',
+                            onAction: _refresh,
+                          )
+                        else
+                          ..._reportCards(report),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              _insightCard(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _rateCard() => _section(
+        'Taux de change',
+        FutureBuilder<double?>(
+          future: _rate,
+          builder: (context, snapshot) {
+            final rate = snapshot.data;
+            final busy = snapshot.connectionState != ConnectionState.done;
+            return Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text(_error!, textAlign: TextAlign.center),
-                SizedBox(height: 2.h),
-                ElevatedButton(
-                    onPressed: _load, child: const Text('Réessayer')),
+                if (busy)
+                  const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                else
+                  Text(
+                    snapshot.hasError
+                        ? 'Taux indisponible'
+                        : rate == null
+                            ? 'Taux USD/CDF non défini'
+                            : '1 USD = ${_numbers.format(rate)} CDF',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                if (RoleService.instance.currentRole == UserRole.admin)
+                  FilledButton.icon(
+                    onPressed:
+                        busy || _editingRate ? null : () => _editRate(rate),
+                    icon: const Icon(Icons.currency_exchange),
+                    label: const Text('Fixer le taux'),
+                  ),
               ],
-            ),
+            );
+          },
+        ),
+      );
+
+  Widget _insightCard() => _section(
+        'Analyses IA',
+        FutureBuilder<List<Map<String, dynamic>>>(
+          future: _insights,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const LinearProgressIndicator();
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (snapshot.hasError)
+                  const Text('Analyses indisponibles.')
+                else if (snapshot.data?.isEmpty ?? true)
+                  const Text('Aucune analyse publiée.')
+                else
+                  for (final item in snapshot.data!)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.auto_awesome),
+                      title: Text(item['title'] as String? ?? 'Analyse'),
+                      subtitle: Text(item['description'] as String? ?? ''),
+                    ),
+                TextButton.icon(
+                  onPressed: () =>
+                      Navigator.pushNamed(context, '/ai-assistant'),
+                  icon: const Icon(Icons.auto_awesome),
+                  label: const Text('Ouvrir l’assistant IA'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+  List<Widget> _reportCards(Map<String, dynamic> report) {
+    final sales = report['sales'] as Map? ?? {};
+    final finance = report['finance'] as Map? ?? {};
+    final operations = report['operations'] as Map? ?? {};
+    final daily =
+        List<Map<String, dynamic>>.from(sales['daily'] as List? ?? []);
+    return [
+      _metrics('Sur la période sélectionnée', [
+        ('Ventes', sales['revenue_cdf'], Icons.sell_outlined),
+        ('Résultat net', finance['net_profit_cdf'], Icons.trending_up),
+        ('Dépenses', finance['expenses_cdf'], Icons.receipt_long_outlined),
+        ('Achats', finance['purchase_cost_cdf'], Icons.shopping_bag_outlined),
+      ]),
+      const SizedBox(height: 16),
+      _metrics('Situation actuelle', [
+        ('Créances', operations['receivables_cdf'], Icons.pending_actions),
+        (
+          'Valeur du stock',
+          operations['stock_value_cdf'],
+          Icons.inventory_2_outlined
+        ),
+        ('Caisse', operations['cash_balance_cdf'], Icons.point_of_sale),
+        (
+          'Banques',
+          operations['bank_balance_cdf'],
+          Icons.account_balance_outlined
+        ),
+      ]),
+      const SizedBox(height: 16),
+      Text('Évolution des ventes',
+          style: Theme.of(context).textTheme.titleMedium),
+      if (daily.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: Text('Aucune vente sur cette période.'),
+        )
+      else
+        SizedBox(height: 160, child: _salesChart(daily)),
+    ];
+  }
+
+  Widget _section(String title, Widget child) => Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(title, style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 12),
+              child,
+            ],
           ),
         ),
       );
-    }
 
-    final sales = Map<String, dynamic>.from(_report['sales'] as Map? ?? {});
-    final finance = Map<String, dynamic>.from(_report['finance'] as Map? ?? {});
-    final operations =
-        Map<String, dynamic>.from(_report['operations'] as Map? ?? {});
-    final daily =
-        List<Map<String, dynamic>>.from(sales['daily'] as List? ?? []);
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Dashboard admin'),
-        actions: [
-          IconButton(
-            onPressed: () =>
-                AdminReportService.instance.exportReportPdf(_report),
-            icon: const Icon(Icons.picture_as_pdf),
-          ),
-          IconButton(
-            onPressed: () => Navigator.pushNamed(context, '/ai-assistant'),
-            icon: const Icon(Icons.auto_awesome),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          padding: EdgeInsets.all(4.w),
-          children: [
-            Wrap(
-              spacing: 2.w,
-              children: [
-                ActionChip(
-                  label: Text('Début ${_formatDate(_start)}'),
-                  onPressed: _pickStart,
-                ),
-                ActionChip(
-                  label: Text('Fin ${_formatDate(_end)}'),
-                  onPressed: _pickEnd,
-                ),
-              ],
-            ),
-            SizedBox(height: 2.h),
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.25,
-              crossAxisSpacing: 2.w,
-              mainAxisSpacing: 2.w,
-              children: [
-                _metric('Ventes', sales['revenue_cdf'], 'CDF', Icons.sell),
-                _metric('Résultat net', finance['net_profit_cdf'], 'CDF',
-                    Icons.trending_up),
-                _metric('Dépenses', finance['expenses_cdf'], 'CDF',
-                    Icons.receipt_long),
-                _metric('Achats', finance['purchase_cost_cdf'], 'CDF',
-                    Icons.shopping_bag),
-                _metric('Créances', operations['receivables_cdf'], 'CDF',
-                    Icons.warning_amber),
-                _metric('Stock', operations['stock_value_cdf'], 'CDF',
-                    Icons.inventory_2),
-                _metric('Caisse', operations['cash_balance_cdf'], 'CDF',
-                    Icons.point_of_sale),
-                _metric('Banques', operations['bank_balance_cdf'], 'CDF',
-                    Icons.account_balance),
-              ],
-            ),
-            SizedBox(height: 3.h),
-            Text('Évolution des ventes', style: theme.textTheme.titleMedium),
-            SizedBox(height: 180, child: _salesChart(daily)),
-            SizedBox(height: 3.h),
-            Text('Analyses IA', style: theme.textTheme.titleMedium),
-            ..._insights.map((insight) => Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.auto_awesome),
-                    title: Text(insight['title'] ?? ''),
-                    subtitle: Text(insight['description'] ?? ''),
+  Widget _metrics(String title, List<(String, Object?, IconData)> entries) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        LayoutBuilder(builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 720
+              ? 4
+              : constraints.maxWidth >= 280
+                  ? 2
+                  : 1;
+          final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (label, amount, icon) in entries)
+                SizedBox(
+                  width: width,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(icon, color: colors.primary, size: 20),
+                          const SizedBox(height: 8),
+                          Text(label, style: theme.textTheme.labelMedium),
+                          Text(
+                            amount is num
+                                ? '${_numbers.format(amount)} CDF'
+                                : '—',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                )),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _metric(String title, dynamic value, String suffix, IconData icon) {
-    final number = (value as num?)?.toDouble() ?? 0;
-    return Card(
-      child: Padding(
-        padding: EdgeInsets.all(3.w),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon),
-            const Spacer(),
-            Text(title),
-            Text(
-              '${number.toStringAsFixed(0)} $suffix',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _salesChart(List<Map<String, dynamic>> daily) {
-    if (daily.isEmpty) return const Center(child: Text('Aucune vente'));
-    return LineChart(
-      LineChartData(
-        gridData: const FlGridData(show: false),
-        titlesData: const FlTitlesData(show: false),
-        borderData: FlBorderData(show: false),
-        lineBarsData: [
-          LineChartBarData(
-            spots: [
-              for (var i = 0; i < daily.length; i++)
-                FlSpot(
-                  i.toDouble(),
-                  ((daily[i]['revenue_cdf'] as num?)?.toDouble() ?? 0),
                 ),
             ],
-            isCurved: true,
-            barWidth: 3,
-          ),
-        ],
-      ),
+          );
+        }),
+      ],
     );
   }
 
-  String _formatDate(DateTime date) =>
-      '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+  Widget _salesChart(List<Map<String, dynamic>> daily) => LineChart(
+        LineChartData(
+          minX: 0,
+          maxX: daily.length > 1 ? (daily.length - 1).toDouble() : 1,
+          gridData: const FlGridData(drawVerticalLine: false),
+          titlesData: const FlTitlesData(show: false),
+          borderData: FlBorderData(show: false),
+          lineTouchData: LineTouchData(
+            touchTooltipData: LineTouchTooltipData(
+              fitInsideHorizontally: true,
+              fitInsideVertically: true,
+              getTooltipItems: (spots) => [
+                for (final spot in spots)
+                  LineTooltipItem(
+                    '${daily[spot.spotIndex]['day']}\n${_numbers.format(spot.y)} CDF',
+                    const TextStyle(color: Colors.white),
+                  ),
+              ],
+            ),
+          ),
+          lineBarsData: [
+            LineChartBarData(
+              spots: [
+                for (var i = 0; i < daily.length; i++)
+                  FlSpot(i.toDouble(),
+                      (daily[i]['revenue_cdf'] as num?)?.toDouble() ?? 0),
+              ],
+              color: Theme.of(context).colorScheme.primary,
+              barWidth: 3,
+            ),
+          ],
+        ),
+      );
 }
