@@ -57,7 +57,7 @@ class AdminReportService {
   }) async {
     final regular = await rootBundle.load('assets/fonts/Inter-Regular.ttf');
     final bold = await rootBundle.load('assets/fonts/Inter-Bold.ttf');
-    final image = await rootBundle.load('assets/images/1-1764550821958.png');
+    final image = await rootBundle.load('assets/images/loliexpress_brand_logo.png');
     final logo = pw.MemoryImage(image.buffer.asUint8List(
       image.offsetInBytes,
       image.lengthInBytes,
