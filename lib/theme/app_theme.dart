@@ -133,7 +133,8 @@ class AppTheme {
       elevation: 0,
       shadowColor: shadowLight,
       centerTitle: false,
-      titleTextStyle: GoogleFonts.inter(
+      titleTextStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 20,
         fontWeight: FontWeight.w600,
         color: textPrimaryLight,
@@ -161,11 +162,13 @@ class AppTheme {
       backgroundColor: surfaceLight,
       selectedItemColor: primaryLight,
       unselectedItemColor: textSecondaryLight,
-      selectedLabelStyle: GoogleFonts.inter(
+      selectedLabelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 12,
         fontWeight: FontWeight.w500,
       ),
-      unselectedLabelStyle: GoogleFonts.inter(
+      unselectedLabelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 12,
         fontWeight: FontWeight.w400,
       ),
@@ -196,7 +199,8 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8.0),
         ),
-        textStyle: GoogleFonts.inter(
+        textStyle: TextStyle(
+          fontFamily: 'Inter',
           fontSize: 14,
           fontWeight: FontWeight.w600,
           letterSpacing: 1.25,
@@ -214,7 +218,8 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8.0),
         ),
-        textStyle: GoogleFonts.inter(
+        textStyle: TextStyle(
+          fontFamily: 'Inter',
           fontSize: 14,
           fontWeight: FontWeight.w600,
           letterSpacing: 1.25,
@@ -231,7 +236,8 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8.0),
         ),
-        textStyle: GoogleFonts.inter(
+        textStyle: TextStyle(
+          fontFamily: 'Inter',
           fontSize: 14,
           fontWeight: FontWeight.w600,
           letterSpacing: 1.25,
@@ -271,17 +277,20 @@ class AppTheme {
         borderRadius: BorderRadius.circular(8.0),
         borderSide: const BorderSide(color: dividerLight, width: 1.0),
       ),
-      labelStyle: GoogleFonts.inter(
+      labelStyle: TextStyle(
+        fontFamily: 'Inter',
         color: textSecondaryLight,
         fontSize: 14,
         fontWeight: FontWeight.w400,
       ),
-      hintStyle: GoogleFonts.inter(
+      hintStyle: TextStyle(
+        fontFamily: 'Inter',
         color: textDisabledLight,
         fontSize: 14,
         fontWeight: FontWeight.w400,
       ),
-      errorStyle: GoogleFonts.inter(
+      errorStyle: TextStyle(
+        fontFamily: 'Inter',
         color: errorLight,
         fontSize: 12,
         fontWeight: FontWeight.w400,
@@ -357,7 +366,8 @@ class AppTheme {
       thumbColor: primaryLight,
       overlayColor: primaryLight.withValues(alpha: 0.2),
       valueIndicatorColor: primaryLight,
-      valueIndicatorTextStyle: GoogleFonts.inter(
+      valueIndicatorTextStyle: TextStyle(
+        fontFamily: 'Inter',
         color: onPrimaryLight,
         fontSize: 12,
         fontWeight: FontWeight.w500,
@@ -370,12 +380,14 @@ class AppTheme {
       unselectedLabelColor: textSecondaryLight,
       indicatorColor: primaryLight,
       indicatorSize: TabBarIndicatorSize.label,
-      labelStyle: GoogleFonts.inter(
+      labelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 14,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.1,
       ),
-      unselectedLabelStyle: GoogleFonts.inter(
+      unselectedLabelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 14,
         fontWeight: FontWeight.w400,
         letterSpacing: 0.1,
@@ -388,7 +400,8 @@ class AppTheme {
         color: textPrimaryLight.withValues(alpha: 0.9),
         borderRadius: BorderRadius.circular(4),
       ),
-      textStyle: GoogleFonts.inter(
+      textStyle: TextStyle(
+        fontFamily: 'Inter',
         color: surfaceLight,
         fontSize: 12,
         fontWeight: FontWeight.w400,
@@ -399,7 +412,8 @@ class AppTheme {
     // Snackbar Theme
     snackBarTheme: SnackBarThemeData(
       backgroundColor: textPrimaryLight,
-      contentTextStyle: GoogleFonts.inter(
+      contentTextStyle: TextStyle(
+        fontFamily: 'Inter',
         color: surfaceLight,
         fontSize: 14,
         fontWeight: FontWeight.w400,
@@ -427,12 +441,14 @@ class AppTheme {
       selectedColor: primaryLight.withValues(alpha: 0.2),
       secondarySelectedColor: secondaryLight.withValues(alpha: 0.2),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      labelStyle: GoogleFonts.inter(
+      labelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 14,
         fontWeight: FontWeight.w400,
         color: textPrimaryLight,
       ),
-      secondaryLabelStyle: GoogleFonts.inter(
+      secondaryLabelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 14,
         fontWeight: FontWeight.w400,
         color: textPrimaryLight,
@@ -486,7 +502,8 @@ class AppTheme {
       elevation: 0,
       shadowColor: shadowDark,
       centerTitle: false,
-      titleTextStyle: GoogleFonts.inter(
+      titleTextStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 20,
         fontWeight: FontWeight.w600,
         color: textPrimaryDark,
@@ -510,11 +527,13 @@ class AppTheme {
       backgroundColor: surfaceDark,
       selectedItemColor: primaryDark,
       unselectedItemColor: textSecondaryDark,
-      selectedLabelStyle: GoogleFonts.inter(
+      selectedLabelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 12,
         fontWeight: FontWeight.w500,
       ),
-      unselectedLabelStyle: GoogleFonts.inter(
+      unselectedLabelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 12,
         fontWeight: FontWeight.w400,
       ),
@@ -541,7 +560,8 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8.0),
         ),
-        textStyle: GoogleFonts.inter(
+        textStyle: TextStyle(
+          fontFamily: 'Inter',
           fontSize: 14,
           fontWeight: FontWeight.w600,
           letterSpacing: 1.25,
@@ -557,7 +577,8 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8.0),
         ),
-        textStyle: GoogleFonts.inter(
+        textStyle: TextStyle(
+          fontFamily: 'Inter',
           fontSize: 14,
           fontWeight: FontWeight.w600,
           letterSpacing: 1.25,
@@ -572,7 +593,8 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8.0),
         ),
-        textStyle: GoogleFonts.inter(
+        textStyle: TextStyle(
+          fontFamily: 'Inter',
           fontSize: 14,
           fontWeight: FontWeight.w600,
           letterSpacing: 1.25,
@@ -608,17 +630,20 @@ class AppTheme {
         borderRadius: BorderRadius.circular(8.0),
         borderSide: const BorderSide(color: dividerDark, width: 1.0),
       ),
-      labelStyle: GoogleFonts.inter(
+      labelStyle: TextStyle(
+        fontFamily: 'Inter',
         color: textSecondaryDark,
         fontSize: 14,
         fontWeight: FontWeight.w400,
       ),
-      hintStyle: GoogleFonts.inter(
+      hintStyle: TextStyle(
+        fontFamily: 'Inter',
         color: textDisabledDark,
         fontSize: 14,
         fontWeight: FontWeight.w400,
       ),
-      errorStyle: GoogleFonts.inter(
+      errorStyle: TextStyle(
+        fontFamily: 'Inter',
         color: errorDark,
         fontSize: 12,
         fontWeight: FontWeight.w400,
@@ -684,7 +709,8 @@ class AppTheme {
       thumbColor: primaryDark,
       overlayColor: primaryDark.withValues(alpha: 0.2),
       valueIndicatorColor: primaryDark,
-      valueIndicatorTextStyle: GoogleFonts.inter(
+      valueIndicatorTextStyle: TextStyle(
+        fontFamily: 'Inter',
         color: onPrimaryDark,
         fontSize: 12,
         fontWeight: FontWeight.w500,
@@ -695,12 +721,14 @@ class AppTheme {
       unselectedLabelColor: textSecondaryDark,
       indicatorColor: primaryDark,
       indicatorSize: TabBarIndicatorSize.label,
-      labelStyle: GoogleFonts.inter(
+      labelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 14,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.1,
       ),
-      unselectedLabelStyle: GoogleFonts.inter(
+      unselectedLabelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 14,
         fontWeight: FontWeight.w400,
         letterSpacing: 0.1,
@@ -711,7 +739,8 @@ class AppTheme {
         color: textPrimaryDark.withValues(alpha: 0.9),
         borderRadius: BorderRadius.circular(4),
       ),
-      textStyle: GoogleFonts.inter(
+      textStyle: TextStyle(
+        fontFamily: 'Inter',
         color: surfaceDark,
         fontSize: 12,
         fontWeight: FontWeight.w400,
@@ -720,7 +749,8 @@ class AppTheme {
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: textPrimaryDark,
-      contentTextStyle: GoogleFonts.inter(
+      contentTextStyle: TextStyle(
+        fontFamily: 'Inter',
         color: surfaceDark,
         fontSize: 14,
         fontWeight: FontWeight.w400,
@@ -744,12 +774,14 @@ class AppTheme {
       selectedColor: primaryDark.withValues(alpha: 0.2),
       secondarySelectedColor: secondaryDark.withValues(alpha: 0.2),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      labelStyle: GoogleFonts.inter(
+      labelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 14,
         fontWeight: FontWeight.w400,
         color: textPrimaryDark,
       ),
-      secondaryLabelStyle: GoogleFonts.inter(
+      secondaryLabelStyle: TextStyle(
+        fontFamily: 'Inter',
         fontSize: 14,
         fontWeight: FontWeight.w400,
         color: textPrimaryDark,
@@ -774,7 +806,8 @@ class AppTheme {
 
     return TextTheme(
       // Display styles - Large headings
-      displayLarge: GoogleFonts.inter(
+      displayLarge: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 57,
         fontWeight: FontWeight.w700,
@@ -782,7 +815,8 @@ class AppTheme {
         letterSpacing: -0.25,
         height: 1.12,
       ),
-      displayMedium: GoogleFonts.inter(
+      displayMedium: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 45,
         fontWeight: FontWeight.w700,
@@ -790,7 +824,8 @@ class AppTheme {
         letterSpacing: 0,
         height: 1.16,
       ),
-      displaySmall: GoogleFonts.inter(
+      displaySmall: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 36,
         fontWeight: FontWeight.w600,
@@ -800,7 +835,8 @@ class AppTheme {
       ),
 
       // Headline styles - Section headers
-      headlineLarge: GoogleFonts.inter(
+      headlineLarge: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 32,
         fontWeight: FontWeight.w600,
@@ -808,7 +844,8 @@ class AppTheme {
         letterSpacing: 0,
         height: 1.25,
       ),
-      headlineMedium: GoogleFonts.inter(
+      headlineMedium: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 28,
         fontWeight: FontWeight.w600,
@@ -816,7 +853,8 @@ class AppTheme {
         letterSpacing: 0,
         height: 1.29,
       ),
-      headlineSmall: GoogleFonts.inter(
+      headlineSmall: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 24,
         fontWeight: FontWeight.w600,
@@ -826,7 +864,8 @@ class AppTheme {
       ),
 
       // Title styles - Card headers, list items
-      titleLarge: GoogleFonts.inter(
+      titleLarge: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 22,
         fontWeight: FontWeight.w600,
@@ -834,7 +873,8 @@ class AppTheme {
         letterSpacing: 0,
         height: 1.27,
       ),
-      titleMedium: GoogleFonts.inter(
+      titleMedium: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 16,
         fontWeight: FontWeight.w600,
@@ -842,7 +882,8 @@ class AppTheme {
         letterSpacing: 0.15,
         height: 1.50,
       ),
-      titleSmall: GoogleFonts.inter(
+      titleSmall: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 14,
         fontWeight: FontWeight.w600,
@@ -852,7 +893,8 @@ class AppTheme {
       ),
 
       // Body styles - Main content
-      bodyLarge: GoogleFonts.inter(
+      bodyLarge: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 16,
         fontWeight: FontWeight.w400,
@@ -860,7 +902,8 @@ class AppTheme {
         letterSpacing: 0.5,
         height: 1.50,
       ),
-      bodyMedium: GoogleFonts.inter(
+      bodyMedium: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 14,
         fontWeight: FontWeight.w400,
@@ -868,7 +911,8 @@ class AppTheme {
         letterSpacing: 0.25,
         height: 1.43,
       ),
-      bodySmall: GoogleFonts.inter(
+      bodySmall: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 12,
         fontWeight: FontWeight.w400,
@@ -878,7 +922,8 @@ class AppTheme {
       ),
 
       // Label styles - Buttons, tabs, labels
-      labelLarge: GoogleFonts.inter(
+      labelLarge: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 14,
         fontWeight: FontWeight.w600,
@@ -886,7 +931,8 @@ class AppTheme {
         letterSpacing: 0.1,
         height: 1.43,
       ),
-      labelMedium: GoogleFonts.inter(
+      labelMedium: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 12,
         fontWeight: FontWeight.w500,
@@ -894,7 +940,8 @@ class AppTheme {
         letterSpacing: 0.5,
         height: 1.33,
       ),
-      labelSmall: GoogleFonts.inter(
+      labelSmall: TextStyle(
+        fontFamily: 'Inter',
         fontFeatures: tabularFigures,
         fontSize: 11,
         fontWeight: FontWeight.w500,
