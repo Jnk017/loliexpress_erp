@@ -248,11 +248,11 @@ class ForensicAnalysisService {
   }) async {
     try {
       final response = await _supabase.rpc(
-        'build_forensic_timeline',
+        'audit_forensic_timeline',
         params: {
           'user_id_input': userId,
-          'start_time_input': startTime.toIso8601String(),
-          'end_time_input': endTime.toIso8601String(),
+          'start_time_input': startTime.toUtc().toIso8601String(),
+          'end_time_input': endTime.toUtc().toIso8601String(),
         },
       );
 
@@ -296,7 +296,7 @@ class ForensicAnalysisService {
   }) async {
     try {
       final response = await _supabase.rpc(
-        'detect_correlation_patterns',
+        'audit_correlation_patterns',
         params: {
           'user_id_input': userId,
           'time_window_hours': timeWindowHours,

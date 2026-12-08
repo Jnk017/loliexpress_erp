@@ -1,6 +1,10 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:sizer/sizer.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../services/forensic_export_service.dart';
 
@@ -27,7 +31,6 @@ class _ForensicExportDialogWidgetState
   final _formKey = GlobalKey<FormState>();
 
   String? _selectedTemplateId;
-  String _selectedFormat = 'pdf';
   DateTime? _startDate;
   DateTime? _endDate;
   final List<String> _selectedAnomalyTypes = [];
@@ -45,7 +48,6 @@ class _ForensicExportDialogWidgetState
     'system'
   ];
   final List<String> _severityOptions = ['low', 'medium', 'high', 'critical'];
-  final List<String> _formatOptions = ['pdf', 'csv', 'json', 'excel'];
 
   @override
   void initState() {
@@ -58,7 +60,13 @@ class _ForensicExportDialogWidgetState
 
   Future<void> _loadTemplates() async {
     try {
-      final templates = await _exportService.getExportTemplates();
+      final templates = (await _exportService.getExportTemplates())
+          .where((row) => const {'forensic_evidence', 'ip_correlation'}
+              .contains(row['template_type']) &&
+              row['digital_signature_required'] != true &&
+              (row['watermark_text'] as String?)?.isNotEmpty != true)
+          .toList();
+      if (!mounted) return;
       setState(() {
         _templates = templates;
         _isLoadingTemplates = false;
@@ -99,16 +107,17 @@ class _ForensicExportDialogWidgetState
 
     setState(() => _isExporting = true);
 
+    String? exportId;
     try {
       final selectedTemplate = _templates.firstWhere(
         (t) => t['id'] == _selectedTemplateId,
       );
 
-      final exportId = await _exportService.createExportRecord(
+      exportId = await _exportService.createExportRecord(
         exportName:
             'Export_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}',
         templateId: _selectedTemplateId!,
-        format: _selectedFormat,
+        format: 'json',
         filterStartDate: _startDate!,
         filterEndDate: _endDate!,
         filterUserIds: widget.preSelectedUserIds,
@@ -139,13 +148,22 @@ class _ForensicExportDialogWidgetState
         );
       }
 
+      final bytes = Uint8List.fromList(
+          utf8.encode(const JsonEncoder.withIndent('  ').convert(exportData)));
+      if (!mounted) throw StateError('Export dialog closed');
+      final share = await SharePlus.instance.share(ShareParams(
+        files: [XFile.fromData(bytes, mimeType: 'application/json')],
+        fileNameOverrides: ['audit-${DateFormat('yyyyMMdd-HHmmss').format(DateTime.now())}.json'],
+      ));
+      final dismissed = share.status == ShareResultStatus.dismissed;
       await _exportService.updateExportStatus(
         exportId: exportId,
-        status: 'completed',
+        status: dismissed ? 'failed' : 'completed',
         recordCount: exportData.length,
-        fileSizeBytes: exportData.length * 512,
-        watermarkApplied: selectedTemplate['watermark_text'] != null,
+        fileSizeBytes: bytes.length,
+        watermarkApplied: false,
       );
+      if (dismissed) return;
 
       if (mounted) {
         Navigator.of(context).pop(exportData);
@@ -158,6 +176,14 @@ class _ForensicExportDialogWidgetState
         );
       }
     } catch (e) {
+      if (exportId != null) {
+        try {
+          await _exportService.updateExportStatus(
+              exportId: exportId, status: 'failed');
+        } catch (error) {
+          debugPrint('Impossible de mettre à jour le statut de l’export: $error');
+        }
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -167,7 +193,7 @@ class _ForensicExportDialogWidgetState
         );
       }
     } finally {
-      setState(() => _isExporting = false);
+      if (mounted) setState(() => _isExporting = false);
     }
   }
 
@@ -264,29 +290,6 @@ class _ForensicExportDialogWidgetState
                                     ? 'Please select a template'
                                     : null,
                               ),
-                        SizedBox(height: 2.h),
-                        Text(
-                          'Export Format',
-                          style: TextStyle(
-                            fontSize: 14.sp,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        SizedBox(height: 1.h),
-                        Wrap(
-                          spacing: 2.w,
-                          children: _formatOptions.map((format) {
-                            return ChoiceChip(
-                              label: Text(format.toUpperCase()),
-                              selected: _selectedFormat == format,
-                              onSelected: (selected) {
-                                if (selected) {
-                                  setState(() => _selectedFormat = format);
-                                }
-                              },
-                            );
-                          }).toList(),
-                        ),
                         SizedBox(height: 2.h),
                         Text(
                           'Date Range',

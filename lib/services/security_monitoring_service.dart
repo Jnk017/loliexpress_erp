@@ -10,10 +10,7 @@ class SecurityMonitoringService {
   /// Trigger all security detection functions
   Future<void> runSecurityChecks() async {
     try {
-      await _supabase.rpc('detect_suspicious_transactions');
-      await _supabase.rpc('detect_unauthorized_access');
-      await _supabase.rpc('detect_inventory_anomalies');
-      await _supabase.rpc('calculate_user_risk_scores');
+      await _supabase.rpc('run_security_checks');
     } catch (e) {
       throw Exception('Failed to run security checks: $e');
     }

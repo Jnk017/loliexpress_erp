@@ -126,6 +126,16 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
               icon: Icons.manage_accounts_outlined
             ),
             (
+              title: 'Audit',
+              route: '/audit-log',
+              icon: Icons.history_outlined
+            ),
+            (
+              title: 'Sécurité',
+              route: '/security-dashboard',
+              icon: Icons.security_outlined
+            ),
+            (
               title: 'Paramètres',
               route: '/settings-configuration',
               icon: Icons.settings_outlined

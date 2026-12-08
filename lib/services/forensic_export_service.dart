@@ -100,10 +100,10 @@ class ForensicExportService {
     List<String>? ipAddresses,
   }) async {
     final response = await _client.rpc(
-      'generate_forensic_evidence_export',
+      'audit_evidence_export',
       params: {
-        'p_start_date': startDate.toIso8601String(),
-        'p_end_date': endDate.toIso8601String(),
+        'p_start_date': startDate.toUtc().toIso8601String(),
+        'p_end_date': endDate.toUtc().toIso8601String(),
         'p_user_ids': userIds,
         'p_anomaly_types': anomalyTypes,
         'p_severity_levels': severityLevels,
@@ -125,10 +125,10 @@ class ForensicExportService {
     List<String>? threatLevels,
   }) async {
     final response = await _client.rpc(
-      'generate_ip_correlation_export',
+      'audit_ip_export',
       params: {
-        'p_start_date': startDate.toIso8601String(),
-        'p_end_date': endDate.toIso8601String(),
+        'p_start_date': startDate.toUtc().toIso8601String(),
+        'p_end_date': endDate.toUtc().toIso8601String(),
         'p_threat_levels': threatLevels,
       },
     );
@@ -144,7 +144,7 @@ class ForensicExportService {
   Future<Map<String, dynamic>?> generateInvestigationSummaryExport(
       String investigationReportId) async {
     final response = await _client.rpc(
-      'generate_investigation_summary_export',
+      'audit_investigation_export',
       params: {
         'p_investigation_report_id': investigationReportId,
       },
@@ -172,13 +172,13 @@ class ForensicExportService {
     List<String>? filterSeverityLevels,
   }) async {
     final response = await _client.rpc(
-      'create_forensic_export_record',
+      'audit_create_export',
       params: {
         'p_export_name': exportName,
         'p_template_id': templateId,
         'p_format': format,
-        'p_filter_start_date': filterStartDate.toIso8601String(),
-        'p_filter_end_date': filterEndDate.toIso8601String(),
+        'p_filter_start_date': filterStartDate.toUtc().toIso8601String(),
+        'p_filter_end_date': filterEndDate.toUtc().toIso8601String(),
         'p_filter_user_ids': filterUserIds,
         'p_filter_anomaly_types': filterAnomalyTypes,
         'p_filter_severity_levels': filterSeverityLevels,
