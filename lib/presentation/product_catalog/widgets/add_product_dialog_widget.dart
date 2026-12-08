@@ -5,6 +5,7 @@ import 'package:sizer/sizer.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../services/product_service.dart';
+import '../../../theme/app_theme.dart';
 
 class AddProductDialogWidget extends StatefulWidget {
   final Map<String, dynamic>? existingProduct;
@@ -38,6 +39,18 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
   List<Map<String, dynamic>> _categories = [];
   String? _selectedCategoryId;
   String _selectedUnit = 'pièce';
+  String? _baseUnit;
+  final _packages = <_PackageDraft>[];
+
+  static const _baseUnits = {
+    'bouteille': 'Bouteille',
+    'g': 'Gramme (g)',
+    'pièce': 'Pièce',
+    'kg': 'Kilogramme (kg)',
+    'ml': 'Millilitre (ml)',
+    'litre': 'Litre',
+    'mètre': 'Mètre',
+  };
   bool _isLoading = false;
   bool _isSaving = false;
   bool _autoGenerateSku = true;
@@ -59,6 +72,8 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
     _loadCategories();
     if (_isEditMode) {
       _populateFields();
+    } else {
+      _baseUnit = 'pièce';
     }
   }
 
@@ -75,6 +90,13 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
     _selectedCurrency = product['currency'] == 'USD' ? 'USD' : 'CDF';
     _selectedCategoryId = product['category_id'];
     _selectedUnit = product['unit_of_measure'] ?? 'pièce';
+    if (product['inventory_packaging'] case final Map<String, dynamic> config) {
+      _baseUnit = config['base_unit'] as String;
+      final units = config['packages'] as Map<String, dynamic>;
+      for (final entry in units.entries) {
+        _packages.add(_PackageDraft(entry.key, entry.value.toString()));
+      }
+    }
     _autoGenerateSku = false;
   }
 
@@ -119,6 +141,14 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
       'unit_price': _parsePrice(_priceController.text)!,
       'currency': _selectedCurrency,
       'unit_of_measure': _selectedUnit,
+      if (_baseUnit != null)
+        'inventory_packaging': {
+          'base_unit': _baseUnit,
+          'packages': {
+            for (final item in _packages)
+              item.label.trim(): int.parse(item.count),
+          },
+        },
       'min_stock_level': int.tryParse(_minStockController.text.trim()) ?? 0,
       'barcode': _optionalText(_barcodeController.text),
       'description': _optionalText(_descriptionController.text),
@@ -156,6 +186,8 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
       _showMessage(switch (error.code) {
         '23505' => 'Ce SKU ou ce code-barres est déjà utilisé.',
         '42501' => 'Vous n’avez pas l’autorisation d’enregistrer ce produit.',
+        '23514' when error.message.contains('inventory_packaging') =>
+          'Vérifiez l’unité de base et les conditionnements du produit.',
         _ => 'Le produit n’a pas pu être enregistré. Réessayez.',
       });
     } on StorageException {
@@ -356,6 +388,8 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
                       _buildUnitDropdown(theme, colorScheme),
                       SizedBox(height: 2.h),
                       _buildMinStockField(theme),
+                      const SizedBox(height: AppTheme.spaceSection),
+                      _buildPackaging(theme),
                       SizedBox(height: 3.h),
                       _buildSectionTitle(theme, 'Détails supplémentaires'),
                       SizedBox(height: 1.h),
@@ -533,7 +567,7 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
     return DropdownButtonFormField<String>(
       initialValue: _selectedUnit,
       decoration: const InputDecoration(
-        labelText: 'Unité de mesure',
+        labelText: 'Unité utilisée actuellement',
         prefixIcon: Icon(Icons.straighten),
       ),
       items: _units
@@ -545,6 +579,117 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
       onChanged: (value) {
         if (value != null) setState(() => _selectedUnit = value);
       },
+    );
+  }
+
+  Widget _buildPackaging(ThemeData theme) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(AppTheme.spaceLarge),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildSectionTitle(theme, 'Conditionnement et unité de base'),
+            const SizedBox(height: AppTheme.spaceSmall),
+            Text(
+              'Pour chaque conditionnement, indiquez son équivalent direct en unité de base. Ce paramétrage ne convertit pas le stock actuel.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: AppTheme.spaceLarge),
+            DropdownButtonFormField<String>(
+              initialValue: _baseUnit,
+              isExpanded: true,
+              hint: const Text('À définir'),
+              decoration: const InputDecoration(labelText: 'Unité de base'),
+              items: [
+                for (final entry in _baseUnits.entries)
+                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+              ],
+              onChanged:
+                  _busy ? null : (value) => setState(() => _baseUnit = value),
+            ),
+            for (final item in _packages)
+              Padding(
+                key: ObjectKey(item),
+                padding: const EdgeInsets.only(top: AppTheme.spaceLarge),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            initialValue: item.label,
+                            enabled: !_busy,
+                            maxLength: 48,
+                            decoration: const InputDecoration(
+                              labelText: 'Nom du conditionnement',
+                              hintText: 'Ex. Palette',
+                              counterText: '',
+                            ),
+                            onChanged: (value) => item.label = value,
+                            validator: (value) {
+                              final label = value?.trim().toLowerCase() ?? '';
+                              if (label.isEmpty) return 'Indiquez un nom.';
+                              if (label == _baseUnit ||
+                                  label ==
+                                      _baseUnits[_baseUnit]?.toLowerCase()) {
+                                return 'Nom réservé à l’unité de base.';
+                              }
+                              if (_packages.any((other) =>
+                                  !identical(other, item) &&
+                                  other.label.trim().toLowerCase() == label)) {
+                                return 'Ce nom est déjà utilisé.';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Retirer le conditionnement',
+                          onPressed: _busy
+                              ? null
+                              : () => setState(() => _packages.remove(item)),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppTheme.spaceSmall),
+                    TextFormField(
+                      initialValue: item.count,
+                      enabled: !_busy,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'Nombre d’unités de base',
+                        hintText: 'Ex. 1680',
+                      ),
+                      onChanged: (value) => item.count = value,
+                      validator: (value) {
+                        final count = int.tryParse(value ?? '');
+                        return count == null || count < 1 || count > 2147483647
+                            ? 'Indiquez une quantité entière positive.'
+                            : null;
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: AppTheme.spaceSmall),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: _busy || _baseUnit == null
+                    ? null
+                    : () =>
+                        setState(() => _packages.add(_PackageDraft('', ''))),
+                icon: const Icon(Icons.add),
+                label: const Text('Ajouter un conditionnement'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -644,4 +789,11 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
       ),
     );
   }
+}
+
+class _PackageDraft {
+  _PackageDraft(this.label, this.count);
+
+  String label;
+  String count;
 }

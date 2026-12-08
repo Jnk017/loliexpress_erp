@@ -16,7 +16,7 @@ class ProductService {
   static const _productSelection = '''
     id, sku, name, description, category_id, unit_price, image_url,
     barcode, is_active, created_at, updated_at, currency,
-    unit_of_measure, min_stock_level,
+    unit_of_measure, min_stock_level, inventory_packaging,
     product_categories(name)
   ''';
   static ProductService? _instance;
