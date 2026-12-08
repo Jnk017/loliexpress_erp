@@ -1,54 +1,85 @@
 import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
+import 'package:flutter/services.dart';
 
-/// Login button widget with loading state
 class LoginButtonWidget extends StatelessWidget {
-  final VoidCallback onPressed;
-  final bool isLoading;
-  final bool isEnabled;
-
   const LoginButtonWidget({
     super.key,
     required this.onPressed,
     this.isLoading = false,
-    this.isEnabled = true,
   });
+
+  final VoidCallback onPressed;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    const radius = BorderRadius.all(Radius.circular(16));
+    const inkColor = Color(0xff951d3a);
 
-    return SizedBox(
-      width: double.infinity,
-      height: 7.h,
-      child: ElevatedButton(
-        onPressed: isEnabled && !isLoading ? onPressed : null,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: theme.colorScheme.primary,
-          disabledBackgroundColor:
-              theme.colorScheme.outline.withValues(alpha: 0.3),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: isLoading
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x32951d3a),
+                  blurRadius: 16,
+                  offset: Offset(0, 6),
+                ),
+              ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: Ink(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xffb52b4a), inkColor],
+            ),
+          ),
+          child: TextButton(
+            onPressed: isLoading
+                ? null
+                : () {
+                    HapticFeedback.lightImpact();
+                    onPressed();
+                  },
+            style: ButtonStyle(
+              enableFeedback: false,
+              minimumSize: const WidgetStatePropertyAll(Size.fromHeight(56)),
+              padding: const WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              ),
+              shape: const WidgetStatePropertyAll(
+                RoundedRectangleBorder(borderRadius: radius),
+              ),
+              overlayColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.pressed)
+                    ? const Color(0x36000000)
+                    : const Color(0x20ffffff),
+              ),
+            ),
+            child: isLoading
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                      color: Colors.white,
+                      strokeWidth: 2,
+                      semanticsLabel: 'Connexion en cours',
+                    ),
+                  )
+                : Text(
+                    'Se connecter',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
           ),
         ),
-        child: isLoading
-            ? SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    theme.colorScheme.onPrimary,
-                  ),
-                ),
-              )
-            : Text(
-                'Se connecter',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: theme.colorScheme.onPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
       ),
     );
   }

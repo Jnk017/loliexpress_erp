@@ -2,21 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// A class that contains all theme configurations for the Loliexpress ERP application.
-/// Updated with official Loliexpress brand colors: Red (#E30613), Black (#000000), White (#FFFFFF)
+/// Updated with official Loliexpress brand colors: ruby red, charcoal and white
 class AppTheme {
   AppTheme._();
 
   static const tabularFigures = <FontFeature>[FontFeature.tabularFigures()];
 
   // Loliexpress Official Brand Colors
-  static const Color loliexpressRed = Color(0xFFE30613); // Primary red
-  static const Color loliexpressBlack = Color(0xFF000000); // Primary black
+  static const Color loliexpressRed = Color(0xFFB52B4A); // Ruby red
+  static const Color loliexpressBlack = Color(0xFF24232B); // Charcoal
   static const Color loliexpressWhite = Color(0xFFFFFFFF); // Primary white
 
   // Primary Colors - Light Theme
   static const Color primaryLight = loliexpressRed; // Loliexpress red
   static const Color primaryVariantLight =
-      Color(0xFFB00510); // Darker red variant
+      Color(0xFF8E1835); // Darker red variant
   static const Color secondaryLight = loliexpressBlack; // Loliexpress black
   static const Color secondaryVariantLight =
       Color(0xFF1A1A1A); // Slightly lighter black
@@ -59,8 +59,8 @@ class AppTheme {
   static const Color onAccentLight = Color(0xFF241000);
 
   // Dark Theme Colors
-  static const Color primaryDark = Color(0xFFFF8089);
-  static const Color primaryVariantDark = Color(0xFFB00510);
+  static const Color primaryDark = Color(0xFFF38DA5);
+  static const Color primaryVariantDark = Color(0xFF8E1835);
   static const Color secondaryDark = loliexpressBlack;
   static const Color secondaryVariantDark = Color(0xFF1A1A1A);
 
