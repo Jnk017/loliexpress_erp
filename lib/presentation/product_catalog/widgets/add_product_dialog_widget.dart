@@ -5,6 +5,8 @@ import 'package:sizer/sizer.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../services/product_service.dart';
+import '../../../services/purchase_service.dart';
+import '../../../widgets/create_reference_form.dart';
 import '../../../theme/app_theme.dart';
 
 class AddProductDialogWidget extends StatefulWidget {
@@ -34,9 +36,15 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
   String _selectedCurrency = 'CDF';
   bool _isAddingCategory = false;
   bool _isPickingPhoto = false;
-  bool get _busy => _isSaving || _isAddingCategory || _isPickingPhoto;
+  bool _isAddingSupplier = false;
+  bool get _busy =>
+      _isSaving || _isAddingCategory || _isPickingPhoto || _isAddingSupplier;
 
   List<Map<String, dynamic>> _categories = [];
+  List<Map<String, dynamic>> _suppliers = [];
+  String? _selectedSupplierId;
+  bool _supplierLookupFailed = false;
+  bool _isLoadingSuppliers = true;
   String? _selectedCategoryId;
   String _selectedUnit = 'pièce';
   String? _baseUnit;
@@ -70,6 +78,7 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
   void initState() {
     super.initState();
     _loadCategories();
+    _loadSuppliers();
     if (_isEditMode) {
       _populateFields();
     } else {
@@ -89,6 +98,7 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
     _existingImageUrl = product['image_url'] as String?;
     _selectedCurrency = product['currency'] == 'USD' ? 'USD' : 'CDF';
     _selectedCategoryId = product['category_id'];
+    _selectedSupplierId = product['supplier_id'] as String?;
     _selectedUnit = product['unit_of_measure'] ?? 'pièce';
     if (product['inventory_packaging'] case final Map<String, dynamic> config) {
       _baseUnit = config['base_unit'] as String;
@@ -98,6 +108,94 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
       }
     }
     _autoGenerateSku = false;
+  }
+
+  Future<void> _loadSuppliers() async {
+    setState(() => _isLoadingSuppliers = true);
+    try {
+      final suppliers = await PurchaseService.instance.getSuppliers();
+      if (!mounted) return;
+      setState(() {
+        _suppliers = suppliers;
+        _supplierLookupFailed = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _supplierLookupFailed = true);
+    } finally {
+      if (mounted) setState(() => _isLoadingSuppliers = false);
+    }
+  }
+
+  Future<void> _createSupplier() async {
+    setState(() => _isAddingSupplier = true);
+    Map<String, dynamic>? newSupplier;
+    try {
+      final created = await showCreateReferenceForm(
+        context,
+        title: 'Nouveau fournisseur',
+        save: (name, address) async {
+          newSupplier = await PurchaseService.instance.createSupplier({
+            'company_name': name,
+            'address': address,
+            'is_active': true,
+          });
+        },
+      );
+      if (mounted && created && newSupplier != null) {
+        setState(() {
+          _suppliers = [
+            ..._suppliers.where((row) => row['id'] != newSupplier!['id']),
+            newSupplier!,
+          ];
+          _selectedSupplierId = newSupplier!['id'] as String;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isAddingSupplier = false);
+    }
+  }
+
+  Widget _buildSupplierDropdown() {
+    final choices = _suppliers.where(
+      (row) => row['is_active'] == true || row['id'] == _selectedSupplierId,
+    );
+    final available = choices.any((row) => row['id'] == _selectedSupplierId);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<String>(
+          key: ValueKey(_selectedSupplierId),
+          isExpanded: true,
+          initialValue: available ? _selectedSupplierId : null,
+          decoration: const InputDecoration(
+            labelText: 'Fournisseur',
+            prefixIcon: Icon(Icons.business_outlined),
+          ),
+          items: [
+            for (final row in choices)
+              DropdownMenuItem(
+                value: row['id'] as String,
+                enabled: row['is_active'] == true,
+                child: Text(
+                  '${row['company_name']}${row['is_active'] == true ? '' : ' · Inactif'}',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: _busy || _isLoadingSuppliers || choices.isEmpty
+              ? null
+              : (value) => setState(() => _selectedSupplierId = value),
+          validator: (value) => !_isEditMode && value == null
+              ? 'Sélectionnez un fournisseur actif.'
+              : null,
+        ),
+        if (_supplierLookupFailed)
+          TextButton(
+            onPressed: _busy || _isLoadingSuppliers ? null : _loadSuppliers,
+            child: const Text('Recharger les fournisseurs'),
+          ),
+      ],
+    );
   }
 
   Future<void> _loadCategories() async {
@@ -153,6 +251,7 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
       'barcode': _optionalText(_barcodeController.text),
       'description': _optionalText(_descriptionController.text),
       'category_id': _selectedCategoryId,
+      if (_selectedSupplierId != null) 'supplier_id': _selectedSupplierId,
     };
 
     String? uploadedImage;
@@ -377,6 +476,15 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
                         label: Text(_isAddingCategory
                             ? 'Création…'
                             : 'Ajouter une catégorie'),
+                      ),
+                      const SizedBox(height: AppTheme.spaceMedium),
+                      _buildSupplierDropdown(),
+                      TextButton.icon(
+                        onPressed: _busy || _isLoadingSuppliers
+                            ? null
+                            : _createSupplier,
+                        icon: const Icon(Icons.add_business_outlined),
+                        label: const Text('Nouveau fournisseur'),
                       ),
                       SizedBox(height: 3.h),
                       _buildSectionTitle(theme, 'Tarification et unités'),

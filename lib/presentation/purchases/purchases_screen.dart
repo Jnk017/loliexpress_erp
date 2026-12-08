@@ -813,7 +813,14 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
   bool _isLoading = false;
   bool _isSubmitting = false;
   List<Map<String, dynamic>> _suppliers = [];
-  List<Map<String, dynamic>> _products = [];
+  List<Map<String, dynamic>> _catalogue = [];
+  List<Map<String, dynamic>> get _products => _catalogue
+      .where((product) => product['supplier_id'] == _selectedSupplierId)
+      .toList();
+  bool get _canChangeSupplier =>
+      _editing &&
+      _items.every((item) =>
+          item.productId == null && item.quantity == 0 && item.unitCost == 0);
   String? _selectedSupplierId;
   String _selectedCurrency = 'CDF';
   bool _currencySelected = false;
@@ -846,7 +853,20 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
       setState(() {
         _suppliers =
             results[0].where((row) => row['is_active'] == true).toList();
-        _products = results[1];
+        _catalogue = results[1];
+        if (!_editing) return;
+        if (!_suppliers.any((row) => row['id'] == _selectedSupplierId)) {
+          _selectedSupplierId = null;
+        }
+        final available = {for (final product in _products) product['id']};
+        final previousCount = _items.length;
+        _items.removeWhere((item) =>
+            item.productId != null && !available.contains(item.productId));
+        if (_items.length != previousCount) {
+          _formError =
+              'Certaines références ne sont plus disponibles chez ce fournisseur.';
+        }
+        if (_items.isEmpty) _items.add(_PurchaseItem());
       });
     } catch (_) {
       if (mounted) setState(() => _lookupFailed = true);
@@ -922,16 +942,17 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
   }
 
   Future<void> _submit() async {
-    if (_isSubmitting) return;
+    if (_isSubmitting || (_savedPurchaseId == null && _lookupFailed)) return;
     final proof = _proof;
     if (_savedPurchaseId == null) {
       if (_selectedSupplierId == null) {
         setState(() => _formError = 'Sélectionnez un fournisseur.');
         return;
       }
+      final available = {for (final product in _products) product['id']};
       if (_items.isEmpty ||
           _items.any((item) =>
-              item.productId == null ||
+              !available.contains(item.productId) ||
               item.quantity <= 0 ||
               !item.unitCost.isFinite ||
               item.unitCost <= 0)) {
@@ -966,6 +987,17 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Achat enregistré.')),
       );
+    } on PostgrestException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _formError = error.code == 'P4201'
+            ? 'Une référence ne correspond plus au fournisseur. Rechargez le catalogue.'
+            : _savedPurchaseId == null
+                ? 'L’achat n’a pas pu être enregistré.'
+                : 'L’achat est enregistré. Réessayez de joindre la facture.';
+      });
+      if (error.code == 'P4201') await _loadData();
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -1020,17 +1052,23 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                                 child: Text(s['company_name'] ?? 'Sans nom'),
                               ))
                           .toList(),
-                      onChanged: !_editing || _suppliers.isEmpty
+                      onChanged: !_canChangeSupplier || _suppliers.isEmpty
                           ? null
-                          : (v) => setState(() => _selectedSupplierId = v),
+                          : (value) => setState(() {
+                                _selectedSupplierId = value;
+                                _formError = null;
+                              }),
                     ),
+                    if (_editing && !_canChangeSupplier)
+                      const Text(
+                          'Retirez les lignes saisies pour changer de fournisseur.'),
                     if (_suppliers.isEmpty && !_lookupFailed)
                       const Text(
                           'Aucun fournisseur actif. Créez un fournisseur pour continuer.'),
                     if (const [UserRole.admin, UserRole.acheteur]
                         .contains(RoleService.instance.currentRole))
                       TextButton.icon(
-                        onPressed: _editing ? _createSupplier : null,
+                        onPressed: _canChangeSupplier ? _createSupplier : null,
                         icon: const Icon(Icons.person_add_alt),
                         label: const Text('Nouveau fournisseur'),
                       ),
@@ -1076,7 +1114,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                       ],
                     ),
                     if (_products.isEmpty && !_lookupFailed)
-                      const Text('Aucun produit actif dans le catalogue.'),
+                      Text(_selectedSupplierId == null
+                          ? 'Sélectionnez un fournisseur pour afficher ses produits.'
+                          : 'Aucun produit actif n’est rattaché à ce fournisseur.'),
                     if (_products.isEmpty && RoleService.instance.canEditPrices)
                       TextButton(
                         onPressed: !_editing
@@ -1088,12 +1128,11 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                               },
                         child: const Text('Ouvrir le catalogue'),
                       ),
-                    ..._items.asMap().entries.map((entry) {
-                      final index = entry.key;
-                      final item = entry.value;
-                      return _buildItemRow(item, index);
-                    }),
-                    if (_items.isNotEmpty) ...[
+                    if (_products.isNotEmpty || !_editing)
+                      for (final (index, item) in _items.indexed)
+                        _buildItemRow(item, index),
+                    if (_items.isNotEmpty &&
+                        (_products.isNotEmpty || !_editing)) ...[
                       Divider(height: 3.h),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1181,7 +1220,10 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                               _savedPurchaseId == null ? 'Annuler' : 'Fermer'),
                         ),
                         FilledButton(
-                          onPressed: _isSubmitting ? null : _submit,
+                          onPressed: _isSubmitting ||
+                                  (_lookupFailed && _savedPurchaseId == null)
+                              ? null
+                              : _submit,
                           child: _isSubmitting
                               ? const SizedBox(
                                   width: 20,

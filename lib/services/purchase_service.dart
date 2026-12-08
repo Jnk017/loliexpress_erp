@@ -93,13 +93,16 @@ class PurchaseService {
         throw const FormatException('Réponse de création achat invalide');
       }
       return Map<String, dynamic>.from(result);
+    } on PostgrestException catch (e) {
+      if (e.code == 'P4201') rethrow;
+      throw Exception('Erreur création achat: $e');
     } catch (e) {
       throw Exception('Erreur création achat: $e');
     }
   }
 
   Future<List<Map<String, dynamic>>> getProcurementProductChoices() async {
-    final rows = await _client.rpc('list_procurement_product_choices');
+    final rows = await _client.rpc('list_procurement_catalogue');
     return List<Map<String, dynamic>>.from(rows as List);
   }
 
@@ -129,10 +132,12 @@ class PurchaseService {
   Future<Map<String, dynamic>> updatePurchaseStatus(
       String id, String status) async {
     if (status != 'cancelled') {
-      throw ArgumentError.value(status, 'status', 'Enregistrez une réception pour changer ce statut');
+      throw ArgumentError.value(
+          status, 'status', 'Enregistrez une réception pour changer ce statut');
     }
     try {
-      final result = await _client.rpc('cancel_unreceived_purchase', params: {'p_purchase_id': id});
+      final result = await _client
+          .rpc('cancel_unreceived_purchase', params: {'p_purchase_id': id});
       return Map<String, dynamic>.from(result as Map);
     } catch (e) {
       throw Exception('Erreur mise à jour statut: $e');
