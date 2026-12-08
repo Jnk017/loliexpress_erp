@@ -28,18 +28,20 @@ class _UserRoleManagementScreenState extends State<UserRoleManagementScreen>
   }
 
   Future<void> _loadStatistics() async {
-    setState(() => _isLoading = true);
     try {
       final stats = await _userService.getUserStatistics();
+      if (!mounted) return;
       setState(() {
         _statistics = stats;
         _isLoading = false;
       });
-    } catch (e) {
+    } catch (_) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Impossible de terminer l’opération. Réessayez.')),
+          SnackBar(
+              content: Text('Impossible de terminer l’opération. Réessayez.')),
         );
       }
     }
@@ -53,33 +55,27 @@ class _UserRoleManagementScreenState extends State<UserRoleManagementScreen>
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Scaffold(
-      backgroundColor: Colors.grey[100],
       appBar: AppBar(
-        title: const Text(
-          'User & Role Management',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-          ),
-        ),
-        backgroundColor: const Color(0xFF1976D2),
-        elevation: 2,
+        title: const Text('Utilisateurs et rôles'),
+        backgroundColor: colors.surface,
+        foregroundColor: colors.onSurface,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: Colors.white,
-          indicatorWeight: 3,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          labelStyle: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-          ),
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          indicatorColor: colors.primary,
+          labelColor: colors.primary,
+          unselectedLabelColor: colors.onSurfaceVariant,
+          labelStyle: theme.textTheme.titleSmall,
           tabs: const [
-            Tab(text: 'Users'),
-            Tab(text: 'Roles'),
-            Tab(text: 'Statistics'),
+            Tab(text: 'Utilisateurs'),
+            Tab(text: 'Rôles'),
+            Tab(text: 'Statistiques'),
           ],
         ),
       ),

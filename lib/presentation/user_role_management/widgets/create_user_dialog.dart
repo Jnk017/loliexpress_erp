@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+
+import '../../../theme/app_theme.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../../services/user_management_service.dart';
@@ -78,13 +80,12 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16.0),
-      ),
       child: SingleChildScrollView(
         child: Padding(
-          padding: EdgeInsets.all(4.w),
+          padding: const EdgeInsets.all(AppTheme.spaceLarge),
           child: Form(
             key: _formKey,
             child: Column(
@@ -93,8 +94,8 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.person_add,
-                        color: Color(0xFF1976D2), size: 28.0),
+                    Icon(Icons.person_add_outlined,
+                        color: colors.onSurface, size: 22),
                     SizedBox(width: 2.w),
                     Expanded(
                       child: Text(
@@ -114,9 +115,6 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                   decoration: InputDecoration(
                     labelText: 'Nom complet *',
                     prefixIcon: const Icon(Icons.person_outline),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
@@ -131,9 +129,6 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                   decoration: InputDecoration(
                     labelText: 'Adresse e-mail *',
                     prefixIcon: const Icon(Icons.email_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                   keyboardType: TextInputType.emailAddress,
                   validator: (value) {
@@ -188,9 +183,6 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                   decoration: InputDecoration(
                     labelText: 'Rôle *',
                     prefixIcon: const Icon(Icons.badge_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                   items: const [
                     DropdownMenuItem(
@@ -217,9 +209,6 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                   decoration: InputDecoration(
                     labelText: 'Téléphone',
                     prefixIcon: const Icon(Icons.phone_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                   keyboardType: TextInputType.phone,
                 ),
@@ -229,52 +218,30 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                   decoration: InputDecoration(
                     labelText: 'Entreprise',
                     prefixIcon: const Icon(Icons.business_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                 ),
                 SizedBox(height: 3.h),
-                Row(
+                OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  spacing: AppTheme.spaceSmall,
+                  overflowSpacing: AppTheme.spaceSmall,
                   children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed:
-                            _isLoading ? null : () => Navigator.pop(context),
-                        style: OutlinedButton.styleFrom(
-                          padding: EdgeInsets.symmetric(vertical: 1.5.h),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.0),
-                          ),
-                        ),
-                        child: const Text('Annuler'),
-                      ),
+                    TextButton(
+                      onPressed:
+                          _isLoading ? null : () => Navigator.pop(context),
+                      child: const Text('Annuler'),
                     ),
-                    SizedBox(width: 3.w),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: _isLoading ? null : _createUser,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF1976D2),
-                          padding: EdgeInsets.symmetric(vertical: 1.5.h),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.0),
-                          ),
-                        ),
-                        child: _isLoading
-                            ? const SizedBox(
-                                height: 20.0,
-                                width: 20.0,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text(
-                                'Créer',
-                                style: TextStyle(color: Colors.white),
+                    FilledButton(
+                      onPressed: _isLoading ? null : _createUser,
+                      child: _isLoading
+                          ? SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(
+                                color: colors.onSurfaceVariant,
+                                strokeWidth: 2,
                               ),
-                      ),
+                            )
+                          : const Text('Créer'),
                     ),
                   ],
                 ),
