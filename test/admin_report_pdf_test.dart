@@ -10,6 +10,13 @@ void main() {
     final pdf = await AdminReportService.instance.buildReportPdf({
       'period': {'start': '2026-12-01', 'end': '2026-12-02'},
       'sales': {'revenue_cdf': 12500.5},
+      'gross_margin': {
+        'net_goods_revenue_cdf': 4500,
+        'net_cost_of_goods_sold_cdf': 3571.43,
+        'gross_margin_cdf': 928.57,
+        'missing_costs': 0,
+        'missing_exchange_rates': 0,
+      },
     }, company: {
       'company_name': 'Société de recette',
       'company_address': 'Kinshasa',

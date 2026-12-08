@@ -311,6 +311,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
     final sales = report['sales'] as Map? ?? {};
     final finance = report['finance'] as Map? ?? {};
     final operations = report['operations'] as Map? ?? {};
+    final margin = report['gross_margin'] as Map?;
+    final marginIncomplete = margin != null &&
+        ((margin['missing_costs'] as num? ?? 0) > 0 ||
+            (margin['missing_exchange_rates'] as num? ?? 0) > 0);
     final unvaluedStock = operations['stock_unvalued_positions'] as num? ?? 0;
     final daily =
         List<Map<String, dynamic>>.from(sales['daily'] as List? ?? []);
@@ -322,6 +326,28 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ('Achats', finance['purchase_cost_cdf'], Icons.shopping_bag_outlined),
       ]),
       const SizedBox(height: 16),
+      if (margin != null) ...[
+        _metrics('Marge brute sur marchandises', [
+          (
+            'Ventes livrées nettes HT',
+            margin['net_goods_revenue_cdf'],
+            Icons.receipt_long_outlined
+          ),
+          (
+            'Coût des marchandises vendues',
+            margin['net_cost_of_goods_sold_cdf'],
+            Icons.inventory_2_outlined
+          ),
+          ('Marge brute', margin['gross_margin_cdf'], Icons.trending_up),
+        ]),
+        if (marginIncomplete)
+          const Padding(
+            padding: EdgeInsets.only(top: AppTheme.spaceSmall),
+            child: Text(
+                'Marge indisponible : des coûts de sortie ou des taux de change d’origine manquent.'),
+          ),
+        const SizedBox(height: AppTheme.spaceLarge),
+      ],
       _metrics('Situation actuelle', [
         ('Créances', operations['receivables_cdf'], Icons.pending_actions),
         (

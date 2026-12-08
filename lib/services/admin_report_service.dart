@@ -74,6 +74,10 @@ class AdminReportService {
     final sales = report['sales'] as Map? ?? {};
     final finance = report['finance'] as Map? ?? {};
     final operations = report['operations'] as Map? ?? {};
+    final margin = report['gross_margin'] as Map?;
+    final marginIncomplete = margin != null &&
+        ((margin['missing_costs'] as num? ?? 0) > 0 ||
+            (margin['missing_exchange_rates'] as num? ?? 0) > 0);
     final unvaluedStock = operations['stock_unvalued_positions'] as num? ?? 0;
     final period = report['period'] as Map? ?? {};
     final start = _date(period['start']);
@@ -100,6 +104,23 @@ class AdminReportService {
           ('Achats', finance['purchase_cost_cdf']),
         ]),
         pw.SizedBox(height: 18),
+        if (margin != null) ...[
+          _metricSection('Marge brute sur marchandises', [
+            ('Ventes livrées nettes HT', margin['net_goods_revenue_cdf']),
+            (
+              'Coût des marchandises vendues',
+              margin['net_cost_of_goods_sold_cdf']
+            ),
+            ('Marge brute', margin['gross_margin_cdf']),
+          ]),
+          if (marginIncomplete) ...[
+            pw.SizedBox(height: 8),
+            pw.Text(
+                'Marge indisponible : coûts de sortie ou taux de change d’origine manquants.',
+                style: _style(10, color: _muted)),
+          ],
+          pw.SizedBox(height: 18),
+        ],
         _metricSection('Situation actuelle', [
           ('Créances', operations['receivables_cdf']),
           ('Valeur du stock', operations['stock_value_cdf']),
