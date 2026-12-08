@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../widgets/screen_state_view.dart';
 import '../../widgets/create_reference_form.dart';
 import '../../widgets/treasury_account_picker.dart';
+import '../supplier_rebates/supplier_rebates_screen.dart';
 import 'package:sizer/sizer.dart';
 import 'package:intl/intl.dart';
 
@@ -303,19 +304,40 @@ class _PurchasesScreenState extends State<PurchasesScreen>
       } else if (operation == 'bill') {
         await _submitPurchaseOperation('Facture fournisseur', [
           'Numéro de facture',
+          'Date de facture (AAAA-MM-JJ)',
           'Échéance (AAAA-MM-JJ)',
-          'Montant ($currency)',
+          'Marchandises HT hors livraison ($currency)',
+          'Livraison HT ($currency, 0 si aucune)',
+          'Total TTC ($currency)',
         ], (values) async {
-          final date = DateTime.tryParse(values[1]);
-          if (date == null ||
-              DateFormat('yyyy-MM-dd').format(date) != values[1]) {
-            throw const FormatException('Échéance invalide');
+          for (final index in [1, 2]) {
+            final date = DateTime.tryParse(values[index]);
+            if (date == null ||
+                DateFormat('yyyy-MM-dd').format(date) != values[index]) {
+              throw const FormatException(
+                  'Saisissez les dates au format AAAA-MM-JJ.');
+            }
+          }
+          final goods = double.tryParse(values[3].replaceAll(',', '.'));
+          final delivery = double.tryParse(values[4].replaceAll(',', '.'));
+          if (goods == null ||
+              delivery == null ||
+              !goods.isFinite ||
+              !delivery.isFinite ||
+              goods < 0 ||
+              delivery < 0) {
+            throw const FormatException(
+                'Indiquez les montants HT, ou 0 si aucun.');
           }
           await service.registerSupplierBill(
-              purchaseId: purchaseId,
-              billNumber: values[0],
-              dueDate: values[1],
-              amount: _readOperationAmount(values[2]));
+            purchaseId: purchaseId,
+            billNumber: values[0],
+            invoiceDate: values[1],
+            dueDate: values[2],
+            merchandiseNet: goods,
+            deliveryNet: delivery,
+            amount: _readOperationAmount(values[5]),
+          );
         });
       } else {
         final bill = await _choosePurchaseRow(
@@ -604,6 +626,16 @@ class _PurchasesScreenState extends State<PurchasesScreen>
         title: 'Achats',
         root: true,
         actions: [
+          if (const [UserRole.admin, UserRole.comptable]
+              .contains(RoleService.instance.currentRole))
+            IconButton(
+              tooltip: 'Ristournes fournisseurs',
+              icon: const Icon(Icons.payments_outlined),
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                    builder: (_) => const SupplierRebatesScreen()),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadPurchases,

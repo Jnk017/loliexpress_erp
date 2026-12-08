@@ -10,6 +10,7 @@ import '../../widgets/responsive_card_grid.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/role_workspace_panel.dart';
 import '../../widgets/screen_state_view.dart';
+import '../supplier_rebates/supplier_rebates_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -166,6 +167,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
               _rateCard(),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    await Navigator.of(context).push<void>(MaterialPageRoute(
+                      builder: (_) => const SupplierRebatesScreen(),
+                    ));
+                    if (mounted) await _refresh();
+                  },
+                  icon: const Icon(Icons.payments_outlined),
+                  label: const Text('Ristournes fournisseurs'),
+                ),
+              ),
               const RoleWorkspacePanel(),
               const SizedBox(height: 12),
               _section(
@@ -324,6 +338,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ('Résultat net', finance['net_profit_cdf'], Icons.trending_up),
         ('Dépenses', finance['expenses_cdf'], Icons.receipt_long_outlined),
         ('Achats', finance['purchase_cost_cdf'], Icons.shopping_bag_outlined),
+        if (finance.containsKey('supplier_rebates_received_cdf'))
+          (
+            'Ristournes encaissées',
+            finance['supplier_rebates_received_cdf'],
+            Icons.payments_outlined
+          ),
       ]),
       const SizedBox(height: 16),
       if (margin != null) ...[

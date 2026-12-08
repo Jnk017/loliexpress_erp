@@ -148,13 +148,19 @@ class PurchaseService {
     required String purchaseId,
     required String billNumber,
     required String dueDate,
+    required String invoiceDate,
     required double amount,
+    required double merchandiseNet,
+    required double deliveryNet,
   }) async {
-    await _client.rpc('register_supplier_bill', params: {
+    await _client.rpc('register_supplier_bill_with_tax_details', params: {
       'p_purchase_id': purchaseId,
       'p_bill_number': billNumber,
       'p_due_date': dueDate,
+      'p_invoice_date': invoiceDate,
       'p_amount': amount,
+      'p_merchandise_net': merchandiseNet,
+      'p_delivery_net': deliveryNet,
     });
   }
 

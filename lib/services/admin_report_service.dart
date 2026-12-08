@@ -102,6 +102,8 @@ class AdminReportService {
           ('Résultat net', finance['net_profit_cdf']),
           ('Dépenses', finance['expenses_cdf']),
           ('Achats', finance['purchase_cost_cdf']),
+          if (finance.containsKey('supplier_rebates_received_cdf'))
+            ('Ristournes encaissées', finance['supplier_rebates_received_cdf']),
         ]),
         pw.SizedBox(height: 18),
         if (margin != null) ...[
