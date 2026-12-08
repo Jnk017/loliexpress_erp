@@ -11,6 +11,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/role_workspace_panel.dart';
 import '../../widgets/screen_state_view.dart';
 import '../supplier_rebates/supplier_rebates_screen.dart';
+import '../personnel/personnel_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -178,6 +179,17 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   },
                   icon: const Icon(Icons.payments_outlined),
                   label: const Text('Ristournes fournisseurs'),
+                ),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  onPressed: () =>
+                      Navigator.of(context).push<void>(MaterialPageRoute(
+                    builder: (_) => const PersonnelScreen(),
+                  )),
+                  icon: const Icon(Icons.badge_outlined),
+                  label: const Text('Personnel'),
                 ),
               ),
               const RoleWorkspacePanel(),

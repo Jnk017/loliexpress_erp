@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../widgets/treasury_account_picker.dart';
 import '../../widgets/custom_bottom_bar.dart';
 import 'package:sizer/sizer.dart';
 import '../../services/expense_service.dart';
 import '../../services/role_service.dart';
+import '../../services/personnel_service.dart';
+import '../personnel/personnel_screen.dart';
 import '../../services/currency_service.dart';
 
 class ExpensesScreen extends StatefulWidget {
@@ -88,6 +91,20 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       appBar: AppBar(
         title: const Text('Dépenses'),
         automaticallyImplyLeading: false,
+        actions: [
+          if (const [UserRole.admin, UserRole.comptable]
+              .contains(_roleService.currentRole))
+            IconButton(
+              tooltip: 'Personnel',
+              icon: const Icon(Icons.badge_outlined),
+              onPressed: () async {
+                await Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const PersonnelScreen()),
+                );
+                if (mounted) await _loadData();
+              },
+            ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           tabs: _getTabs(),
@@ -150,6 +167,56 @@ class _ExpensesScreenState extends State<ExpensesScreen>
     );
   }
 
+  Future<void> _openPersonnelDetails(String expenseId) async {
+    final service = PersonnelService();
+    try {
+      final detail = await service.paymentDetails(expenseId);
+      if (!mounted) return;
+      if (detail == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Aucune fiche RH liée à cette dépense.')),
+        );
+        return;
+      }
+      final employee = detail['personnel_employees'] as Map;
+      final category = detail['personnel_payment_categories'] as Map;
+      final openProof = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Détail du paiement RH'),
+          content: Text(
+            "${employee['full_name']} · ${employee['employee_code']}\n${category['label']}",
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Fermer'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Ouvrir le justificatif'),
+            ),
+          ],
+        ),
+      );
+      if (openProof != true) return;
+      final url = await service.proofUrl(detail['proof_path'] as String);
+      if (!await launchUrl(Uri.parse(url),
+          mode: LaunchMode.externalApplication)) {
+        throw StateError('Justificatif indisponible');
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content:
+                  Text('Le détail RH ou son justificatif est indisponible.')),
+        );
+      }
+    }
+  }
+
   Widget _buildExpenseCard(Map<String, dynamic> expense, String type) {
     final status = expense['status'] as String? ?? 'draft';
     final amount = (expense['amount'] as num?)?.toDouble() ?? 0;
@@ -195,6 +262,14 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                     style: TextStyle(fontSize: 10.sp, color: Colors.grey[600])),
               ],
             ),
+            if (category == 'Personnel' &&
+                const [UserRole.admin, UserRole.comptable]
+                    .contains(_roleService.currentRole))
+              TextButton.icon(
+                onPressed: () => _openPersonnelDetails(expense['id'] as String),
+                icon: const Icon(Icons.badge_outlined),
+                label: const Text('Détail RH'),
+              ),
             SizedBox(height: 0.5.h),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
