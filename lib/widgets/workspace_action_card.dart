@@ -28,7 +28,8 @@ class WorkspaceActionCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               IconTheme.merge(
-                data: IconThemeData(size: 22, color: theme.colorScheme.primary),
+                data: IconThemeData(
+                    size: 22, color: theme.colorScheme.onSurfaceVariant),
                 child: ExcludeSemantics(child: icon),
               ),
               const SizedBox(height: AppTheme.spaceSmall),

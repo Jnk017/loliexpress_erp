@@ -173,9 +173,9 @@ class _MyAppState extends State<MyApp> {
                                 style: TextStyle(fontSize: 16)),
                             const SizedBox(height: 24),
                             ElevatedButton(
-                              onPressed: () => Navigator.pushReplacementNamed(
-                                  context, RoleService.instance.getHomeRoute()),
-                              child: const Text('Retour'),
+                              onPressed: () =>
+                                  CustomErrorWidget.returnToDashboard(context),
+                              child: const Text('Retour au tableau de bord'),
                             ),
                           ],
                         ),

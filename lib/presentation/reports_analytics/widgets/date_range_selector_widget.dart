@@ -68,7 +68,7 @@ class _DateRangeSelectorWidgetState extends State<DateRangeSelectorWidget> {
                             (range == 'Personnalisé' &&
                                 widget.selectedRange.startsWith('Custom:')),
                         selectedColor: Color.alphaBlend(
-                            colors.primary.withValues(alpha: 0.12), surface),
+                            colors.onSurface.withValues(alpha: 0.14), surface),
                         backgroundColor: colors.surfaceContainerHighest,
                         showCheckmark: false,
                         side: BorderSide.none,
@@ -102,7 +102,7 @@ class _DateRangeSelectorWidgetState extends State<DateRangeSelectorWidget> {
           child: Align(
             alignment: edge,
             child: SizedBox(
-              width: 18,
+              width: 26,
               height: double.infinity,
               child: DecoratedBox(
                 decoration: BoxDecoration(

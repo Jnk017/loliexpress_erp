@@ -273,11 +273,11 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
                   TabBar(
                     controller: _tabController,
                     isScrollable: true,
-                    labelColor: Theme.of(context).primaryColor,
+                    labelColor: Theme.of(context).colorScheme.onSurface,
                     unselectedLabelColor:
                         Theme.of(context).colorScheme.onSurfaceVariant,
                     tabAlignment: TabAlignment.start,
-                    indicatorColor: Theme.of(context).primaryColor,
+                    indicatorColor: Theme.of(context).colorScheme.onSurfaceVariant,
                     tabs: [
                       Tab(text: 'Rapports'),
                       Tab(text: 'Ventes'),

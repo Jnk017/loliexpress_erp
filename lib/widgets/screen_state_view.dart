@@ -8,6 +8,7 @@ class ScreenStateView extends StatelessWidget {
     required this.icon,
     required this.message,
     this.title,
+    this.illustration,
     this.actionLabel,
     this.onAction,
     this.isError = false,
@@ -19,10 +20,12 @@ class ScreenStateView extends StatelessWidget {
     required this.onAction,
   })  : icon = Icons.error_outline,
         title = null,
+        illustration = null,
         actionLabel = 'Réessayer',
         isError = true;
 
   final IconData icon;
+  final Widget? illustration;
   final String message;
   final String? title;
   final String? actionLabel;
@@ -39,22 +42,23 @@ class ScreenStateView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: isError
-                    ? colors.errorContainer
-                    : colors.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(AppTheme.spaceSection),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(AppTheme.spaceLarge),
-                child: Icon(icon,
-                    size: 38,
+            illustration ??
+                DecoratedBox(
+                  decoration: BoxDecoration(
                     color: isError
-                        ? colors.onErrorContainer
-                        : colors.onSurfaceVariant),
-              ),
-            ),
+                        ? colors.errorContainer
+                        : colors.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(AppTheme.spaceSection),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppTheme.spaceLarge),
+                    child: Icon(icon,
+                        size: 38,
+                        color: isError
+                            ? colors.onErrorContainer
+                            : colors.onSurfaceVariant),
+                  ),
+                ),
             const SizedBox(height: AppTheme.spaceLarge),
             if (title case final heading?) ...[
               Text(heading,

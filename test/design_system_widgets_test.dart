@@ -4,6 +4,7 @@ import 'package:loliexpress_erp/presentation/product_catalog/widgets/product_car
 import 'package:loliexpress_erp/presentation/reports_analytics/widgets/date_range_selector_widget.dart';
 import 'package:loliexpress_erp/theme/app_theme.dart';
 import 'package:loliexpress_erp/widgets/responsive_card_grid.dart';
+import 'package:loliexpress_erp/widgets/custom_error_widget.dart';
 import 'package:loliexpress_erp/widgets/workspace_action_card.dart';
 
 void main() {
@@ -14,7 +15,8 @@ void main() {
     Widget screen(double textScale) => MaterialApp(
           theme: AppTheme.lightTheme,
           home: Scaffold(
-            body: Align(
+            body: SingleChildScrollView(
+                child: Align(
               alignment: Alignment.topLeft,
               child: SizedBox(
                 width: 300,
@@ -33,11 +35,22 @@ void main() {
                         icon: const Icon(Icons.bar_chart_outlined),
                         onPressed: () {},
                       ),
+                      for (final label in [
+                        'Achats',
+                        'Stock',
+                        'Clients',
+                        'Catalogue'
+                      ])
+                        WorkspaceActionCard(
+                          label: label,
+                          icon: const Icon(Icons.inventory_2_outlined),
+                          onPressed: () {},
+                        ),
                     ],
                   ),
                 ),
               ),
-            ),
+            )),
           ),
         );
 
@@ -45,6 +58,12 @@ void main() {
     final cards = find.byType(Card);
     expect(tester.getSize(cards.at(0)), tester.getSize(cards.at(1)));
     expect(tester.getTopLeft(first).dy, tester.getTopLeft(second).dy);
+    for (final row in [2, 4]) {
+      expect(
+          tester.getTopLeft(cards.at(row)).dy -
+              tester.getBottomLeft(cards.at(row - 2)).dy,
+          AppTheme.spaceMedium);
+    }
     await tester.pumpWidget(screen(2));
     expect(tester.getTopLeft(first).dx, tester.getTopLeft(second).dx);
     expect(
@@ -72,6 +91,12 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
+    final edgeFade = find.byWidgetPredicate((widget) =>
+        widget is DecoratedBox &&
+        widget.decoration is BoxDecoration &&
+        (widget.decoration as BoxDecoration).gradient is LinearGradient);
+    expect(edgeFade, findsOneWidget);
+    expect(tester.getTopRight(edgeFade).dx, 280);
     final scroll = find.byType(SingleChildScrollView);
     await tester.drag(scroll, const Offset(-340, 0));
     await tester.pumpAndSettle();
@@ -79,6 +104,27 @@ void main() {
     await tester.ensureVisible(year);
     await tester.tap(year);
     expect(selected, 'Cette année');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('error recovery clears the failing route and starts home routing',
+      (tester) async {
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: navigator,
+      routes: {
+        '/': (_) => const Scaffold(body: Text('Retour sécurisé')),
+        '/failing': (_) => const CustomErrorWidget(),
+      },
+    ));
+    expect(find.text('Retour au tableau de bord'), findsNothing);
+    navigator.currentState!.pushNamed('/failing');
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('LoliExpress'), findsOneWidget);
+    await tester.tap(find.text('Retour au tableau de bord'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retour sécurisé'), findsOneWidget);
+    expect(navigator.currentState!.canPop(), isFalse);
     expect(tester.takeException(), isNull);
   });
 
