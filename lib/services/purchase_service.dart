@@ -1,5 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/report_period.dart';
+
 class PurchaseService {
   static PurchaseService? _instance;
   static PurchaseService get instance => _instance ??= PurchaseService._();
@@ -46,13 +48,21 @@ class PurchaseService {
 
   // Purchases
   Future<List<Map<String, dynamic>>> getPurchases(
-      {String? status, String? supplierId, int limit = 50}) async {
+      {String? status,
+      String? supplierId,
+      ReportPeriod? period,
+      int limit = 50}) async {
     try {
       var query = _client
           .from('purchases')
           .select('*, suppliers(company_name, contact_person)');
       if (status != null) query = query.eq('status', status);
       if (supplierId != null) query = query.eq('supplier_id', supplierId);
+      if (period != null) {
+        query = query
+            .gte('purchase_date', period.startTimestamp)
+            .lt('purchase_date', period.endTimestamp);
+      }
       final response =
           await query.order('created_at', ascending: false).limit(limit);
       return List<Map<String, dynamic>>.from(response);
@@ -189,11 +199,17 @@ class PurchaseService {
   }
 
   // Stats
-  Future<Map<String, dynamic>> getPurchaseStats() async {
+  Future<Map<String, dynamic>> getPurchaseStats({ReportPeriod? period}) async {
     try {
-      final purchases = await _client
+      var query = _client
           .from('purchases')
           .select('total_amount, currency, status, payment_status');
+      if (period != null) {
+        query = query
+            .gte('purchase_date', period.startTimestamp)
+            .lt('purchase_date', period.endTimestamp);
+      }
+      final purchases = await query;
       double totalCDF = 0, totalUSD = 0;
       int pending = 0, received = 0, unpaid = 0;
       for (final p in purchases) {

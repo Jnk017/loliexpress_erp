@@ -17,6 +17,8 @@ import './widgets/kpi_widget.dart';
 import './widgets/purchases_report_widget.dart';
 import './widgets/receivables_report_widget.dart';
 import './widgets/report_card_widget.dart';
+import '../../models/report_period.dart';
+import '../../widgets/screen_state_view.dart';
 
 class ReportsAnalyticsScreen extends StatefulWidget {
   const ReportsAnalyticsScreen({super.key, this.openExport = false});
@@ -32,6 +34,10 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
   late TabController _tabController;
   bool _isLoading = false;
   String _selectedDateRange = 'Ce mois';
+  DateTimeRange? _customRange;
+  late ReportPeriod _period;
+  int _requestGeneration = 0;
+  bool _loadFailed = false;
   final bool _isLiveUpdatesEnabled = true;
 
   // Service instance
@@ -48,69 +54,23 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 7, vsync: this);
-    _initializeRealtimeData();
+    _period = ReportPeriod.fromSelection(_selectedDateRange, DateTime.now());
+    _analyticsService.initializeRealtimeSubscriptions(() {
+      if (mounted) _refreshData(showLoading: false);
+    });
+    _refreshData().then((_) {
+      if (mounted && widget.openExport) _showExportOptions();
+    });
   }
 
-  /// Initialize real-time subscriptions and load initial data
-  Future<void> _initializeRealtimeData() async {
-    setState(() => _isLoading = true);
-
-    try {
-      // Initialize WebSocket subscriptions
-      await _analyticsService.initializeRealtimeSubscriptions();
-
-      // Listen to real-time streams
-      _analyticsService.salesMetricsStream.listen((metrics) {
-        if (mounted && _isLiveUpdatesEnabled) {
-          setState(() => _salesMetrics = metrics);
-        }
-      });
-
-      _analyticsService.inventoryMetricsStream.listen((metrics) {
-        if (mounted && _isLiveUpdatesEnabled) {
-          setState(() => _inventoryMetrics = metrics);
-        }
-      });
-
-      _analyticsService.financialMetricsStream.listen((metrics) {
-        if (mounted && _isLiveUpdatesEnabled) {
-          setState(() => _financialMetrics = metrics);
-        }
-      });
-
-      _analyticsService.customerMetricsStream.listen((metrics) {
-        if (mounted && _isLiveUpdatesEnabled) {
-          setState(() => _customerMetrics = metrics);
-        }
-      });
-
-      _analyticsService.agingReportStream.listen((report) {
-        if (mounted && _isLiveUpdatesEnabled) {
-          setState(() => _agingReport = report);
-        }
-      });
-
-      // Load initial data
-      await _refreshAllData();
-    } catch (e) {
-      debugPrint('Error initializing realtime data: $e');
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        if (widget.openExport) _showExportOptions();
-      }
-    }
-  }
-
-  /// Refresh all analytics data
-  Future<void> _refreshAllData() async {
-    await Future.wait([
-      _analyticsService.refreshSalesMetrics(),
-      _analyticsService.refreshInventoryMetrics(),
-      _analyticsService.refreshFinancialMetrics(),
-      _analyticsService.refreshCustomerMetrics(),
-      _analyticsService.refreshAgingReport(),
-    ]);
+  void _selectPeriod(String selection, {DateTimeRange? customRange}) {
+    setState(() {
+      _selectedDateRange = selection;
+      _customRange = customRange;
+      _period = ReportPeriod.fromSelection(selection, DateTime.now(),
+          customRange: customRange);
+    });
+    _refreshData();
   }
 
   @override
@@ -120,10 +80,40 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
     super.dispose();
   }
 
-  Future<void> _refreshData() async {
-    setState(() => _isLoading = true);
-    await _refreshAllData();
-    setState(() => _isLoading = false);
+  Future<void> _refreshData({bool showLoading = true}) async {
+    final generation = ++_requestGeneration;
+    final period = _period;
+    if (showLoading) {
+      setState(() {
+        _isLoading = true;
+        _loadFailed = false;
+      });
+    }
+    try {
+      final results = await Future.wait([
+        _analyticsService.getSalesMetrics(period),
+        _analyticsService.getInventoryMetrics(),
+        _analyticsService.getFinancialMetrics(period),
+        _analyticsService.getCustomerMetrics(period),
+        _analyticsService.getAgingReport(),
+      ]);
+      if (!mounted || generation != _requestGeneration) return;
+      setState(() {
+        _salesMetrics = results[0];
+        _inventoryMetrics = results[1];
+        _financialMetrics = results[2];
+        _customerMetrics = results[3];
+        _agingReport = results[4];
+        _isLoading = false;
+        _loadFailed = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _requestGeneration) return;
+      setState(() {
+        _isLoading = false;
+        _loadFailed = true;
+      });
+    }
   }
 
   void _showExportOptions() {
@@ -249,7 +239,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           ),
           IconButton(
             icon: Icon(Icons.file_download),
-            onPressed: _showExportOptions,
+            onPressed: _isLoading || _loadFailed ? null : _showExportOptions,
             tooltip: 'Exporter',
           ),
         ],
@@ -265,9 +255,10 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
                 children: [
                   DateRangeSelectorWidget(
                     selectedRange: _selectedDateRange,
-                    onRangeChanged: (range) {
-                      setState(() => _selectedDateRange = range);
-                    },
+                    customRange: _customRange,
+                    onRangeChanged: _selectPeriod,
+                    onCustomRangeChanged: (range) =>
+                        _selectPeriod('Personnalisé', customRange: range),
                   ),
                   const SizedBox(height: AppTheme.spaceSmall),
                   TabBar(
@@ -277,7 +268,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
                     unselectedLabelColor:
                         Theme.of(context).colorScheme.onSurfaceVariant,
                     tabAlignment: TabAlignment.start,
-                    indicatorColor: Theme.of(context).colorScheme.onSurfaceVariant,
+                    indicatorColor:
+                        Theme.of(context).colorScheme.onSurfaceVariant,
                     tabs: [
                       Tab(text: 'Rapports'),
                       Tab(text: 'Ventes'),
@@ -294,18 +286,25 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
             Expanded(
               child: _isLoading
                   ? Center(child: CircularProgressIndicator())
-                  : TabBarView(
-                      controller: _tabController,
-                      children: [
-                        _buildReportsTab(),
-                        _buildSalesTab(),
-                        _buildInventoryTab(),
-                        _buildFinancialTab(),
-                        _buildCustomerTab(),
-                        const ReceivablesReportWidget(),
-                        const PurchasesReportWidget(),
-                      ],
-                    ),
+                  : _loadFailed
+                      ? ScreenStateView.error(
+                          message:
+                              'Impossible de charger les rapports de cette période.',
+                          onAction: _refreshData,
+                        )
+                      : TabBarView(
+                          controller: _tabController,
+                          children: [
+                            _buildReportsTab(),
+                            _buildSalesTab(),
+                            _buildInventoryTab(),
+                            _buildFinancialTab(),
+                            _buildCustomerTab(),
+                            const ReceivablesReportWidget(),
+                            PurchasesReportWidget(
+                                key: ValueKey(_period), period: _period),
+                          ],
+                        ),
             ),
           ],
         ),
@@ -627,7 +626,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           SizedBox(height: 1.h),
           SizedBox(
             height: 500,
-            child: const PurchasesReportWidget(),
+            child:
+                PurchasesReportWidget(key: ValueKey(_period), period: _period),
           ),
         ],
       ),

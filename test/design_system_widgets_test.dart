@@ -84,6 +84,7 @@ void main() {
             child: DateRangeSelectorWidget(
               selectedRange: 'Ce mois',
               onRangeChanged: (range) => selected = range,
+              onCustomRangeChanged: (_) {},
             ),
           ),
         ),

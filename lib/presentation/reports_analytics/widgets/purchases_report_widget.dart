@@ -4,9 +4,12 @@ import '../../../theme/app_theme.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../../services/purchase_service.dart';
+import '../../../models/report_period.dart';
 
 class PurchasesReportWidget extends StatefulWidget {
-  const PurchasesReportWidget({super.key});
+  const PurchasesReportWidget({super.key, required this.period});
+
+  final ReportPeriod period;
 
   @override
   State<PurchasesReportWidget> createState() => _PurchasesReportWidgetState();
@@ -30,8 +33,10 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
       _errorMessage = null;
     });
     try {
-      final stats = await PurchaseService.instance.getPurchaseStats();
-      final purchases = await PurchaseService.instance.getPurchases();
+      final stats = await PurchaseService.instance
+          .getPurchaseStats(period: widget.period);
+      final purchases =
+          await PurchaseService.instance.getPurchases(period: widget.period);
       if (!mounted) return;
       setState(() {
         _stats = stats;
@@ -80,7 +85,7 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
     ];
 
     for (final purchase in _purchases) {
-      final createdAt = purchase['created_at'] as String?;
+      final createdAt = purchase['purchase_date'] as String?;
       if (createdAt != null) {
         try {
           final date = DateTime.parse(createdAt);

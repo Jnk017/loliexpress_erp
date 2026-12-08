@@ -24,3 +24,10 @@ Le build Web compile, l’analyse statique passe et les **31 tests Flutter** ré
 2. Relier la période de rapports au chargement des métriques et vérifier le résultat sur deux plages distinctes.
 3. Rejouer l’ensemble des écritures Restaurant, Ristournes et Personnel depuis leurs écrans, avec fichiers réels de recette, puis comparer les écritures et les soldes à la base.
 4. Rejouer ces scénarios ainsi que la perte de session et la sortie d’erreur sur l’APK candidat.
+
+## Rejeu après les correctifs
+
+- La migration Gate `20261208190810` convertit la quantité saisie avec le facteur du catalogue et enregistre le conditionnement de vente sur la ligne. Le prix contractuel reste un prix par unité de base. La livraison, les retours et le CMP utilisent la quantité normalisée.
+- Le scénario a été rejoué sur Gate. L’achat d’une palette ajoute 1 680 bouteilles. La vente de deux paquets vaut 9 000 CDF et la livraison retire 24 bouteilles, avec un coût de sortie de 7 142,86 CDF et un CMP restant de 297,62 CDF. Modifier le paquet en catalogue après la commande ne modifie pas la quantité livrée. Une unité inconnue ou un facteur périmé est refusé. Les appels historiques sans unité restent compatibles.
+- Depuis Flutter Web, la requête « Ce mois » a envoyé les bornes du 1er décembre au 1er janvier exclu et « Aujourd’hui » celles du 8 au 9 décembre exclu. Les deux réponses Gate étaient HTTP 200 et le rapport s’est affiché. Un test automatisé vérifie aussi que deux plages dont les réponses diffèrent recalculent deux totaux distincts. L’inventaire et l’encours de créances restent des états à date.
+- L’analyse statique est passée et les 35 tests Flutter ont réussi. La recette sur téléphone physique et l’accord utilisateur restent requis pour le tag.

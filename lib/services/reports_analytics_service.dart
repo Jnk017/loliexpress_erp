@@ -1,21 +1,13 @@
-import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class ReportsAnalyticsService {
-  final SupabaseClient _supabase = Supabase.instance.client;
+import '../models/report_period.dart';
 
-  // Stream controllers for real-time reports updates
-  final StreamController<Map<String, dynamic>> _salesMetricsController =
-      StreamController<Map<String, dynamic>>.broadcast();
-  final StreamController<Map<String, dynamic>> _inventoryMetricsController =
-      StreamController<Map<String, dynamic>>.broadcast();
-  final StreamController<Map<String, dynamic>> _financialMetricsController =
-      StreamController<Map<String, dynamic>>.broadcast();
-  final StreamController<Map<String, dynamic>> _customerMetricsController =
-      StreamController<Map<String, dynamic>>.broadcast();
-  final StreamController<Map<String, dynamic>> _agingReportController =
-      StreamController<Map<String, dynamic>>.broadcast();
+class ReportsAnalyticsService {
+  ReportsAnalyticsService({SupabaseClient? client})
+      : _supabase = client ?? Supabase.instance.client;
+
+  final SupabaseClient _supabase;
 
   // Realtime subscriptions
   RealtimeChannel? _salesOrdersChannel;
@@ -23,19 +15,7 @@ class ReportsAnalyticsService {
   RealtimeChannel? _paymentsChannel;
   RealtimeChannel? _inventoryChannel;
 
-  Stream<Map<String, dynamic>> get salesMetricsStream =>
-      _salesMetricsController.stream;
-  Stream<Map<String, dynamic>> get inventoryMetricsStream =>
-      _inventoryMetricsController.stream;
-  Stream<Map<String, dynamic>> get financialMetricsStream =>
-      _financialMetricsController.stream;
-  Stream<Map<String, dynamic>> get customerMetricsStream =>
-      _customerMetricsController.stream;
-  Stream<Map<String, dynamic>> get agingReportStream =>
-      _agingReportController.stream;
-
-  /// Initialize real-time subscriptions for reports & analytics
-  Future<void> initializeRealtimeSubscriptions() async {
+  void initializeRealtimeSubscriptions(VoidCallback onChange) {
     // Subscribe to sales_orders for sales analytics
     _salesOrdersChannel = _supabase
         .channel('sales_orders_analytics')
@@ -43,7 +23,7 @@ class ReportsAnalyticsService {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'sales_orders',
-          callback: (payload) => _handleSalesOrderChange(payload),
+          callback: (_) => onChange(),
         )
         .subscribe();
 
@@ -54,7 +34,7 @@ class ReportsAnalyticsService {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'invoices',
-          callback: (payload) => _handleInvoiceChange(payload),
+          callback: (_) => onChange(),
         )
         .subscribe();
 
@@ -65,7 +45,7 @@ class ReportsAnalyticsService {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'payments',
-          callback: (payload) => _handlePaymentChange(payload),
+          callback: (_) => onChange(),
         )
         .subscribe();
 
@@ -76,50 +56,20 @@ class ReportsAnalyticsService {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'inventory_stock',
-          callback: (payload) => _handleInventoryChange(payload),
+          callback: (_) => onChange(),
         )
         .subscribe();
   }
 
-  /// Handle sales order changes - refresh sales charts
-  void _handleSalesOrderChange(PostgresChangePayload payload) async {
-    debugPrint('Sales order change detected: ${payload.eventType}');
-    await refreshSalesMetrics();
-    await refreshFinancialMetrics();
-    await refreshCustomerMetrics();
-  }
-
-  /// Handle invoice changes - refresh financial charts and aging report
-  void _handleInvoiceChange(PostgresChangePayload payload) async {
-    debugPrint('Invoice change detected: ${payload.eventType}');
-    await refreshFinancialMetrics();
-    await refreshAgingReport();
-  }
-
-  /// Handle payment changes - refresh aging report instantly
-  void _handlePaymentChange(PostgresChangePayload payload) async {
-    debugPrint('Payment change detected: ${payload.eventType}');
-    await refreshAgingReport();
-    await refreshFinancialMetrics();
-  }
-
-  /// Handle inventory changes - refresh inventory charts
-  void _handleInventoryChange(PostgresChangePayload payload) async {
-    debugPrint('Inventory change detected: ${payload.eventType}');
-    await refreshInventoryMetrics();
-  }
-
   /// Fetch and calculate sales metrics
-  Future<Map<String, dynamic>> getSalesMetrics() async {
+  Future<Map<String, dynamic>> getSalesMetrics(ReportPeriod period) async {
     try {
-      final startDate =
-          DateTime.now().subtract(const Duration(days: 30)).toIso8601String();
-
       // Total revenue
       final ordersResponse = await _supabase
           .from('sales_orders')
           .select('total_amount, order_date')
-          .gte('order_date', startDate)
+          .gte('order_date', period.startTimestamp)
+          .lt('order_date', period.endTimestamp)
           .order('order_date');
 
       double totalRevenue = 0;
@@ -134,15 +84,20 @@ class ReportsAnalyticsService {
       }
 
       // Sales by category
-      final categoryResponse = await _supabase.from('order_items').select('''
+      final categoryResponse = await _supabase
+          .from('order_items')
+          .select('''
         quantity,
         line_total,
+        sales_orders!inner(order_date),
         products!inner (
           name,
           category_id,
           product_categories!inner (name)
         )
-      ''').gte('created_at', startDate);
+      ''')
+          .gte('sales_orders.order_date', period.startTimestamp)
+          .lt('sales_orders.order_date', period.endTimestamp);
 
       return {
         'totalRevenue': totalRevenue,
@@ -152,12 +107,7 @@ class ReportsAnalyticsService {
       };
     } catch (e) {
       debugPrint('Error fetching sales metrics: $e');
-      return {
-        'totalRevenue': 0,
-        'chartData': [],
-        'categoryData': [],
-        'timestamp': DateTime.now().toIso8601String(),
-      };
+      rethrow;
     }
   }
 
@@ -216,16 +166,14 @@ class ReportsAnalyticsService {
   }
 
   /// Fetch and calculate financial metrics including profitability
-  Future<Map<String, dynamic>> getFinancialMetrics() async {
+  Future<Map<String, dynamic>> getFinancialMetrics(ReportPeriod period) async {
     try {
-      final startDate =
-          DateTime.now().subtract(const Duration(days: 30)).toIso8601String();
-
       // Revenue from orders
       final ordersResponse = await _supabase
           .from('sales_orders')
           .select('total_amount, subtotal, tax_amount')
-          .gte('order_date', startDate);
+          .gte('order_date', period.startTimestamp)
+          .lt('order_date', period.endTimestamp);
 
       double totalRevenue = 0;
       double totalCost = 0;
@@ -238,7 +186,8 @@ class ReportsAnalyticsService {
       final expensesResponse = await _supabase
           .from('expenses')
           .select('amount')
-          .gte('expense_date', startDate);
+          .gte('expense_date', period.startDate)
+          .lt('expense_date', period.endDate);
 
       double totalExpenses = 0;
       for (var expense in expensesResponse) {
@@ -261,26 +210,25 @@ class ReportsAnalyticsService {
       };
     } catch (e) {
       debugPrint('Error fetching financial metrics: $e');
-      return {
-        'totalRevenue': 0,
-        'totalExpenses': 0,
-        'grossProfit': 0,
-        'netProfit': 0,
-        'profitMargin': 0,
-        'timestamp': DateTime.now().toIso8601String(),
-      };
+      rethrow;
     }
   }
 
   /// Fetch customer analytics metrics
-  Future<Map<String, dynamic>> getCustomerMetrics() async {
+  Future<Map<String, dynamic>> getCustomerMetrics(ReportPeriod period) async {
     try {
       // Top customers by revenue
-      final customersResponse = await _supabase.from('sales_orders').select('''
+      final customersResponse = await _supabase
+          .from('sales_orders')
+          .select('''
         customer_id,
         total_amount,
         customers!inner (company_name)
-      ''').order('total_amount', ascending: false).limit(10);
+      ''')
+          .gte('order_date', period.startTimestamp)
+          .lt('order_date', period.endTimestamp)
+          .order('total_amount', ascending: false)
+          .limit(10);
 
       final topCustomers = customersResponse.map((item) {
         final customer = item['customers'] as Map<String, dynamic>?;
@@ -303,11 +251,7 @@ class ReportsAnalyticsService {
       };
     } catch (e) {
       debugPrint('Error fetching customer metrics: $e');
-      return {
-        'topCustomers': [],
-        'activeCustomersCount': 0,
-        'timestamp': DateTime.now().toIso8601String(),
-      };
+      rethrow;
     }
   }
 
@@ -398,66 +342,11 @@ class ReportsAnalyticsService {
     }
   }
 
-  /// Refresh sales metrics and emit to stream
-  Future<void> refreshSalesMetrics() async {
-    try {
-      final metrics = await getSalesMetrics();
-      _salesMetricsController.add(metrics);
-    } catch (e) {
-      debugPrint('Error refreshing sales metrics: $e');
-    }
-  }
-
-  /// Refresh inventory metrics and emit to stream
-  Future<void> refreshInventoryMetrics() async {
-    try {
-      final metrics = await getInventoryMetrics();
-      _inventoryMetricsController.add(metrics);
-    } catch (e) {
-      debugPrint('Error refreshing inventory metrics: $e');
-    }
-  }
-
-  /// Refresh financial metrics and emit to stream
-  Future<void> refreshFinancialMetrics() async {
-    try {
-      final metrics = await getFinancialMetrics();
-      _financialMetricsController.add(metrics);
-    } catch (e) {
-      debugPrint('Error refreshing financial metrics: $e');
-    }
-  }
-
-  /// Refresh customer metrics and emit to stream
-  Future<void> refreshCustomerMetrics() async {
-    try {
-      final metrics = await getCustomerMetrics();
-      _customerMetricsController.add(metrics);
-    } catch (e) {
-      debugPrint('Error refreshing customer metrics: $e');
-    }
-  }
-
-  /// Refresh aging report and emit to stream
-  Future<void> refreshAgingReport() async {
-    try {
-      final report = await getAgingReport();
-      _agingReportController.add(report);
-    } catch (e) {
-      debugPrint('Error refreshing aging report: $e');
-    }
-  }
-
   /// Cleanup subscriptions
   void dispose() {
     _salesOrdersChannel?.unsubscribe();
     _invoicesChannel?.unsubscribe();
     _paymentsChannel?.unsubscribe();
     _inventoryChannel?.unsubscribe();
-    _salesMetricsController.close();
-    _inventoryMetricsController.close();
-    _financialMetricsController.close();
-    _customerMetricsController.close();
-    _agingReportController.close();
   }
 }

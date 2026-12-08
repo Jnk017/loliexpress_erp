@@ -7,9 +7,13 @@ class DateRangeSelectorWidget extends StatefulWidget {
     super.key,
     required this.selectedRange,
     required this.onRangeChanged,
+    this.customRange,
+    required this.onCustomRangeChanged,
   });
 
   final String selectedRange;
+  final DateTimeRange? customRange;
+  final ValueChanged<DateTimeRange> onCustomRangeChanged;
   final ValueChanged<String> onRangeChanged;
 
   @override
@@ -64,9 +68,7 @@ class _DateRangeSelectorWidgetState extends State<DateRangeSelectorWidget> {
                           const EdgeInsets.only(right: AppTheme.spaceSmall),
                       child: ChoiceChip(
                         label: Text(range),
-                        selected: range == widget.selectedRange ||
-                            (range == 'Personnalisé' &&
-                                widget.selectedRange.startsWith('Custom:')),
+                        selected: range == widget.selectedRange,
                         selectedColor: Color.alphaBlend(
                             colors.onSurface.withValues(alpha: 0.14), surface),
                         backgroundColor: colors.surfaceContainerHighest,
@@ -123,16 +125,15 @@ class _DateRangeSelectorWidgetState extends State<DateRangeSelectorWidget> {
       context: context,
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
-      initialDateRange: DateTimeRange(
-        start: DateTime.now().subtract(Duration(days: 30)),
-        end: DateTime.now(),
-      ),
+      initialDateRange: widget.customRange ??
+          DateTimeRange(
+            start: DateTime.now().subtract(Duration(days: 30)),
+            end: DateTime.now(),
+          ),
     );
 
     if (mounted && picked != null) {
-      widget.onRangeChanged(
-        'Custom: ${picked.start.day}/${picked.start.month} - ${picked.end.day}/${picked.end.month}',
-      );
+      widget.onCustomRangeChanged(picked);
     }
   }
 }

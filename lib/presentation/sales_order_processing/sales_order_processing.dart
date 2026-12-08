@@ -131,6 +131,17 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       0,
       (sum, row) => sum + ((row['quantity'] as num?)?.toInt() ?? 0),
     );
+    final stockUnit = raw['unit_of_measure'] as String? ?? 'pièce';
+    final packaging = raw['inventory_packaging'] as Map?;
+    final packages = packaging?['base_unit'] == stockUnit
+        ? (packaging?['packages'] as Map?)
+        : null;
+    final saleUnits = <String, int>{
+      stockUnit: 1,
+      if (packages != null)
+        for (final entry in packages.entries)
+          entry.key as String: (entry.value as num).toInt(),
+    };
     return {
       'id': raw['id'] as String,
       'code': raw['sku'] ?? '',
@@ -138,6 +149,8 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       'price': unitPrice,
       'currency': raw['currency'] ?? 'CDF',
       'stock': stock,
+      'stockUnit': stockUnit,
+      'saleUnits': saleUnits,
       'image': raw['image_url'] ?? '',
       'semanticLabel': raw['name'] ?? 'Product image',
     };
@@ -194,8 +207,9 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     setState(() {
       if (existingIndex >= 0) {
         final currentQty = _orderItems[existingIndex]['quantity'] as int;
-        if (stock != null && currentQty + 1 > stock) {
-          _showStockAlert(product['name'] as String, stock);
+        final factor = _orderItems[existingIndex]['saleFactor'] as int;
+        if (!_quantityFits(currentQty + 1, factor, stock)) {
+          _showStockAlert(product['name'] as String, stock ?? 100000);
           return;
         }
         _orderItems[existingIndex]['quantity'] = currentQty + 1;
@@ -210,6 +224,10 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
           'image': product['image'],
           'semanticLabel': product['semanticLabel'],
           'maxStock': stock,
+          'stockUnit': product['stockUnit'],
+          'saleUnits': product['saleUnits'],
+          'saleUnit': product['stockUnit'],
+          'saleFactor': 1,
         });
       }
     });
@@ -217,17 +235,35 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     HapticFeedback.lightImpact();
   }
 
-  void _handleQuantityChange(int index, int newQuantity) {
-    final maxStock = _orderItems[index]['maxStock'] as int?;
+  bool _quantityFits(int quantity, int factor, int? stock) {
+    final baseQuantity = quantity * factor;
+    return quantity > 0 &&
+        baseQuantity <= 100000 &&
+        (stock == null || baseQuantity <= stock);
+  }
 
-    if (maxStock != null && newQuantity > maxStock) {
-      _showStockAlert(_orderItems[index]['name'] as String, maxStock);
+  void _handleSaleUnitChange(int index, String unit) {
+    final item = _orderItems[index];
+    final factor = (item['saleUnits'] as Map<String, int>)[unit]!;
+    final stock = item['maxStock'] as int?;
+    if (!_quantityFits(item['quantity'] as int, factor, stock)) {
+      _showStockAlert(item['name'] as String, stock ?? 100000);
       return;
     }
-
     setState(() {
-      _orderItems[index]['quantity'] = newQuantity;
+      item['saleUnit'] = unit;
+      item['saleFactor'] = factor;
     });
+  }
+
+  void _handleQuantityChange(int index, int newQuantity) {
+    final item = _orderItems[index];
+    final stock = item['maxStock'] as int?;
+    if (!_quantityFits(newQuantity, item['saleFactor'] as int, stock)) {
+      _showStockAlert(item['name'] as String, stock ?? 100000);
+      return;
+    }
+    setState(() => item['quantity'] = newQuantity);
   }
 
   void _handleRemoveItem(int index) {
@@ -239,8 +275,10 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
 
   void _handleEditItem(int index) {
     final item = _orderItems[index];
-    _showQuantityDialog(
-        index, item['quantity'] as int, item['maxStock'] as int?);
+    final stock = item['maxStock'] as int?;
+    final factor = item['saleFactor'] as int;
+    _showQuantityDialog(index, item['quantity'] as int,
+        (stock == null || stock > 100000 ? 100000 : stock) ~/ factor);
   }
 
   void _showQuantityDialog(int index, int currentQty, int? maxStock) {
@@ -323,7 +361,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     return _orderItems.fold(0.0, (sum, item) {
       final quantity = item['quantity'] as int;
       final unitPrice = item['unitPrice'] as double;
-      return sum + (quantity * unitPrice);
+      return sum + (quantity * (item['saleFactor'] as int) * unitPrice);
     });
   }
 
@@ -639,6 +677,8 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                 'product_id': item['productId'] as String,
                 'quantity': item['quantity'] as int,
                 'unit_price': item['unitPrice'] as double,
+                'unit': item['saleUnit'] as String,
+                'base_units_per_sale_unit': item['saleFactor'] as int,
               })
           .toList();
 
@@ -846,6 +886,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                     orderItems: _orderItems,
                     currency: _orderCurrency,
                     onQuantityChange: _handleQuantityChange,
+                    onSaleUnitChange: _handleSaleUnitChange,
                     onRemove: _handleRemoveItem,
                     onEdit: _handleEditItem,
                   ),

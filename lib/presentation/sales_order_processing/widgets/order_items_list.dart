@@ -10,6 +10,7 @@ class OrderItemsList extends StatelessWidget {
   final List<Map<String, dynamic>> orderItems;
   final String currency;
   final Function(int, int) onQuantityChange;
+  final void Function(int, String) onSaleUnitChange;
   final Function(int) onRemove;
   final Function(int) onEdit;
 
@@ -18,6 +19,7 @@ class OrderItemsList extends StatelessWidget {
     required this.orderItems,
     this.currency = 'CDF',
     required this.onQuantityChange,
+    required this.onSaleUnitChange,
     required this.onRemove,
     required this.onEdit,
   });
@@ -98,7 +100,9 @@ class OrderItemsList extends StatelessWidget {
   ) {
     final theme = Theme.of(context);
     final quantity = item["quantity"] as int;
-    final unitPrice = item["unitPrice"] as double;
+    final factor = item['saleFactor'] as int;
+    final units = item['saleUnits'] as Map<String, int>;
+    final unitPrice = (item["unitPrice"] as double) * factor;
     final total = quantity * unitPrice;
 
     return Slidable(
@@ -162,6 +166,23 @@ class OrderItemsList extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  if (units.length > 1)
+                    DropdownButton<String>(
+                      isExpanded: true,
+                      value: item['saleUnit'] as String,
+                      items: [
+                        for (final unit in units.keys)
+                          DropdownMenuItem(
+                            value: unit,
+                            child: Text(unit, overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: (unit) {
+                        if (unit != null) onSaleUnitChange(index, unit);
+                      },
+                    ),
+                  if (factor > 1)
+                    Text('${quantity * factor} ${item['stockUnit']}'),
                   SizedBox(height: 0.5.h),
                   Text(
                     '${unitPrice.toStringAsFixed(2)} $currency × $quantity',

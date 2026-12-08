@@ -102,6 +102,10 @@ class OrderService {
               .map((item) => {
                     'product_id': item['product_id'],
                     'quantity': item['quantity'],
+                    if (item['unit'] != null) 'unit': item['unit'],
+                    if (item['base_units_per_sale_unit'] != null)
+                      'base_units_per_sale_unit':
+                          item['base_units_per_sale_unit'],
                     if (item['unit_price'] != null)
                       'unit_price': item['unit_price'],
                   })
