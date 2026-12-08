@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../../theme/app_theme.dart';
 import 'package:sizer/sizer.dart';
 
 class KPIWidget extends StatelessWidget {
@@ -38,14 +40,16 @@ class KPIWidget extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: isPositive
-                        ? Colors.green.withAlpha(26)
-                        : Colors.red.withAlpha(26),
+                        ? AppTheme.positive(context).withValues(alpha: 0.12)
+                        : Theme.of(context).colorScheme.errorContainer,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     change,
                     style: TextStyle(
-                      color: isPositive ? Colors.green : Colors.red,
+                      color: isPositive
+                          ? AppTheme.positive(context)
+                          : Theme.of(context).colorScheme.onErrorContainer,
                       fontSize: 11.sp,
                       fontWeight: FontWeight.bold,
                     ),
@@ -56,7 +60,9 @@ class KPIWidget extends StatelessWidget {
             SizedBox(height: 1.h),
             Text(
               title,
-              style: TextStyle(fontSize: 12.sp, color: Colors.grey[600]),
+              style: TextStyle(
+                  fontSize: 12.sp,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
             SizedBox(height: 0.5.h),
             Text(

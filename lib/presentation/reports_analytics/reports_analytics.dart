@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../widgets/custom_app_bar.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/custom_bottom_bar.dart';
 import '../../services/reports_analytics_service.dart';
 import './widgets/chart_widget.dart';
@@ -137,7 +138,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(Icons.picture_as_pdf, color: Colors.red),
+              leading: Icon(Icons.picture_as_pdf,
+                  color: Theme.of(context).colorScheme.error),
               title: Text('Exporter en PDF'),
               onTap: () {
                 Navigator.pop(context);
@@ -145,7 +147,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
               },
             ),
             ListTile(
-              leading: Icon(Icons.table_chart, color: Colors.green),
+              leading:
+                  Icon(Icons.table_chart, color: AppTheme.positive(context)),
               title: Text('Exporter en CSV'),
               onTap: () {
                 Navigator.pop(context);
@@ -224,7 +227,9 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
                   width: 8,
                   height: 8,
                   decoration: BoxDecoration(
-                    color: _isLiveUpdatesEnabled ? Colors.green : Colors.grey,
+                    color: _isLiveUpdatesEnabled
+                        ? AppTheme.positive(context)
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -234,7 +239,9 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
                   style: TextStyle(
                     fontSize: 10.sp,
                     fontWeight: FontWeight.bold,
-                    color: _isLiveUpdatesEnabled ? Colors.green : Colors.grey,
+                    color: _isLiveUpdatesEnabled
+                        ? AppTheme.positive(context)
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -245,7 +252,6 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
             onPressed: _showExportOptions,
             tooltip: 'Exporter',
           ),
-          IconButton(icon: Icon(Icons.more_vert), onPressed: () {}),
         ],
       ),
       body: RefreshIndicator(
@@ -253,8 +259,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
         child: Column(
           children: [
             Container(
-              color: Colors.white,
-              padding: EdgeInsets.all(3.w),
+              color: Theme.of(context).colorScheme.surface,
+              padding: const EdgeInsets.only(top: AppTheme.spaceSmall),
               child: Column(
                 children: [
                   DateRangeSelectorWidget(
@@ -263,12 +269,14 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
                       setState(() => _selectedDateRange = range);
                     },
                   ),
-                  SizedBox(height: 2.h),
+                  const SizedBox(height: AppTheme.spaceSmall),
                   TabBar(
                     controller: _tabController,
                     isScrollable: true,
                     labelColor: Theme.of(context).primaryColor,
-                    unselectedLabelColor: Colors.grey,
+                    unselectedLabelColor:
+                        Theme.of(context).colorScheme.onSurfaceVariant,
+                    tabAlignment: TabAlignment.start,
                     indicatorColor: Theme.of(context).primaryColor,
                     tabs: [
                       Tab(text: 'Rapports'),
@@ -304,8 +312,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _showCustomReportBuilder,
-        icon: Icon(Icons.add_chart),
-        label: Text('Rapport Personnalisé'),
+        icon: const Icon(Icons.add_chart),
+        label: const Text('Rapport personnalisé'),
       ),
       bottomNavigationBar: CustomBottomBar(currentIndex: 0),
     );
@@ -327,7 +335,9 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
               if (_financialMetrics != null)
                 Text(
                   'Updated: ${_formatTimestamp(_financialMetrics!['timestamp'])}',
-                  style: TextStyle(fontSize: 10.sp, color: Colors.grey),
+                  style: TextStyle(
+                      fontSize: 10.sp,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
             ],
           ),
@@ -413,7 +423,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           if (_salesMetrics != null)
             Text(
               'Live data updated: ${_formatTimestamp(_salesMetrics!['timestamp'])}',
-              style: TextStyle(fontSize: 10.sp, color: Colors.green),
+              style:
+                  TextStyle(fontSize: 10.sp, color: AppTheme.positive(context)),
             ),
           SizedBox(height: 1.h),
           ChartWidget(
@@ -470,7 +481,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           if (_inventoryMetrics != null)
             Text(
               'Live data updated: ${_formatTimestamp(_inventoryMetrics!['timestamp'])}',
-              style: TextStyle(fontSize: 10.sp, color: Colors.green),
+              style:
+                  TextStyle(fontSize: 10.sp, color: AppTheme.positive(context)),
             ),
           SizedBox(height: 1.h),
           ChartWidget(
@@ -528,7 +540,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           if (_agingReport != null)
             Text(
               'Aging report updated: ${_formatTimestamp(_agingReport!['timestamp'])}',
-              style: TextStyle(fontSize: 10.sp, color: Colors.green),
+              style:
+                  TextStyle(fontSize: 10.sp, color: AppTheme.positive(context)),
             ),
           SizedBox(height: 1.h),
           ChartWidget(
@@ -629,7 +642,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           if (_customerMetrics != null)
             Text(
               'Live data updated: ${_formatTimestamp(_customerMetrics!['timestamp'])}',
-              style: TextStyle(fontSize: 10.sp, color: Colors.green),
+              style:
+                  TextStyle(fontSize: 10.sp, color: AppTheme.positive(context)),
             ),
           SizedBox(height: 1.h),
           ChartWidget(
@@ -708,7 +722,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
   Future<void> _exportToPDF() async {
     if (_financialMetrics == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Les données financières sont indisponibles.')),
+        const SnackBar(
+            content: Text('Les données financières sont indisponibles.')),
       );
       return;
     }
@@ -750,7 +765,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
   Future<void> _exportToCSV() async {
     if (_financialMetrics == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Les données financières sont indisponibles.')),
+        const SnackBar(
+            content: Text('Les données financières sont indisponibles.')),
       );
       return;
     }
@@ -764,9 +780,12 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
     buffer.writeln(
         'Dépenses Totales,${_financialMetrics?['totalExpenses'] ?? 0},FC');
 
-    await SharePlus.instance.share(ShareParams(
-        files: [XFile.fromData(Uint8List.fromList(utf8.encode(buffer.toString())), mimeType: 'text/csv')],
-        fileNameOverrides: const ['rapport_loliexpress.csv'], subject: 'Rapport LoliExpress CSV'));
+    await SharePlus.instance.share(ShareParams(files: [
+      XFile.fromData(Uint8List.fromList(utf8.encode(buffer.toString())),
+          mimeType: 'text/csv')
+    ], fileNameOverrides: const [
+      'rapport_loliexpress.csv'
+    ], subject: 'Rapport LoliExpress CSV'));
   }
 
   Widget _buildAgingBucket(String label, double amount, {bool isBold = false}) {
@@ -787,7 +806,9 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
             style: TextStyle(
               fontSize: 12.sp,
               fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-              color: amount > 0 ? Colors.red : Colors.grey,
+              color: amount > 0
+                  ? Theme.of(context).colorScheme.error
+                  : Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
         ],

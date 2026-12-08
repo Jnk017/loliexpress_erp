@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
+
 class ScreenStateView extends StatelessWidget {
   const ScreenStateView({
     super.key,
     required this.icon,
     required this.message,
+    this.title,
     this.actionLabel,
     this.onAction,
     this.isError = false,
@@ -14,12 +17,14 @@ class ScreenStateView extends StatelessWidget {
     super.key,
     required this.message,
     required this.onAction,
-  }) : icon = Icons.error_outline,
-       actionLabel = 'Réessayer',
-       isError = true;
+  })  : icon = Icons.error_outline,
+        title = null,
+        actionLabel = 'Réessayer',
+        isError = true;
 
   final IconData icon;
   final String message;
+  final String? title;
   final String? actionLabel;
   final VoidCallback? onAction;
   final bool isError;
@@ -34,12 +39,35 @@ class ScreenStateView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 32, color: isError ? colors.error : colors.onSurfaceVariant),
-            const SizedBox(height: 10),
-            Text(message, textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: isError
+                    ? colors.errorContainer
+                    : colors.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(AppTheme.spaceSection),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(AppTheme.spaceLarge),
+                child: Icon(icon,
+                    size: 38,
+                    color: isError
+                        ? colors.onErrorContainer
+                        : colors.onSurfaceVariant),
+              ),
+            ),
+            const SizedBox(height: AppTheme.spaceLarge),
+            if (title case final heading?) ...[
+              Text(heading,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge),
+              const SizedBox(height: AppTheme.spaceSmall),
+            ],
+            Text(message,
+                textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
             if (onAction != null && actionLabel != null) ...[
               const SizedBox(height: 12),
-              FilledButton.tonal(onPressed: onAction, child: Text(actionLabel!)),
+              FilledButton.tonal(
+                  onPressed: onAction, child: Text(actionLabel!)),
             ],
           ],
         ),

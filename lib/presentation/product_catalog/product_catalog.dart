@@ -337,6 +337,8 @@ class _ProductCatalogState extends State<ProductCatalog> {
               RoleService.instance.canEditPrices
           ? FloatingActionButton.extended(
               heroTag: 'add_product_fab',
+              elevation: 2,
+              highlightElevation: 3,
               onPressed: _openAddProductDialog,
               backgroundColor: colorScheme.primary,
               foregroundColor: colorScheme.onPrimary,

@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/request_id.dart';
+import '../../theme/app_theme.dart';
 import '../../services/company_settings_service.dart';
 import '../../services/delivery_service.dart';
 import '../../services/document_service.dart';
@@ -199,32 +200,58 @@ class _PurchasesScreenState extends State<PurchasesScreen>
           const ['admin', 'acheteur', 'comptable'].contains(role);
       final canAttachProof = const ['admin', 'acheteur'].contains(role);
       if (!canReceive && !canBill && !canPay && !canReadProof) return;
-      final operation = await showDialog<String>(
+      final actions = [
+        if (canReadProof)
+          (
+            'documents',
+            Icons.description_outlined,
+            'Consulter les justificatifs'
+          ),
+        if (canAttachProof)
+          ('attach', Icons.attach_file, 'Joindre une facture d’achat'),
+        if (canReceive)
+          ('receive', Icons.inventory_2_outlined, 'Réceptionner des articles'),
+        if (canBill)
+          (
+            'bill',
+            Icons.receipt_long_outlined,
+            'Enregistrer une facture fournisseur'
+          ),
+        if (canPay)
+          ('pay', Icons.payments_outlined, 'Enregistrer un règlement'),
+      ];
+      final operation = await showModalBottomSheet<String>(
         context: context,
-        builder: (context) => SimpleDialog(
-          title: Text('Achat ${detail['purchase_number']}'),
-          children: [
-            if (canReadProof)
-              SimpleDialogOption(
-                  onPressed: () => Navigator.pop(context, 'documents'),
-                  child: const Text('Consulter les justificatifs')),
-            if (canAttachProof)
-              SimpleDialogOption(
-                  onPressed: () => Navigator.pop(context, 'attach'),
-                  child: const Text('Joindre une facture d’achat')),
-            if (canReceive)
-              SimpleDialogOption(
-                  onPressed: () => Navigator.pop(context, 'receive'),
-                  child: const Text('Réceptionner des articles')),
-            if (canBill)
-              SimpleDialogOption(
-                  onPressed: () => Navigator.pop(context, 'bill'),
-                  child: const Text('Enregistrer une facture fournisseur')),
-            if (canPay)
-              SimpleDialogOption(
-                  onPressed: () => Navigator.pop(context, 'pay'),
-                  child: const Text('Enregistrer un règlement')),
-          ],
+        useSafeArea: true,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (sheetContext) => SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.75),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Text(
+                    'Achat ${detail['purchase_number']}',
+                    style: Theme.of(sheetContext).textTheme.titleLarge,
+                  ),
+                ),
+                for (var index = 0; index < actions.length; index++) ...[
+                  if (index > 0) const Divider(height: 1),
+                  ListTile(
+                    leading: Icon(actions[index].$2),
+                    title: Text(actions[index].$3),
+                    onTap: () => Navigator.pop(sheetContext, actions[index].$1),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       );
       if (!mounted || operation == null) return;
@@ -252,8 +279,12 @@ class _PurchasesScreenState extends State<PurchasesScreen>
         if (!mounted || line == null) return;
         final warehouses = await DeliveryService.instance.getActiveWarehouses();
         if (!mounted) return;
-        final warehouse = await _choosePurchaseRow('Entrepôt de réception',
-            warehouses, (row) => row['name'] as String);
+        final warehouse = await _choosePurchaseRow(
+          'Entrepôt de réception',
+          warehouses,
+          (row) => row['name'] as String,
+          emptyMessage: 'Aucun entrepôt actif ne peut recevoir cet achat.',
+        );
         if (!mounted || warehouse == null) return;
         final requestId = newRequestId();
         await _submitPurchaseOperation(
@@ -355,17 +386,21 @@ class _PurchasesScreenState extends State<PurchasesScreen>
   Future<Map<String, dynamic>?> _choosePurchaseRow(
     String title,
     Iterable<Map<String, dynamic>> rows,
-    String Function(Map<String, dynamic>) label,
-  ) {
+    String Function(Map<String, dynamic>) label, {
+    String emptyMessage = 'Aucun élément disponible.',
+  }) {
     return showDialog<Map<String, dynamic>>(
       context: context,
       builder: (context) => SimpleDialog(
         title: Text(title),
         children: [
           if (rows.isEmpty)
-            const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('Aucun élément disponible.')),
+            ScreenStateView(
+              icon: Icons.inventory_2_outlined,
+              message: emptyMessage,
+              actionLabel: 'Fermer',
+              onAction: () => Navigator.pop(context),
+            ),
           for (final row in rows)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, row),
@@ -452,17 +487,11 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     try {
       final warehouses = await DeliveryService.instance.getActiveWarehouses();
       if (!mounted) return;
-      if (warehouses.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Aucun entrepôt actif pour réceptionner.')),
-        );
-        return;
-      }
       final warehouse = await _choosePurchaseRow(
         'Entrepôt de réception',
         warehouses,
         (row) => row['name'] as String,
+        emptyMessage: 'Aucun entrepôt actif ne peut recevoir cet article.',
       );
       if (!mounted || warehouse == null) return;
       final requestId = newRequestId();
@@ -513,8 +542,9 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                 : _purchases.isEmpty
                     ? ScreenStateView(
                         icon: Icons.inventory_2_outlined,
+                        title: 'Aucun article à réceptionner',
                         message:
-                            'Aucun article à réceptionner. Les achats en attente apparaîtront ici.',
+                            'Les achats en attente de réception apparaîtront ici.',
                         actionLabel: 'Actualiser',
                         onAction: _loadPurchases,
                       )
@@ -961,17 +991,16 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                 child: const Center(child: CircularProgressIndicator()),
               )
             : SingleChildScrollView(
-                padding: EdgeInsets.all(4.w),
+                padding: const EdgeInsets.all(AppTheme.spaceSection),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Nouvel achat',
-                      style: TextStyle(
-                          fontSize: 16.sp, fontWeight: FontWeight.bold),
+                      style: theme.textTheme.titleLarge,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppTheme.spaceLarge),
                     if (_lookupFailed)
                       TextButton(
                           onPressed: _editing ? _loadData : null,
@@ -983,7 +1012,6 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                       initialValue: _selectedSupplierId,
                       decoration: const InputDecoration(
                         labelText: 'Fournisseur',
-                        border: OutlineInputBorder(),
                         prefixIcon: Icon(Icons.business),
                       ),
                       items: _suppliers
@@ -1006,13 +1034,12 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                         icon: const Icon(Icons.person_add_alt),
                         label: const Text('Nouveau fournisseur'),
                       ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppTheme.spaceLarge),
                     DropdownButtonFormField<String>(
                       key: ValueKey(_selectedCurrency),
                       initialValue: _selectedCurrency,
                       decoration: const InputDecoration(
                         labelText: 'Devise',
-                        border: OutlineInputBorder(),
                         prefixIcon: Icon(Icons.currency_exchange),
                       ),
                       items: const [
@@ -1028,9 +1055,11 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                                 _selectedCurrency = v ?? 'CDF';
                               }),
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    const SizedBox(height: AppTheme.spaceLarge),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: AppTheme.spaceSmall,
                       children: [
                         Text(
                           'Produits',
@@ -1085,18 +1114,64 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                         ],
                       ),
                     ],
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: _isSubmitting ? null : _selectProof,
-                      icon: const Icon(Icons.attach_file),
-                      label: const Text('Joindre la facture d’achat'),
+                    const SizedBox(height: AppTheme.spaceLarge),
+                    SizedBox(
+                      width: double.infinity,
+                      child: CustomPaint(
+                        painter: _AttachmentBorder(theme.colorScheme.outline),
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: theme.colorScheme.onSurface,
+                            padding: const EdgeInsets.all(AppTheme.spaceLarge),
+                          ),
+                          onPressed: _isSubmitting ? null : _selectProof,
+                          icon: const Icon(Icons.attach_file),
+                          label: Text(_proof == null
+                              ? 'Joindre la facture d’achat'
+                              : 'Remplacer la facture'),
+                        ),
+                      ),
                     ),
-                    if (_proof != null) Text(_proof!.name),
+                    if (_proof case final proof?) ...[
+                      const SizedBox(height: AppTheme.spaceSmall),
+                      Card(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        elevation: 0,
+                        child: ListTile(
+                          leading: Icon(
+                            proof.extension?.toLowerCase() == 'pdf'
+                                ? Icons.picture_as_pdf_outlined
+                                : Icons.image_outlined,
+                          ),
+                          title: Tooltip(
+                            message: proof.name,
+                            child: Text(proof.name,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Retirer la pièce jointe',
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => setState(() {
+                                      _proof = null;
+                                      if (_savedPurchaseId != null) {
+                                        _formError = null;
+                                      }
+                                    }),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: AppTheme.spaceMedium),
                     if (_formError != null)
                       Text(_formError!,
                           style: TextStyle(color: theme.colorScheme.error)),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
+                    const SizedBox(height: AppTheme.spaceMedium),
+                    OverflowBar(
+                      alignment: MainAxisAlignment.end,
+                      spacing: AppTheme.spaceSmall,
+                      overflowSpacing: AppTheme.spaceSmall,
                       children: [
                         TextButton(
                           onPressed: _isSubmitting
@@ -1105,8 +1180,7 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                           child: Text(
                               _savedPurchaseId == null ? 'Annuler' : 'Fermer'),
                         ),
-                        SizedBox(width: 2.w),
-                        ElevatedButton(
+                        FilledButton(
                           onPressed: _isSubmitting ? null : _submit,
                           child: _isSubmitting
                               ? const SizedBox(
@@ -1117,7 +1191,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                                 )
                               : Text(_savedPurchaseId == null
                                   ? 'Créer'
-                                  : 'Réessayer l’envoi'),
+                                  : _proof == null
+                                      ? 'Terminer'
+                                      : 'Réessayer l’envoi'),
                         ),
                       ],
                     ),
@@ -1143,7 +1219,6 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                     initialValue: item.productId,
                     decoration: const InputDecoration(
                       labelText: 'Produit',
-                      border: OutlineInputBorder(),
                       isDense: true,
                     ),
                     isExpanded: true,
@@ -1164,7 +1239,8 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                 SizedBox(width: 2.w),
                 IconButton(
                   onPressed: _editing ? () => _removeItem(index) : null,
-                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                  icon: Icon(Icons.delete_outline,
+                      color: Theme.of(context).colorScheme.error),
                   iconSize: 20,
                 ),
               ],
@@ -1177,7 +1253,6 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                     enabled: _editing,
                     decoration: const InputDecoration(
                       labelText: 'Quantité',
-                      border: OutlineInputBorder(),
                       isDense: true,
                     ),
                     keyboardType: TextInputType.number,
@@ -1196,7 +1271,6 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                     enabled: _editing,
                     decoration: const InputDecoration(
                       labelText: 'Coût unitaire',
-                      border: OutlineInputBorder(),
                       isDense: true,
                     ),
                     keyboardType: TextInputType.number,
@@ -1223,4 +1297,34 @@ class _PurchaseItem {
   String? productId;
   int quantity = 0;
   double unitCost = 0;
+}
+
+class _AttachmentBorder extends CustomPainter {
+  const _AttachmentBorder(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final border = RRect.fromRectAndRadius(
+      (Offset.zero & size).deflate(0.5),
+      const Radius.circular(AppTheme.fieldRadius),
+    );
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke;
+    final path = Path()..addRRect(border);
+    for (final metric in path.computeMetrics()) {
+      for (var start = 0.0; start < metric.length; start += 9) {
+        canvas.drawPath(
+          metric.extractPath(start, (start + 5).clamp(0.0, metric.length)),
+          paint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_AttachmentBorder oldDelegate) =>
+      oldDelegate.color != color;
 }

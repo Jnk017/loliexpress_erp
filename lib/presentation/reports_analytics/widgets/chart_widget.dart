@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 import 'package:fl_chart/fl_chart.dart';
 
+import '../../../theme/app_theme.dart';
+
 class ChartWidget extends StatelessWidget {
   final String title;
   final String chartType;
@@ -16,29 +18,27 @@ class ChartWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final positive = AppTheme.positive(context);
     return Card(
-      elevation: 2,
       child: Padding(
-        padding: EdgeInsets.all(3.w),
+        padding: const EdgeInsets.all(AppTheme.spaceLarge),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14.sp,
-                    fontWeight: FontWeight.bold,
-                  ),
+                Expanded(
+                  child: Text(title,
+                      style: Theme.of(context).textTheme.titleMedium),
                 ),
                 if (data.isNotEmpty)
                   Container(
                     padding:
                         EdgeInsets.symmetric(horizontal: 2.w, vertical: 0.5.h),
                     decoration: BoxDecoration(
-                      color: Colors.green.withAlpha(26),
+                      color: positive.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(12.0),
                     ),
                     child: Row(
@@ -46,14 +46,14 @@ class ChartWidget extends StatelessWidget {
                         Icon(
                           Icons.sync,
                           size: 12.sp,
-                          color: Colors.green,
+                          color: positive,
                         ),
                         SizedBox(width: 1.w),
                         Text(
                           'Live',
                           style: TextStyle(
                             fontSize: 10.sp,
-                            color: Colors.green,
+                            color: positive,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -68,13 +68,13 @@ class ChartWidget extends StatelessWidget {
               child: data.isEmpty
                   ? Center(
                       child: Text(
-                        'No data available',
-                        style: TextStyle(color: Colors.grey),
+                        'Aucune donnée disponible',
+                        style: TextStyle(color: colors.onSurfaceVariant),
                       ),
                     )
                   : chartType == 'line'
-                      ? _buildLineChart()
-                      : _buildBarChart(),
+                      ? _buildLineChart(colors.primary)
+                      : _buildBarChart(colors.primary),
             ),
           ],
         ),
@@ -82,7 +82,7 @@ class ChartWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildLineChart() {
+  Widget _buildLineChart(Color accent) {
     return LineChart(
       LineChartData(
         gridData: FlGridData(show: false),
@@ -92,13 +92,13 @@ class ChartWidget extends StatelessWidget {
           LineChartBarData(
             spots: _generateLineSpots(),
             isCurved: true,
-            color: Colors.blue,
+            color: accent,
             barWidth: 3,
             isStrokeCapRound: true,
             dotData: FlDotData(show: false),
             belowBarData: BarAreaData(
               show: true,
-              color: Colors.blue.withAlpha(26),
+              color: accent.withValues(alpha: 0.12),
             ),
           ),
         ],
@@ -106,13 +106,13 @@ class ChartWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildBarChart() {
+  Widget _buildBarChart(Color accent) {
     return BarChart(
       BarChartData(
         gridData: FlGridData(show: false),
         titlesData: FlTitlesData(show: false),
         borderData: FlBorderData(show: false),
-        barGroups: _generateBarGroups(),
+        barGroups: _generateBarGroups(accent),
       ),
     );
   }
@@ -135,7 +135,7 @@ class ChartWidget extends StatelessWidget {
         .toList();
   }
 
-  List<BarChartGroupData> _generateBarGroups() {
+  List<BarChartGroupData> _generateBarGroups(Color accent) {
     if (data.isEmpty) {
       return List.generate(
         5,
@@ -144,7 +144,7 @@ class ChartWidget extends StatelessWidget {
           barRods: [
             BarChartRodData(
               toY: (i + 1) * 20.0,
-              color: Colors.green,
+              color: accent,
               width: 12,
               borderRadius: BorderRadius.circular(4.0),
             ),
@@ -165,7 +165,7 @@ class ChartWidget extends StatelessWidget {
             barRods: [
               BarChartRodData(
                 toY: quantity,
-                color: Colors.green,
+                color: accent,
                 width: 12,
                 borderRadius: BorderRadius.circular(4.0),
               ),

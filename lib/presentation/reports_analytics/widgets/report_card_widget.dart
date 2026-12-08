@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
+
+import '../../../theme/app_theme.dart';
 
 class ReportCardWidget extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final VoidCallback onTap;
-
   const ReportCardWidget({
     super.key,
     required this.title,
@@ -15,59 +11,36 @@ class ReportCardWidget extends StatelessWidget {
     required this.onTap,
   });
 
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: EdgeInsets.all(4.w),
-          child: Row(
-            children: [
-              Container(
-                padding: EdgeInsets.all(3.w),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).primaryColor.withAlpha(26),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  icon,
-                  color: Theme.of(context).primaryColor,
-                  size: 24.sp,
-                ),
-              ),
-              SizedBox(width: 4.w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 14.sp,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    SizedBox(height: 0.5.h),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12.sp,
-                        color: Colors.grey[600],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.arrow_forward_ios, size: 16.sp, color: Colors.grey),
-            ],
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.all(AppTheme.spaceLarge),
+        leading: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(AppTheme.fieldRadius),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppTheme.spaceMedium),
+            child: Icon(icon, color: colors.onSurfaceVariant, size: 22),
           ),
         ),
+        title: Text(title, style: theme.textTheme.titleMedium),
+        subtitle: Text(subtitle,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            )),
+        trailing: Icon(Icons.chevron_right, color: colors.onSurfaceVariant),
+        onTap: onTap,
       ),
     );
   }

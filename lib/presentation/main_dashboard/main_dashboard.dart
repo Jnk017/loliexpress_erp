@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/responsive_card_grid.dart';
+import '../../widgets/workspace_action_card.dart';
+
 import '../../widgets/screen_state_view.dart';
 import 'package:sizer/sizer.dart';
 
@@ -424,7 +427,10 @@ class _MainDashboardState extends State<MainDashboard>
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          const SliverToBoxAdapter(child: RoleWorkspacePanel()),
+          const SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: AppTheme.spaceLarge),
+            sliver: SliverToBoxAdapter(child: RoleWorkspacePanel()),
+          ),
           SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -454,29 +460,27 @@ class _MainDashboardState extends State<MainDashboard>
             ),
           ),
           SliverPadding(
-            padding: EdgeInsets.symmetric(horizontal: 4.w),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  final kpi = _kpiData[index];
-                  return Padding(
-                    padding: EdgeInsets.only(bottom: 2.h),
-                    child: GestureDetector(
+            padding:
+                const EdgeInsets.symmetric(horizontal: AppTheme.spaceLarge),
+            sliver: SliverToBoxAdapter(
+              child: ResponsiveCardGrid(
+                minColumnWidth: 154,
+                children: [
+                  for (final kpi in _kpiData)
+                    GestureDetector(
                       onLongPress: () => _showContextMenu(context, kpi),
                       child: KpiCardWidget(
-                        title: kpi["title"],
-                        value: kpi["value"],
-                        currency: kpi["currency"],
-                        subtitle: kpi["subtitle"],
-                        change: kpi["change"],
-                        isPositive: kpi["isPositive"],
-                        icon: kpi["icon"],
-                        onTap: () => Navigator.pushNamed(context, kpi["route"]),
+                        title: kpi['title'],
+                        value: kpi['value'],
+                        currency: kpi['currency'],
+                        subtitle: kpi['subtitle'],
+                        change: kpi['change'],
+                        isPositive: kpi['isPositive'],
+                        icon: kpi['icon'],
+                        onTap: () => Navigator.pushNamed(context, kpi['route']),
                       ),
                     ),
-                  );
-                },
-                childCount: _kpiData.length,
+                ],
               ),
             ),
           ),
@@ -519,20 +523,19 @@ class _MainDashboardState extends State<MainDashboard>
             ),
           ),
           SizedBox(height: 1.h),
-          Wrap(
-            spacing: 2.w,
-            runSpacing: 1.h,
-            children: items.map((item) {
-              return ActionChip(
-                avatar: CustomIconWidget(
-                  iconName: item.icon,
-                  color: theme.colorScheme.primary,
-                  size: 18,
+          ResponsiveCardGrid(
+            children: [
+              for (final item in items)
+                WorkspaceActionCard(
+                  icon: CustomIconWidget(
+                    iconName: item.icon,
+                    color: theme.colorScheme.primary,
+                    size: 22,
+                  ),
+                  label: item.label,
+                  onPressed: () => Navigator.pushNamed(context, item.route),
                 ),
-                label: Text(item.label),
-                onPressed: () => Navigator.pushNamed(context, item.route),
-              );
-            }).toList(),
+            ],
           ),
         ],
       ),

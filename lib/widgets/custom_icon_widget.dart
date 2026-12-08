@@ -2165,24 +2165,44 @@ class CustomIconWidget extends StatelessWidget {
       'zoom_in_map': Icons.zoom_in_map,
       'zoom_out': Icons.zoom_out,
       'zoom_out_map': Icons.zoom_out_map,
+
+      'shopping_cart_outlined': Icons.shopping_cart_outlined,
+      'settings_outlined': Icons.settings_outlined,
+      'dashboard_outlined': Icons.dashboard_outlined,
+      'inventory_2_outlined': Icons.inventory_2_outlined,
+      'person_outlined': Icons.person_outlined,
+      'people_outlined': Icons.people_outlined,
+      'payment_outlined': Icons.payment_outlined,
+      'account_balance_outlined': Icons.account_balance_outlined,
+      'description_outlined': Icons.description_outlined,
+      'receipt_long_outlined': Icons.receipt_long_outlined,
+      'local_shipping_outlined': Icons.local_shipping_outlined,
+      'category_outlined': Icons.category_outlined,
+      'warning_outlined': Icons.warning_outlined,
+      'delete_outlined': Icons.delete_outlined,
+      'sell_outlined': Icons.sell_outlined,
+      'manage_accounts_outlined': Icons.manage_accounts_outlined,
+      'security_outlined': Icons.security_outlined,
+      'auto_awesome_outlined': Icons.auto_awesome_outlined,
+      'bar_chart_outlined': Icons.bar_chart_outlined,
+      'shopping_bag_outlined': Icons.shopping_bag_outlined,
+      'store_outlined': Icons.store_outlined,
+      'business_outlined': Icons.business_outlined,
+      'account_balance_wallet_outlined': Icons.account_balance_wallet_outlined,
+      'email_outlined': Icons.email_outlined,
+      'lock_outlined': Icons.lock_outlined,
+      'visibility_outlined': Icons.visibility_outlined,
+      'visibility_off_outlined': Icons.visibility_off_outlined,
     };
 
-    // Check if the icon exists
-    if (iconMap.containsKey(iconName)) {
-      return Icon(
-        iconMap[iconName],
-        size: size,
-        color: color,
-        semanticLabel: iconName,
-      );
-    } else {
-      // Return a fallback icon
-      return Icon(
-        Icons.help_outline,
-        size: size,
-        color: Colors.grey,
-        semanticLabel: iconName,
-      );
-    }
+    final icon = iconMap['${iconName}_outlined'] ??
+        iconMap['${iconName}_outline'] ??
+        iconMap[iconName];
+    return Icon(
+      icon ?? Icons.help_outline,
+      size: size,
+      color: color,
+      semanticLabel: iconName,
+    );
   }
 }

@@ -6,6 +6,8 @@ import '../../services/admin_report_service.dart';
 import '../../services/currency_service.dart';
 import '../../services/role_service.dart';
 import '../../widgets/custom_bottom_bar.dart';
+import '../../widgets/responsive_card_grid.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/role_workspace_panel.dart';
 import '../../widgets/screen_state_view.dart';
 
@@ -181,7 +183,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            OutlinedButton.icon(
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                backgroundColor: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerHighest,
+                                foregroundColor:
+                                    Theme.of(context).colorScheme.onSurface,
+                              ),
                               onPressed: _choosePeriod,
                               icon: const Icon(Icons.calendar_month_outlined),
                               label: Text(
@@ -211,8 +220,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     );
                   },
                 ),
+                asCard: false,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppTheme.spaceSection),
               _insightCard(),
             ],
           ),
@@ -248,7 +258,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 if (RoleService.instance.currentRole == UserRole.admin)
-                  FilledButton.icon(
+                  OutlinedButton.icon(
                     onPressed:
                         busy || _editingRate ? null : () => _editRate(rate),
                     icon: const Icon(Icons.currency_exchange),
@@ -283,7 +293,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       title: Text(item['title'] as String? ?? 'Analyse'),
                       subtitle: Text(item['description'] as String? ?? ''),
                     ),
-                TextButton.icon(
+                const SizedBox(height: AppTheme.spaceMedium),
+                FilledButton.tonalIcon(
                   onPressed: () =>
                       Navigator.pushNamed(context, '/ai-assistant'),
                   icon: const Icon(Icons.auto_awesome),
@@ -293,6 +304,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
             );
           },
         ),
+        featured: true,
       );
 
   List<Widget> _reportCards(Map<String, dynamic> report) {
@@ -324,32 +336,64 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ),
       ]),
       const SizedBox(height: 16),
-      Text('Évolution des ventes',
-          style: Theme.of(context).textTheme.titleMedium),
-      if (daily.isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: Text('Aucune vente sur cette période.'),
-        )
-      else
-        SizedBox(height: 160, child: _salesChart(daily)),
+      _section(
+        'Évolution des ventes',
+        daily.isEmpty
+            ? const Text('Aucune vente sur cette période.')
+            : SizedBox(height: 160, child: _salesChart(daily)),
+      ),
     ];
   }
 
-  Widget _section(String title, Widget child) => Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _section(
+    String title,
+    Widget child, {
+    bool asCard = true,
+    bool featured = false,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (featured)
+          Row(
             children: [
-              Text(title, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 12),
-              child,
+              Icon(Icons.auto_awesome_outlined,
+                  color: colors.primary, size: 22),
+              const SizedBox(width: AppTheme.spaceSmall),
+              Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
             ],
-          ),
+          )
+        else
+          Text(title, style: theme.textTheme.titleLarge),
+        const SizedBox(height: AppTheme.spaceMedium),
+        child,
+      ],
+    );
+    if (!asCard) return content;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: featured
+              ? LinearGradient(
+                  colors: [
+                    Color.alphaBlend(
+                        colors.primary.withValues(alpha: 0.08), colors.surface),
+                    colors.surface,
+                  ],
+                )
+              : null,
         ),
-      );
+        child: Padding(
+          padding: const EdgeInsets.all(AppTheme.spaceLarge),
+          child: content,
+        ),
+      ),
+    );
+  }
 
   Widget _metrics(String title, List<(String, Object?, IconData)> entries) {
     final theme = Theme.of(context);
@@ -357,54 +401,37 @@ class _AdminDashboardState extends State<AdminDashboard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        LayoutBuilder(builder: (context, constraints) {
-          final columns = constraints.maxWidth >= 720
-              ? 4
-              : constraints.maxWidth >= 280
-                  ? 2
-                  : 1;
-          final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
-          return Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (label, amount, icon) in entries)
-                SizedBox(
-                  width: width,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(icon, color: colors.primary, size: 20),
-                          const SizedBox(height: 8),
-                          Text(label, style: theme.textTheme.labelMedium),
-                          Text(
-                            amount is num
-                                ? '${_numbers.format(amount)} CDF'
-                                : '—',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures()
-                              ],
-                            ),
-                          ),
-                        ],
+        Text(title, style: theme.textTheme.titleSmall),
+        const SizedBox(height: AppTheme.spaceMedium),
+        ResponsiveCardGrid(
+          maxColumns: 4,
+          children: [
+            for (final (label, amount, icon) in entries)
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppTheme.spaceLarge),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(icon, color: colors.onSurfaceVariant, size: 20),
+                      const SizedBox(height: AppTheme.spaceMedium),
+                      Text(
+                        amount is num ? '${_numbers.format(amount)} CDF' : '—',
+                        style:
+                            theme.textTheme.titleLarge?.copyWith(height: 1.2),
                       ),
-                    ),
+                      const SizedBox(height: AppTheme.spaceSmall),
+                      Text(label,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          )),
+                    ],
                   ),
                 ),
-            ],
-          );
-        }),
+              ),
+          ],
+        ),
       ],
     );
   }

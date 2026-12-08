@@ -1,3 +1,6 @@
+import '../theme/app_theme.dart';
+import 'responsive_card_grid.dart';
+import 'workspace_action_card.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -220,10 +223,12 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
     final actions =
         _actions.where((item) => RoleService.instance.canAccess(item.route));
     if (actions.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Card(
-      margin: const EdgeInsets.all(12),
+      margin: const EdgeInsets.symmetric(vertical: AppTheme.spaceSmall),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppTheme.spaceLarge),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -231,7 +236,7 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
               children: [
                 Expanded(
                     child: Text('Espace de travail',
-                        style: Theme.of(context).textTheme.titleMedium)),
+                        style: theme.textTheme.titleMedium)),
                 if (_role != UserRole.admin)
                   PopupMenuButton<String>(
                     tooltip: 'Navigation par métier',
@@ -250,18 +255,18 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
                   ),
               ],
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
+            const SizedBox(height: AppTheme.spaceMedium),
+            ResponsiveCardGrid(
               children: [
                 for (final action in actions)
-                  ActionChip(
-                    avatar: Icon(action.icon, size: 18),
-                    label: Text(action.title),
+                  WorkspaceActionCard(
+                    icon: Icon(action.icon),
+                    label: action.title,
                     onPressed: () => _open(action.route),
                   ),
               ],
             ),
+            const SizedBox(height: AppTheme.spaceMedium),
             FutureBuilder<Map<String, dynamic>>(
               future: _progress,
               builder: (context, snapshot) {
@@ -286,9 +291,14 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        leading: Icon(progress[task.key] == true
-                            ? Icons.check_circle_outline
-                            : Icons.radio_button_unchecked),
+                        leading: Icon(
+                          progress[task.key] == true
+                              ? Icons.check_circle_outline
+                              : Icons.radio_button_unchecked,
+                          color: progress[task.key] == true
+                              ? AppTheme.positive(context)
+                              : colors.outline,
+                        ),
                         title: Text(task.title),
                         onTap: task.route.isNotEmpty &&
                                 RoleService.instance.canAccess(task.route)
