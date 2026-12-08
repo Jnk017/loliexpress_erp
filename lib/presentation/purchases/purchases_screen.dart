@@ -274,7 +274,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
               (row['quantity'] as int) >
               (row['received_quantity'] as int? ?? 0)),
           (row) =>
-              "${row['products']?['name'] ?? 'Article'} · ${(row['quantity'] as int) - (row['received_quantity'] as int? ?? 0)} restant(s)",
+              "${row['products']?['name'] ?? 'Article'} · ${_receiptQuantityLabel(row, (row['quantity'] as int) - (row['received_quantity'] as int? ?? 0))}",
         );
         if (!mounted || line == null) return;
         final warehouses = await DeliveryService.instance.getActiveWarehouses();
@@ -288,7 +288,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
         if (!mounted || warehouse == null) return;
         final requestId = newRequestId();
         await _submitPurchaseOperation(
-            'Réception physique', const ['Quantité reçue'], (values) async {
+            'Réception physique', [_receiptInputLabel(line)], (values) async {
           final quantity = int.tryParse(values.single);
           if (quantity == null || quantity <= 0) {
             throw const FormatException('Quantité invalide');
@@ -463,6 +463,20 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                               error = e.message;
                             });
                           }
+                        } on PostgrestException catch (e) {
+                          if (dialogContext.mounted) {
+                            update(() {
+                              busy = false;
+                              error = switch (e.code) {
+                                'P4202' =>
+                                  'Rapprochez le solde et le journal de cet entrepôt avant la réception.',
+                                'P4204' =>
+                                  'La quantité convertie dépasse la capacité du stock.',
+                                _ =>
+                                  'Opération non confirmée. Vérifiez les données.',
+                              };
+                            });
+                          }
                         } catch (_) {
                           if (dialogContext.mounted) {
                             update(() {
@@ -483,6 +497,20 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     );
   }
 
+  String _receiptInputLabel(Map<String, dynamic> line) {
+    final unit = line['purchase_unit'] as String?;
+    return unit == null ? 'Quantité reçue' : 'Quantité reçue ($unit)';
+  }
+
+  String _receiptQuantityLabel(Map<String, dynamic> line, int remaining) {
+    final unit = line['purchase_unit'] as String?;
+    final stockUnit = line['stock_unit'] as String?;
+    final factor = line['base_units_per_purchase_unit'] as int? ?? 1;
+    if (unit == null) return '$remaining restant(s)';
+    if (factor == 1 && unit == stockUnit) return '$remaining $unit restant(s)';
+    return '$remaining $unit restant(s) · ${remaining * factor} $stockUnit';
+  }
+
   Future<void> _receiveWarehouseLine(Map<String, dynamic> line) async {
     try {
       final warehouses = await DeliveryService.instance.getActiveWarehouses();
@@ -497,7 +525,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
       final requestId = newRequestId();
       await _submitPurchaseOperation(
         'Réception physique',
-        const ['Quantité reçue'],
+        [_receiptInputLabel(line)],
         (values) async {
           final quantity = int.tryParse(values.single);
           final remaining = line['remaining_quantity'] as int;
@@ -555,7 +583,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                               title: Text(line['product_name'] as String),
                               subtitle: Text(
                                 '${line['purchase_number']} · '
-                                '${line['remaining_quantity']} restant(s)',
+                                '${_receiptQuantityLabel(line, line['remaining_quantity'] as int)}',
                               ),
                               trailing: const Icon(Icons.chevron_right),
                               onTap: () => _receiveWarehouseLine(line),
@@ -954,6 +982,7 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
           _items.any((item) =>
               !available.contains(item.productId) ||
               item.quantity <= 0 ||
+              item.stockQuantity > 2147483647 ||
               !item.unitCost.isFinite ||
               item.unitCost <= 0)) {
         setState(() => _formError =
@@ -975,6 +1004,8 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                 'product_id': item.productId!,
                 'quantity': item.quantity,
                 'unit_cost': item.unitCost,
+                'purchase_unit': item.purchaseUnit,
+                'base_units_per_purchase_unit': item.packagingFactor,
               },
           ],
           currency: _selectedCurrency,
@@ -991,13 +1022,20 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _formError = error.code == 'P4201'
-            ? 'Une référence ne correspond plus au fournisseur. Rechargez le catalogue.'
-            : _savedPurchaseId == null
-                ? 'L’achat n’a pas pu être enregistré.'
-                : 'L’achat est enregistré. Réessayez de joindre la facture.';
+        _formError = switch (error.code) {
+          'P4201' =>
+            'Une référence ne correspond plus au fournisseur. Rechargez le catalogue.',
+          'P4202' =>
+            'L’unité de stock de ce produit doit être rapprochée avant un nouvel achat.',
+          'P4203' =>
+            'Le conditionnement a changé. Sélectionnez à nouveau le produit.',
+          'P4204' => 'La quantité convertie dépasse la capacité du stock.',
+          _ => _savedPurchaseId == null
+              ? 'L’achat n’a pas pu être enregistré.'
+              : 'L’achat est enregistré. Réessayez de joindre la facture.',
+        };
       });
-      if (error.code == 'P4201') await _loadData();
+      if (error.code == 'P4201' || error.code == 'P4203') await _loadData();
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -1247,6 +1285,18 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
   }
 
   Widget _buildItemRow(_PurchaseItem item, int index) {
+    final product =
+        _products.where((row) => row['id'] == item.productId).firstOrNull;
+    final stockUnit = product?['stock_unit'] as String?;
+    final packaging = product?['inventory_packaging'] as Map?;
+    final needsReconciliation =
+        packaging != null && packaging['base_unit'] != stockUnit;
+    final units = <String, int>{
+      if (stockUnit != null) stockUnit: 1,
+      if (packaging?['packages'] case final Map entries)
+        for (final entry in entries.entries)
+          entry.key as String: entry.value as int,
+    };
     return Card(
       key: ObjectKey(item),
       margin: EdgeInsets.only(bottom: 1.h),
@@ -1275,7 +1325,17 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                         .toList(),
                     onChanged: !_editing || _products.isEmpty
                         ? null
-                        : (v) => setState(() => item.productId = v),
+                        : (value) {
+                            final selected = _products
+                                .where((row) => row['id'] == value)
+                                .firstOrNull;
+                            setState(() {
+                              item.productId = value;
+                              item.purchaseUnit =
+                                  selected?['stock_unit'] as String?;
+                              item.packagingFactor = 1;
+                            });
+                          },
                   ),
                 ),
                 SizedBox(width: 2.w),
@@ -1287,6 +1347,52 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                 ),
               ],
             ),
+            if (needsReconciliation)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppTheme.spaceSmall),
+                child: Text('Unité de stock à rapprocher avant achat.'),
+              )
+            else if (units.isNotEmpty) ...[
+              const SizedBox(height: AppTheme.spaceSmall),
+              DropdownButtonFormField<String>(
+                key: ValueKey(item.productId),
+                initialValue: units.containsKey(item.purchaseUnit)
+                    ? item.purchaseUnit
+                    : stockUnit,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Unité d’achat'),
+                items: [
+                  for (final entry in units.entries)
+                    DropdownMenuItem(
+                      value: entry.key,
+                      child: Text(
+                        entry.key == stockUnit
+                            ? entry.key
+                            : '${entry.key} · ${entry.value} $stockUnit',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: !_editing
+                    ? null
+                    : (value) {
+                        if (value == null) return;
+                        setState(() {
+                          item.purchaseUnit = value;
+                          item.packagingFactor = units[value]!;
+                        });
+                      },
+              ),
+              if (item.quantity > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppTheme.spaceSmall),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                        'Quantité à réceptionner en stock : ${item.stockQuantity} $stockUnit'),
+                  ),
+                ),
+            ],
             SizedBox(height: 1.h),
             Row(
               children: [
@@ -1312,7 +1418,7 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                   child: TextFormField(
                     enabled: _editing,
                     decoration: const InputDecoration(
-                      labelText: 'Coût unitaire',
+                      labelText: 'Coût par unité d’achat',
                       isDense: true,
                     ),
                     keyboardType: TextInputType.number,
@@ -1337,7 +1443,10 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
 
 class _PurchaseItem {
   String? productId;
+  String? purchaseUnit;
+  int packagingFactor = 1;
   int quantity = 0;
+  int get stockQuantity => quantity * packagingFactor;
   double unitCost = 0;
 }
 

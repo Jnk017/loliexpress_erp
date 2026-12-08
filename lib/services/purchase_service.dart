@@ -94,7 +94,7 @@ class PurchaseService {
       }
       return Map<String, dynamic>.from(result);
     } on PostgrestException catch (e) {
-      if (e.code == 'P4201') rethrow;
+      if (const {'P4201', 'P4202', 'P4203', 'P4204'}.contains(e.code)) rethrow;
       throw Exception('Erreur création achat: $e');
     } catch (e) {
       throw Exception('Erreur création achat: $e');
@@ -102,12 +102,12 @@ class PurchaseService {
   }
 
   Future<List<Map<String, dynamic>>> getProcurementProductChoices() async {
-    final rows = await _client.rpc('list_procurement_catalogue');
+    final rows = await _client.rpc('list_procurement_packaged_catalogue');
     return List<Map<String, dynamic>>.from(rows as List);
   }
 
   Future<List<Map<String, dynamic>>> getWarehouseReceiptQueue() async {
-    final rows = await _client.rpc('list_warehouse_purchase_receipts');
+    final rows = await _client.rpc('list_warehouse_packaged_receipts');
     return List<Map<String, dynamic>>.from(rows as List);
   }
 

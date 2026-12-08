@@ -72,6 +72,9 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
     'mètre',
     'carton',
     'paquet',
+    'bouteille',
+    'g',
+    'ml',
   ];
 
   @override
@@ -285,6 +288,7 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
       _showMessage(switch (error.code) {
         '23505' => 'Ce SKU ou ce code-barres est déjà utilisé.',
         '42501' => 'Vous n’avez pas l’autorisation d’enregistrer ce produit.',
+        'P4202' => 'L’unité du stock existant doit d’abord être rapprochée.',
         '23514' when error.message.contains('inventory_packaging') =>
           'Vérifiez l’unité de base et les conditionnements du produit.',
         _ => 'Le produit n’a pas pu être enregistré. Réessayez.',
@@ -701,7 +705,7 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
             _buildSectionTitle(theme, 'Conditionnement et unité de base'),
             const SizedBox(height: AppTheme.spaceSmall),
             Text(
-              'Pour chaque conditionnement, indiquez son équivalent direct en unité de base. Ce paramétrage ne convertit pas le stock actuel.',
+              'Pour chaque conditionnement, indiquez son équivalent direct en unité de base. Le stock existant conserve son unité jusqu’à son rapprochement.',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: AppTheme.spaceLarge),
