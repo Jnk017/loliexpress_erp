@@ -30,8 +30,8 @@ BEGIN
     INSERT INTO public.customers(id,company_name,contact_person,email,phone,is_active)
       VALUES (customer,'QA','QA',customer::text || '@example.invalid','000',true);
     INSERT INTO public.suppliers(id,company_name,is_active) VALUES (supplier,'QA',true);
-    INSERT INTO public.products(id,sku,name,unit_price,currency,is_active)
-      VALUES (product,product::text,'QA',20,'CDF',true);
+    INSERT INTO public.products(id,sku,name,unit_price,currency,is_active,supplier_id)
+      VALUES (product,product::text,'QA',20,'CDF',true,supplier);
     INSERT INTO public.warehouse_locations(id,name,is_active) VALUES (warehouse,warehouse::text,true);
     INSERT INTO public.cash_registers(id,name,currency,opening_balance,current_balance)
       VALUES (cash_id,'QA','CDF',100,100),(usd_id,'QA USD','USD',10,10);

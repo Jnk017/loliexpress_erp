@@ -17,10 +17,10 @@ DECLARE
     transfer_id uuid;
     count_id uuid;
 BEGIN
-    INSERT INTO public.products (name, sku, unit_price, currency, is_active)
-    VALUES (label, label, 10, 'CDF', true) RETURNING id INTO product;
     INSERT INTO public.suppliers (company_name, is_active)
     VALUES (label, true) RETURNING id INTO supplier;
+    INSERT INTO public.products (name, sku, unit_price, currency, is_active, supplier_id)
+    VALUES (label, label, 10, 'CDF', true, supplier) RETURNING id INTO product;
     INSERT INTO public.warehouse_locations (name, is_active)
     VALUES (label || ' origine', true) RETURNING id INTO origin;
     INSERT INTO public.warehouse_locations (name, is_active)

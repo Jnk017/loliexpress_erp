@@ -11,8 +11,8 @@ WHERE id=(SELECT actor FROM receipt_fixture);
 SELECT set_config('request.jwt.claim.sub',actor::text,true) FROM receipt_fixture;
 INSERT INTO public.suppliers(id,company_name,is_active)
 SELECT supplier,'Réception Gate',true FROM receipt_fixture;
-INSERT INTO public.products(id,sku,name,unit_price,currency,is_active)
-SELECT product,product::text,'Réception Gate',20,'CDF',true FROM receipt_fixture;
+INSERT INTO public.products(id,sku,name,unit_price,currency,is_active,supplier_id)
+SELECT product,product::text,'Réception Gate',20,'CDF',true,supplier FROM receipt_fixture;
 INSERT INTO public.warehouse_locations(id,name,is_active)
 SELECT warehouse,warehouse::text,true FROM receipt_fixture;
 DO $$

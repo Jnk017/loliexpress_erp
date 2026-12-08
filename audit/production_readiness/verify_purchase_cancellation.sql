@@ -8,8 +8,8 @@ UPDATE public.user_profiles SET role='acheteur',is_active=true,must_change_passw
 WHERE id=(SELECT buyer FROM cancel_fixture);
 SELECT set_config('request.jwt.claim.sub',buyer::text,true) FROM cancel_fixture;
 INSERT INTO public.suppliers(id,company_name,is_active) SELECT supplier,'Gate annulation',true FROM cancel_fixture;
-INSERT INTO public.products(id,sku,name,unit_price,currency,is_active)
-SELECT product,product::text,'Gate annulation',5,'CDF',true FROM cancel_fixture;
+INSERT INTO public.products(id,sku,name,unit_price,currency,is_active,supplier_id)
+SELECT product,product::text,'Gate annulation',5,'CDF',true,supplier FROM cancel_fixture;
 INSERT INTO public.warehouse_locations(id,name,is_active) SELECT warehouse,warehouse::text,true FROM cancel_fixture;
 
 SET LOCAL ROLE authenticated;
