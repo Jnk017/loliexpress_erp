@@ -311,6 +311,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     final sales = report['sales'] as Map? ?? {};
     final finance = report['finance'] as Map? ?? {};
     final operations = report['operations'] as Map? ?? {};
+    final unvaluedStock = operations['stock_unvalued_positions'] as num? ?? 0;
     final daily =
         List<Map<String, dynamic>>.from(sales['daily'] as List? ?? []);
     return [
@@ -335,6 +336,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
           Icons.account_balance_outlined
         ),
       ]),
+      if (unvaluedStock > 0)
+        const Padding(
+          padding: EdgeInsets.only(top: AppTheme.spaceSmall),
+          child: Text(
+              'La valeur totale du stock est indisponible tant que certains coûts d’ouverture manquent.'),
+        ),
       const SizedBox(height: 16),
       _section(
         'Évolution des ventes',

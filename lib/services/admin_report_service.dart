@@ -57,7 +57,8 @@ class AdminReportService {
   }) async {
     final regular = await rootBundle.load('assets/fonts/Inter-Regular.ttf');
     final bold = await rootBundle.load('assets/fonts/Inter-Bold.ttf');
-    final image = await rootBundle.load('assets/images/loliexpress_brand_logo.png');
+    final image =
+        await rootBundle.load('assets/images/loliexpress_brand_logo.png');
     final logo = pw.MemoryImage(image.buffer.asUint8List(
       image.offsetInBytes,
       image.lengthInBytes,
@@ -73,6 +74,7 @@ class AdminReportService {
     final sales = report['sales'] as Map? ?? {};
     final finance = report['finance'] as Map? ?? {};
     final operations = report['operations'] as Map? ?? {};
+    final unvaluedStock = operations['stock_unvalued_positions'] as num? ?? 0;
     final period = report['period'] as Map? ?? {};
     final start = _date(period['start']);
     final end = _date(period['end']);
@@ -104,6 +106,12 @@ class AdminReportService {
           ('Caisse', operations['cash_balance_cdf']),
           ('Banques', operations['bank_balance_cdf']),
         ]),
+        if (unvaluedStock > 0) ...[
+          pw.SizedBox(height: 8),
+          pw.Text(
+              'Valeur totale du stock indisponible · coûts d’ouverture manquants.',
+              style: _style(10, color: _muted)),
+        ],
       ],
     ));
     return pdf.save();

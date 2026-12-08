@@ -27,6 +27,32 @@ class InventoryService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> getOpeningCostCandidates({
+    String? warehouseId,
+  }) async {
+    final rows =
+        await _client.rpc('list_inventory_opening_candidates', params: {
+      'p_warehouse_id': warehouseId,
+    });
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  Future<void> setOpeningCost({
+    required Map<String, dynamic> stock,
+    required String invoiceReference,
+    required String invoiceAmountCdf,
+    required int invoiceQuantity,
+  }) async {
+    await _client.rpc('set_inventory_opening_cost', params: {
+      'p_stock_id': stock['stock_id'],
+      'p_expected_stock': stock['quantity'],
+      'p_stock_unit': stock['stock_unit'],
+      'p_invoice_reference': invoiceReference,
+      'p_invoice_amount_cdf': invoiceAmountCdf,
+      'p_invoice_quantity': invoiceQuantity,
+    });
+  }
+
   Future<List<Map<String, dynamic>>> getWarehouses() async {
     try {
       final response =

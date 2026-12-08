@@ -9,6 +9,7 @@ import '../../widgets/custom_app_bar.dart';
 import '../../widgets/custom_bottom_bar.dart';
 import '../../widgets/custom_icon_widget.dart';
 import './widgets/location_selector_widget.dart';
+import './widgets/stock_opening_cost_dialog.dart';
 import './widgets/movements_view_widget.dart';
 import './widgets/stock_overview_widget.dart';
 
@@ -258,6 +259,36 @@ class _InventoryManagementState extends State<InventoryManagement>
     if (created && mounted) await _loadWarehouses();
   }
 
+  Future<void> _openStockValuation() async {
+    if (_operationPending) return;
+    setState(() => _operationPending = true);
+    try {
+      final candidates = await _inventory.getOpeningCostCandidates(
+        warehouseId: _warehouseId.isEmpty ? null : _warehouseId,
+      );
+      if (!mounted) return;
+      if (candidates.isEmpty) {
+        _stockMessage('Aucun stock sans coût dans la sélection.');
+        return;
+      }
+      final saved = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => StockOpeningCostDialog(candidates: candidates),
+      );
+      if (mounted && saved == true) {
+        setState(() => _stockRevision++);
+        _stockMessage('Coût d’ouverture enregistré.');
+      }
+    } catch (_) {
+      if (mounted) {
+        _stockMessage('Impossible de charger les stocks à valoriser.');
+      }
+    } finally {
+      if (mounted) setState(() => _operationPending = false);
+    }
+  }
+
   void _showQuickActions() {
     final theme = Theme.of(context);
     showModalBottomSheet(
@@ -303,6 +334,15 @@ class _InventoryManagementState extends State<InventoryManagement>
                   onTap: () {
                     Navigator.pop(context);
                     _createWarehouse();
+                  },
+                ),
+              if (RoleService.instance.currentRole == UserRole.admin)
+                _buildQuickActionItem(
+                  icon: 'payments_outlined',
+                  label: 'Coût d’ouverture du stock',
+                  onTap: () {
+                    Navigator.pop(context);
+                    _openStockValuation();
                   },
                 ),
               if (RoleService.instance.canViewStockReports)
