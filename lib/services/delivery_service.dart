@@ -93,10 +93,13 @@ class DeliveryService {
     return profile['role'] as String?;
   }
 
-  Future<List<Map<String, dynamic>>> getActiveWarehouses() async {
+  Future<List<Map<String, dynamic>>> getActiveWarehouses({
+    String stockPurpose = 'resale',
+  }) async {
     return await _client.from('warehouse_locations')
         .select('id,name')
         .eq('is_active', true)
+        .eq('stock_purpose', stockPurpose)
         .order('name');
   }
 

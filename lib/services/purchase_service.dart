@@ -80,14 +80,16 @@ class PurchaseService {
     required String currency,
     double? exchangeRate,
     String? notes,
+    String stockPurpose = 'resale',
   }) async {
     try {
-      final result = await _client.rpc('create_purchase_with_items', params: {
+      final result = await _client.rpc('create_destination_purchase', params: {
         'p_supplier_id': supplierId,
         'p_items': items,
         'p_currency': currency,
         'p_exchange_rate': exchangeRate,
         'p_notes': notes,
+        'p_stock_purpose': stockPurpose,
       });
       if (result is! Map) {
         throw const FormatException('Réponse de création achat invalide');
@@ -107,7 +109,7 @@ class PurchaseService {
   }
 
   Future<List<Map<String, dynamic>>> getWarehouseReceiptQueue() async {
-    final rows = await _client.rpc('list_warehouse_packaged_receipts');
+    final rows = await _client.rpc('list_destination_purchase_receipts');
     return List<Map<String, dynamic>>.from(rows as List);
   }
 

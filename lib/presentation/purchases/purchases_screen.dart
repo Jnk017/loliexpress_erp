@@ -278,7 +278,9 @@ class _PurchasesScreenState extends State<PurchasesScreen>
               "${row['products']?['name'] ?? 'Article'} · ${_receiptQuantityLabel(row, (row['quantity'] as int) - (row['received_quantity'] as int? ?? 0))}",
         );
         if (!mounted || line == null) return;
-        final warehouses = await DeliveryService.instance.getActiveWarehouses();
+        final warehouses = await DeliveryService.instance.getActiveWarehouses(
+          stockPurpose: detail['stock_purpose'] as String? ?? 'resale',
+        );
         if (!mounted) return;
         final warehouse = await _choosePurchaseRow(
           'Entrepôt de réception',
@@ -490,6 +492,8 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                             update(() {
                               busy = false;
                               error = switch (e.code) {
+                                'P4301' =>
+                                  'L’entrepôt ne correspond pas à la destination de l’achat.',
                                 'P4202' =>
                                   'Rapprochez le solde et le journal de cet entrepôt avant la réception.',
                                 'P4204' =>
@@ -535,7 +539,9 @@ class _PurchasesScreenState extends State<PurchasesScreen>
 
   Future<void> _receiveWarehouseLine(Map<String, dynamic> line) async {
     try {
-      final warehouses = await DeliveryService.instance.getActiveWarehouses();
+      final warehouses = await DeliveryService.instance.getActiveWarehouses(
+        stockPurpose: line['stock_purpose'] as String? ?? 'resale',
+      );
       if (!mounted) return;
       final warehouse = await _choosePurchaseRow(
         'Entrepôt de réception',
@@ -883,6 +889,7 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
           item.productId == null && item.quantity == 0 && item.unitCost == 0);
   String? _selectedSupplierId;
   String _selectedCurrency = 'CDF';
+  String _stockPurpose = 'resale';
   bool _currencySelected = false;
   final List<_PurchaseItem> _items = [_PurchaseItem()];
   PlatformFile? _proof;
@@ -1041,6 +1048,7 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
               },
           ],
           currency: _selectedCurrency,
+          stockPurpose: _stockPurpose,
         );
         _savedPurchaseId = purchase['id'] as String;
       }
@@ -1162,6 +1170,25 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                                 _currencySelected = true;
                                 _selectedCurrency = v ?? 'CDF';
                               }),
+                    ),
+                    const SizedBox(height: AppTheme.spaceLarge),
+                    DropdownButtonFormField<String>(
+                      initialValue: _stockPurpose,
+                      decoration: const InputDecoration(
+                          labelText: 'Destination du stock'),
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'resale', child: Text('Stock de revente')),
+                        DropdownMenuItem(
+                            value: 'kitchen', child: Text('Stock cuisine')),
+                      ],
+                      onChanged: !_editing
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => _stockPurpose = value);
+                              }
+                            },
                     ),
                     const SizedBox(height: AppTheme.spaceLarge),
                     Wrap(
