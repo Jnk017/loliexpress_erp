@@ -17,6 +17,7 @@ import '../../services/order_service.dart';
 import '../../services/product_service.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../../widgets/quick_currency_converter_widget.dart';
+import './widgets/invoice_actions_menu.dart';
 import './widgets/invoice_details_widget.dart';
 import './widgets/invoice_header_widget.dart';
 import './widgets/invoice_summary_widget.dart';
@@ -33,7 +34,25 @@ class InvoiceGeneration extends StatefulWidget {
   State<InvoiceGeneration> createState() => _InvoiceGenerationState();
 }
 
-class _InvoiceGenerationState extends State<InvoiceGeneration> {
+class _InvoiceGenerationState extends State<InvoiceGeneration>
+    with SingleTickerProviderStateMixin {
+  late final _actionFade = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+    value: 1,
+  );
+  late final _formOpacity = Tween(begin: 0.84, end: 1.0).animate(
+    _actionFade.drive(CurveTween(curve: Curves.easeOut)),
+  );
+
+  Future<void> _runInvoiceAction(Future<void> Function() action) async {
+    if (_isProcessing) return;
+    await action();
+    if (mounted && !MediaQuery.disableAnimationsOf(context)) {
+      _actionFade.forward(from: 0);
+    }
+  }
+
   // Controllers
   final TextEditingController _termsController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
@@ -523,6 +542,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
 
   @override
   void dispose() {
+    _actionFade.dispose();
     _termsController.dispose();
     _notesController.dispose();
     _deliveryFeeController.dispose();
@@ -1504,84 +1524,92 @@ class _InvoiceGenerationState extends State<InvoiceGeneration> {
       body: Column(
         children: [
           Expanded(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.all(4.w),
-              child: Column(
-                children: [
-                  InvoiceHeaderWidget(
-                    invoiceNumber: _invoiceNumber,
-                    selectedCustomer: _selectedCustomerData?['name'] as String?,
-                    onCustomerTap: _selectCustomer,
-                  ),
-                  SizedBox(height: 2.h),
-                  InvoiceDetailsWidget(
-                    issueDate: _issueDate,
-                    dueDate: _dueDate,
-                    currency: _currency,
-                    paymentMethod: _paymentMethod,
-                    onIssueDateTap: () => _selectDate(true),
-                    onDueDateTap: () => _selectDate(false),
-                    onCurrencyTap: _selectCurrency,
-                    onPaymentMethodTap: _selectPaymentMethod,
-                  ),
-                  SizedBox(height: 2.h),
-                  LineItemsWidget(
-                    lineItems: _lineItems,
-                    onAddProduct: _addProduct,
-                    onEditItem: _editLineItem,
-                    onRemoveItem: _removeLineItem,
-                  ),
-                  SizedBox(height: 2.h),
-                  PaymentTermsWidget(
-                    termsController: _termsController,
-                    paymentDays: _paymentDays,
-                    onPaymentDaysTap: _selectPaymentDays,
-                  ),
-                  SizedBox(height: 2.h),
-                  NotesWidget(notesController: _notesController),
-                  SwitchListTile(
-                    title: const Text('Livraison à domicile'),
-                    value: _homeDelivery,
-                    onChanged: _isProcessing
-                        ? null
-                        : (value) => setState(() => _homeDelivery = value),
-                  ),
-                  if (_homeDelivery)
-                    TextField(
-                      controller: _deliveryFeeController,
-                      enabled: !_isProcessing,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: 'Frais de livraison facultatifs',
-                        suffixText: _currency,
-                        errorText: _readDeliveryFee() == null ? 'Montant invalide' : null,
+            child: FadeTransition(
+              opacity: _formOpacity,
+              child: SingleChildScrollView(
+                padding: EdgeInsets.all(4.w),
+                child: Column(
+                  children: [
+                    InvoiceHeaderWidget(
+                      invoiceNumber: _invoiceNumber,
+                      selectedCustomer:
+                          _selectedCustomerData?['name'] as String?,
+                      onCustomerTap: _selectCustomer,
+                    ),
+                    SizedBox(height: 2.h),
+                    InvoiceDetailsWidget(
+                      issueDate: _issueDate,
+                      dueDate: _dueDate,
+                      currency: _currency,
+                      paymentMethod: _paymentMethod,
+                      onIssueDateTap: () => _selectDate(true),
+                      onDueDateTap: () => _selectDate(false),
+                      onCurrencyTap: _selectCurrency,
+                      onPaymentMethodTap: _selectPaymentMethod,
+                    ),
+                    SizedBox(height: 2.h),
+                    LineItemsWidget(
+                      lineItems: _lineItems,
+                      onAddProduct: _addProduct,
+                      onEditItem: _editLineItem,
+                      onRemoveItem: _removeLineItem,
+                    ),
+                    SizedBox(height: 2.h),
+                    PaymentTermsWidget(
+                      termsController: _termsController,
+                      paymentDays: _paymentDays,
+                      onPaymentDaysTap: _selectPaymentDays,
+                    ),
+                    SizedBox(height: 2.h),
+                    NotesWidget(notesController: _notesController),
+                    SwitchListTile(
+                      title: const Text('Livraison à domicile'),
+                      value: _homeDelivery,
+                      onChanged: _isProcessing
+                          ? null
+                          : (value) => setState(() => _homeDelivery = value),
+                    ),
+                    if (_homeDelivery)
+                      TextField(
+                        controller: _deliveryFeeController,
+                        enabled: !_isProcessing,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'Frais de livraison facultatifs',
+                          suffixText: _currency,
+                          errorText: _readDeliveryFee() == null
+                              ? 'Montant invalide'
+                              : null,
+                        ),
+                        onChanged: (_) => setState(() {}),
                       ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  if (_canIssueInvoice)
-                    FilledButton(
-                      onPressed: _isProcessing ? null : _issueFromOrder,
-                      child: const Text('Émettre depuis une commande'),
-                    ),
-                  if (_canIssueInvoice)
-                    OutlinedButton(
-                      onPressed: _isProcessing ? null : _recordInvoicePayment,
-                      child: const Text('Encaisser une facture'),
-                    ),
-                  if (_canCreditDeliveryFee)
-                    OutlinedButton(
-                      onPressed: _isProcessing ? null : _creditReturnedItem,
-                      child: const Text('Créditer un article retourné'),
-                    ),
-                  if (_canCreditDeliveryFee)
-                    OutlinedButton(
-                      onPressed: _isProcessing ? null : _creditDeliveryFee,
-                      child: const Text('Créditer des frais de livraison'),
-                    ),
-                  SizedBox(height: 2.h),
-                  const QuickCurrencyConverterWidget(),
-                  SizedBox(height: 20.h),
-                ],
+                    if (_canIssueInvoice || _canCreditDeliveryFee) ...[
+                      const SizedBox(height: AppTheme.spaceSmall),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: InvoiceActionsMenu(
+                          enabled: !_isProcessing,
+                          onIssueFromOrder: _canIssueInvoice
+                              ? () => _runInvoiceAction(_issueFromOrder)
+                              : null,
+                          onRecordPayment: _canIssueInvoice
+                              ? () => _runInvoiceAction(_recordInvoicePayment)
+                              : null,
+                          onCreditReturnedItem: _canCreditDeliveryFee
+                              ? () => _runInvoiceAction(_creditReturnedItem)
+                              : null,
+                          onCreditDeliveryFee: _canCreditDeliveryFee
+                              ? () => _runInvoiceAction(_creditDeliveryFee)
+                              : null,
+                        ),
+                      ),
+                    ],
+                    SizedBox(height: 2.h),
+                    const QuickCurrencyConverterWidget(),
+                    SizedBox(height: 20.h),
+                  ],
+                ),
               ),
             ),
           ),
