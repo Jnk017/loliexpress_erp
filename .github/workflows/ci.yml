@@ -20,8 +20,20 @@ jobs:
           cache: true
       - run: cp env.json.example env.json
       - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
+      - name: Analyze Flutter
+        shell: bash
+        run: flutter analyze |& tee flutter-analyze.log
+      - name: Test Flutter
+        shell: bash
+        run: flutter test --reporter expanded |& tee flutter-test.log
+      - name: Preserve Flutter diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-diagnostics
+          path: flutter-*.log
+          retention-days: 14
+          if-no-files-found: ignore
 
   supabase:
     runs-on: ubuntu-latest
@@ -42,8 +54,20 @@ jobs:
         run: |
           supabase status
           supabase migration list --local
-      - run: supabase db lint --local --level warning
-      - run: supabase test db
+      - name: Lint PostgreSQL
+        shell: bash
+        run: supabase db lint --local --level warning |& tee supabase-lint.log
+      - name: Test PostgreSQL
+        shell: bash
+        run: supabase test db |& tee supabase-pgtap.log
+      - name: Preserve PostgreSQL diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgresql-diagnostics
+          path: supabase-*.log
+          retention-days: 14
+          if-no-files-found: ignore
       - name: Test Edge Function units
         run: deno test --allow-env --allow-net supabase/functions/create_user/index_test.ts supabase/functions/bootstrap_admin/index_test.ts
       - name: Test Edge Functions against local Supabase
