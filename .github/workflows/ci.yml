@@ -47,7 +47,9 @@ jobs:
       - name: Test Edge Function units
         run: deno test --allow-env --allow-net supabase/functions/create_user/index_test.ts supabase/functions/bootstrap_admin/index_test.ts
       - name: Test Edge Functions against local Supabase
-        run: supabase/tests/edge_functions_integration.sh
+        run: |
+          supabase db query --local "update public.system_configuration set config_value = 'true' where config_key = 'bootstrap_admin_enabled'"
+          supabase/tests/edge_functions_integration.sh
 
   web-build:
     runs-on: ubuntu-latest
