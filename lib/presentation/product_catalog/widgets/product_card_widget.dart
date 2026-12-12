@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
-import 'package:sizer/sizer.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/app_export.dart';
 
@@ -24,26 +24,6 @@ class ProductCardWidget extends StatelessWidget {
     this.isSelected = false,
   });
 
-  Color _getStockIndicatorColor(int stock, int minStock, int criticalStock) {
-    if (stock <= criticalStock) {
-      return const Color(0xFFE74C3C); // Red - Critical
-    } else if (stock <= minStock) {
-      return const Color(0xFFF39C12); // Yellow - Low
-    } else {
-      return const Color(0xFF27AE60); // Green - Adequate
-    }
-  }
-
-  String _getStockStatus(int stock, int minStock, int criticalStock) {
-    if (stock <= criticalStock) {
-      return 'Critique';
-    } else if (stock <= minStock) {
-      return 'Faible';
-    } else {
-      return 'Suffisant';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -52,10 +32,25 @@ class ProductCardWidget extends StatelessWidget {
     final int currentStock = product['currentStock'] as int;
     final int minStock = product['minStock'] as int;
     final int criticalStock = product['criticalStock'] as int;
-    final Color stockColor =
-        _getStockIndicatorColor(currentStock, minStock, criticalStock);
-    final String stockStatus =
-        _getStockStatus(currentStock, minStock, criticalStock);
+    final critical = currentStock <= criticalStock;
+    final low = currentStock <= minStock;
+    final stockColor = critical
+        ? colorScheme.onErrorContainer
+        : low
+            ? colorScheme.onSurfaceVariant
+            : AppTheme.positive(context);
+    final stockBackground = critical
+        ? colorScheme.errorContainer
+        : Color.alphaBlend(
+            stockColor.withValues(alpha: 0.10), colorScheme.surface);
+    final stockLabel = currentStock == 0
+        ? 'Rupture · 0 unité'
+        : '$currentStock ${currentStock == 1 ? 'unité' : 'unités'}'
+            '${critical ? ' · Critique' : low ? ' · Stock faible' : ''}';
+    final price = product['price'];
+    final formattedPrice = price is num
+        ? NumberFormat.decimalPattern('fr').format(price)
+        : price.toString();
 
     return Slidable(
       key: ValueKey(product['id']),
@@ -66,7 +61,7 @@ class ProductCardWidget extends StatelessWidget {
             onPressed: (_) => onEdit(),
             backgroundColor: colorScheme.primary,
             foregroundColor: colorScheme.onPrimary,
-            icon: Icons.edit,
+            icon: Icons.edit_outlined,
             label: 'Modifier',
           ),
           SlidableAction(
@@ -90,11 +85,11 @@ class ProductCardWidget extends StatelessWidget {
         children: [
           SlidableAction(
             onPressed: (_) => onToggleLowStockAlert(),
-            backgroundColor: const Color(0xFFF39C12),
-            foregroundColor: Colors.white,
+            backgroundColor: colorScheme.surfaceContainerHighest,
+            foregroundColor: colorScheme.onSurface,
             icon: product['lowStockAlertEnabled'] == true
-                ? Icons.notifications_off
-                : Icons.notifications_active,
+                ? Icons.notifications_off_outlined
+                : Icons.notifications_active_outlined,
             label: product['lowStockAlertEnabled'] == true
                 ? 'Désactiver'
                 : 'Activer',
@@ -102,141 +97,72 @@ class ProductCardWidget extends StatelessWidget {
         ],
       ),
       child: Card(
-        margin: EdgeInsets.symmetric(horizontal: 4.w, vertical: 1.h),
-        elevation: isSelected ? 4 : 2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: isSelected
-              ? BorderSide(color: colorScheme.primary, width: 2)
-              : BorderSide.none,
+        margin: const EdgeInsets.symmetric(
+          horizontal: AppTheme.spaceLarge,
+          vertical: AppTheme.spaceSmall,
         ),
+        color: isSelected ? colorScheme.surfaceContainerHighest : null,
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
           child: Padding(
-            padding: EdgeInsets.all(3.w),
+            padding: const EdgeInsets.all(AppTheme.spaceLarge),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Product Image
-                Container(
-                  width: 20.w,
-                  height: 20.w,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    color: colorScheme.surface,
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: CustomImageWidget(
-                      imageUrl: product['image'] as String,
-                      width: 20.w,
-                      height: 20.w,
-                      fit: BoxFit.cover,
-                      semanticLabel: product['semanticLabel'] as String,
-                    ),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppTheme.fieldRadius),
+                  child: CustomImageWidget(
+                    imageUrl: product['image'] as String,
+                    width: 80,
+                    height: 80,
+                    fit: BoxFit.cover,
+                    semanticLabel: product['semanticLabel'] as String,
                   ),
                 ),
-                SizedBox(width: 3.w),
-                // Product Details
+                const SizedBox(width: AppTheme.spaceMedium),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Product Name
                       Text(
                         product['name'] as String,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: theme.textTheme.titleMedium,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      SizedBox(height: 0.5.h),
-                      // SKU
                       Text(
-                        'SKU: ${product['sku']}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                        'SKU · ${product['sku']}',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: AppTheme.spaceSmall),
+                      Text(
+                        '$formattedPrice ${product['currency'] ?? 'CDF'}',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: AppTheme.spaceSmall),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: stockBackground,
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.fieldRadius),
                         ),
-                      ),
-                      SizedBox(height: 1.h),
-                      // Stock and Price Row
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          // Stock Indicator
-                          Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 2.w,
-                              vertical: 0.5.h,
-                            ),
-                            decoration: BoxDecoration(
-                              color: stockColor.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: stockColor,
-                                width: 1,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: stockColor,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                SizedBox(width: 1.w),
-                                Text(
-                                  '$currentStock unités',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: stockColor,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          child: Text(
+                            stockLabel,
+                            style: theme.textTheme.labelMedium
+                                ?.copyWith(color: stockColor),
                           ),
-                          // Price
-                          Text(
-                            '${product['price']} FC',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: colorScheme.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: 0.5.h),
-                      // Stock Status
-                      Text(
-                        'Statut: $stockStatus',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: stockColor,
-                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ],
                   ),
                 ),
-                // Selection Indicator
                 if (isSelected)
-                  Container(
-                    padding: EdgeInsets.all(1.w),
-                    decoration: BoxDecoration(
-                      color: colorScheme.primary,
-                      shape: BoxShape.circle,
-                    ),
-                    child: CustomIconWidget(
-                      iconName: 'check',
-                      color: colorScheme.onPrimary,
-                      size: 16,
-                    ),
-                  ),
+                  Icon(Icons.check_circle_outline,
+                      color: colorScheme.primary, size: 20),
               ],
             ),
           ),

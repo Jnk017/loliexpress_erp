@@ -14,20 +14,24 @@ class DeliveryService {
     String? routeId,
     int limit = 100,
   }) async {
-    try {
-      var query = _client.from('deliveries').select('''
-            *,
-            sales_orders(order_number, total_amount, payment_status, customers(company_name, phone)),
-            delivery_routes(route_name, route_date, driver_id)
-          ''');
-      if (status != null) query = query.eq('status', status);
-      if (routeId != null) query = query.eq('route_id', routeId);
-      final response =
-          await query.order('created_at', ascending: false).limit(limit);
-      return List<Map<String, dynamic>>.from(response);
-    } catch (e) {
-      throw Exception('Erreur lors du chargement des livraisons: $e');
-    }
+    final rows = await _client.rpc('list_scoped_delivery_missions', params: {
+      'p_status': status,
+      'p_route_id': routeId,
+      'p_limit': limit,
+    });
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  Future<Map<String, dynamic>> cashTotals() async {
+    final result = await _client.rpc('delivery_cash_totals');
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<void> reportIssue(String id, String description) async {
+    await _client.rpc('report_delivery_incident', params: {
+      'p_delivery_id': id,
+      'p_description': description,
+    });
   }
 
   Future<List<Map<String, dynamic>>> getRoutes() async {
@@ -42,7 +46,91 @@ class DeliveryService {
     }
   }
 
-  Future<void> updateDeliveryStatus(String deliveryId, String status) async {
+  Future<List<Map<String, dynamic>>> getActiveDrivers() async {
+    return _client.from('user_profiles')
+        .select('id,full_name')
+        .eq('role', 'delivery_agent')
+        .eq('is_active', true)
+        .eq('must_change_password', false)
+        .order('full_name');
+  }
+
+  Future<void> planOrderDelivery({
+    required String orderId,
+    required String driverId,
+    required String warehouseId,
+    required String address,
+    required String routeDate,
+  }) async {
+    await _client.rpc('plan_order_delivery', params: {
+      'p_order_id': orderId,
+      'p_driver_id': driverId,
+      'p_warehouse_id': warehouseId,
+      'p_address': address,
+      'p_route_date': routeDate,
+    });
+  }
+
+  Future<void> assignDeliveryWarehouse(String deliveryId, String warehouseId) async {
+    await _client.rpc('assign_delivery_warehouse', params: {
+      'p_delivery_id': deliveryId,
+      'p_warehouse_id': warehouseId,
+    });
+  }
+
+  Future<bool> canAssignDeliveryWarehouse() async {
+    final role = await getActiveRole();
+    return const ['admin', 'warehouse_staff'].contains(role);
+  }
+
+  Future<String?> getActiveRole() async {
+    final id = _client.auth.currentUser?.id;
+    if (id == null) return null;
+    final profile = await _client.from('user_profiles')
+        .select('role,is_active,must_change_password')
+        .eq('id', id)
+        .maybeSingle();
+    if (profile == null || profile['is_active'] != true ||
+        profile['must_change_password'] != false) {
+      return null;
+    }
+    return profile['role'] as String?;
+  }
+
+  Future<List<Map<String, dynamic>>> getActiveWarehouses({
+    String stockPurpose = 'resale',
+  }) async {
+    return await _client.from('warehouse_locations')
+        .select('id,name')
+        .eq('is_active', true)
+        .eq('stock_purpose', stockPurpose)
+        .order('name');
+  }
+
+  Future<List<Map<String, dynamic>>> getReturnLines(String orderNumber) async {
+    final result = await _client.rpc('get_customer_return_lines', params: {
+      'p_order_number': orderNumber,
+    });
+    return List<Map<String, dynamic>>.from(result as List);
+  }
+
+  Future<void> inspectCustomerReturn({
+    required String orderItemId,
+    required int returnedQuantity,
+    required int sellableQuantity,
+    required String inspectionNote,
+    required String requestId,
+  }) async {
+    await _client.rpc('inspect_customer_return', params: {
+      'p_order_item_id': orderItemId,
+      'p_returned_quantity': returnedQuantity,
+      'p_sellable_quantity': sellableQuantity,
+      'p_inspection_note': inspectionNote,
+      'p_request_id': requestId,
+    });
+  }
+
+  Future<void> updateDeliveryStatus(String deliveryId, String status, {num? collected}) async {
     if (status != 'delivered') {
       throw ArgumentError.value(
         status,
@@ -50,13 +138,14 @@ class DeliveryService {
         'Seule la confirmation de livraison est disponible via ce service',
       );
     }
-    try {
-      await _client.rpc(
-        'confirm_delivery',
-        params: {'p_delivery_id': deliveryId},
-      );
-    } catch (e) {
-      throw Exception('Erreur lors de la confirmation de la livraison: $e');
+    final result = await _client.rpc('confirm_delivery_mission', params: {
+      'p_delivery_id': deliveryId,
+      if (collected != null) 'p_collected': collected,
+    });
+    if (result is! Map || result['success'] != true) {
+      throw StateError(result is Map
+          ? result['error']?.toString() ?? 'Remise refusée'
+          : 'Remise refusée');
     }
   }
 }

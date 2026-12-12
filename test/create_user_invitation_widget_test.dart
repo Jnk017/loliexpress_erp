@@ -36,7 +36,12 @@ void main() {
     );
 
     expect(find.textContaining('lien sécurisé d’invitation'), findsOneWidget);
-    expect(find.text('Password *'), findsNothing);
-    expect(find.byIcon(Icons.lock_outline), findsNothing);
+    expect(find.text('Mot de passe temporaire'), findsNothing);
+    final toggle = find.text('Utiliser un mot de passe temporaire');
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text('Mot de passe temporaire'), findsOneWidget);
+    expect(find.textContaining('lien sécurisé d’invitation'), findsNothing);
   });
 }

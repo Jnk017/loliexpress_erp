@@ -42,13 +42,59 @@ class OrderService {
     }
   }
 
+  Future<double> getOrderUnitPrice({
+    required String customerId,
+    required String productId,
+    String currency = 'CDF',
+  }) async {
+    final result = await _client.rpc('order_unit_price', params: {
+      'p_customer_id': customerId,
+      'p_product_id': productId,
+      'p_currency': currency,
+    });
+    if (result is! num) {
+      throw const FormatException('Tarif client invalide');
+    }
+    return result.toDouble();
+  }
+
+  Future<List<Map<String, dynamic>>> getOrdersToInvoice() async {
+    final rows = await _client.rpc('list_orders_to_invoice');
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  Future<Map<String, dynamic>> issueInvoice({
+    required String orderId,
+    required DateTime dueDate,
+    required bool homeDelivery,
+    required double deliveryFee,
+    String? paymentCondition,
+  }) async {
+    final result = await _client.rpc(
+        paymentCondition == null
+            ? 'issue_order_invoice'
+            : 'issue_order_invoice_with_terms',
+        params: {
+          'p_order_id': orderId,
+          if (paymentCondition == null)
+            'p_due_date': dueDate.toUtc().toIso8601String(),
+          if (paymentCondition != null) 'p_payment_condition': paymentCondition,
+          'p_home_delivery': homeDelivery,
+          'p_delivery_fee': deliveryFee,
+        });
+    if (result is! Map) {
+      throw const FormatException('Réponse de facturation invalide');
+    }
+    return Map<String, dynamic>.from(result);
+  }
+
   Future<Map<String, dynamic>> createOrder({
     required String customerId,
     required List<Map<String, dynamic>> items,
     String? notes,
     double? discount,
     String currency = 'CDF',
-    double exchangeRate = 1,
+    double? exchangeRate,
     String paymentType = 'cash',
   }) async {
     if (items.isEmpty) {
@@ -68,6 +114,10 @@ class OrderService {
               .map((item) => {
                     'product_id': item['product_id'],
                     'quantity': item['quantity'],
+                    if (item['unit'] != null) 'unit': item['unit'],
+                    if (item['base_units_per_sale_unit'] != null)
+                      'base_units_per_sale_unit':
+                          item['base_units_per_sale_unit'],
                     if (item['unit_price'] != null)
                       'unit_price': item['unit_price'],
                   })

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
+
+import '../../../theme/app_theme.dart';
+import 'user_role_visuals.dart';
 
 import '../../../services/user_management_service.dart';
 
@@ -30,14 +32,9 @@ class _RoleManagementWidgetState extends State<RoleManagementWidget> {
     setState(() => _isLoading = true);
     try {
       final users = await _userService.getAllUsers();
+      if (!mounted) return;
       final roleMap = <String, List<Map<String, dynamic>>>{
-        'admin': [],
-        'sales_rep': [],
-        'warehouse_staff': [],
-        'comptable': [],
-        'acheteur': [],
-        'delivery_agent': [],
-        'b2b_customer': [],
+        for (final role in userRoleVisuals.keys) role: [],
       };
 
       for (var user in users) {
@@ -51,74 +48,34 @@ class _RoleManagementWidgetState extends State<RoleManagementWidget> {
         _roleUsers = roleMap;
         _isLoading = false;
       });
-    } catch (e) {
+    } catch (_) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading role data: $e')),
+          SnackBar(
+              content: Text('Impossible de terminer l’opération. Réessayez.')),
         );
       }
-    }
-  }
-
-  Color _getRoleColor(String role) {
-    switch (role.toLowerCase()) {
-      case 'admin':
-        return Colors.red;
-      case 'sales_rep':
-        return Colors.blue;
-      case 'warehouse_staff':
-        return Colors.orange;
-      case 'comptable':
-        return Colors.purple;
-      case 'acheteur':
-        return Colors.teal;
-      case 'delivery_agent':
-        return Colors.indigo;
-      case 'b2b_customer':
-        return Colors.green;
-      default:
-        return Colors.grey;
-    }
-  }
-
-  String _getRoleTitle(String role) {
-    switch (role.toLowerCase()) {
-      case 'admin':
-        return 'Administrators';
-      case 'sales_rep':
-        return 'Sales Representatives';
-      case 'warehouse_staff':
-        return 'Warehouse Staff';
-      case 'comptable':
-        return 'Comptables';
-      case 'acheteur':
-        return 'Acheteurs';
-      case 'delivery_agent':
-        return 'Agents de livraison';
-      case 'b2b_customer':
-        return 'B2B Customers';
-      default:
-        return role.toUpperCase();
     }
   }
 
   String _getRoleDescription(String role) {
     switch (role.toLowerCase()) {
       case 'admin':
-        return 'Full system access with user and configuration management';
+        return 'Accès à l’ensemble du système, dont la gestion des utilisateurs et de la configuration.';
       case 'sales_rep':
-        return 'Manage sales orders, customers, and assigned client accounts';
+        return 'Gestion des commandes, des clients et des comptes attribués.';
       case 'warehouse_staff':
-        return 'Handle inventory, stock movements, and deliveries';
+        return 'Gestion du stock, des mouvements et des livraisons.';
       case 'comptable':
-        return 'Finance management: expenses, payments, and financial reports';
+        return 'Gestion des dépenses, des paiements et des rapports financiers.';
       case 'acheteur':
-        return 'Purchasing: supplier management and purchase orders';
+        return 'Gestion des fournisseurs et des commandes d’achat.';
       case 'delivery_agent':
-        return 'Access assigned routes and confirm deliveries';
+        return 'Accès aux tournées attribuées et confirmation des livraisons.';
       case 'b2b_customer':
-        return 'View orders, track deliveries, and access portal features';
+        return 'Consultation des commandes et suivi des livraisons depuis le portail.';
       default:
         return '';
     }
@@ -128,58 +85,58 @@ class _RoleManagementWidgetState extends State<RoleManagementWidget> {
     switch (role.toLowerCase()) {
       case 'admin':
         return [
-          'User Management',
-          'System Configuration',
-          'Financial Reports',
-          'All Module Access',
-          'Data Export',
+          'Gestion des utilisateurs',
+          'Configuration du système',
+          'Rapports financiers',
+          'Accès à tous les modules',
+          'Export des données',
         ];
       case 'sales_rep':
         return [
-          'Create Sales Orders',
-          'Manage Customers',
-          'View Assigned Accounts',
-          'Generate Invoices',
-          'Sales Reports',
+          'Création de commandes de vente',
+          'Gestion des clients',
+          'Consultation des comptes attribués',
+          'Génération des factures',
+          'Rapports de vente',
         ];
       case 'warehouse_staff':
         return [
-          'Inventory Management',
-          'Stock Movements',
-          'Delivery Tracking',
-          'Barcode Scanning',
-          'Stock Reports',
+          'Gestion des stocks',
+          'Mouvements de stock',
+          'Suivi des livraisons',
+          'Lecture des codes-barres',
+          'Rapports de stock',
         ];
       case 'comptable':
         return [
-          'View Financial Dashboard',
-          'Approve/Reject Expenses',
-          'Process Payments',
-          'Financial Reports',
-          'View Receivables',
+          'Consultation du tableau de bord financier',
+          'Approbation ou refus des dépenses',
+          'Traitement des paiements',
+          'Rapports financiers',
+          'Consultation des créances',
         ];
       case 'acheteur':
         return [
-          'Manage Suppliers',
-          'Create Purchase Orders',
-          'View Inventory Levels',
-          'Purchase Reports',
-          'Supplier Invoices',
+          'Gestion des fournisseurs',
+          'Création des bons de commande',
+          'Consultation des niveaux de stock',
+          'Rapports d’achat',
+          'Factures fournisseurs',
         ];
       case 'delivery_agent':
         return [
-          'View Assigned Routes',
-          'View Assigned Deliveries',
-          'Confirm Deliveries',
-          'Access Delivery Documents',
+          'Consultation des tournées attribuées',
+          'Consultation des livraisons attribuées',
+          'Confirmation des livraisons',
+          'Accès aux documents de livraison',
         ];
       case 'b2b_customer':
         return [
-          'View Own Orders',
-          'Track Deliveries',
-          'Access Documents',
-          'Submit Support Tickets',
-          'View Account Info',
+          'Consultation de ses commandes',
+          'Suivi des livraisons',
+          'Accès aux documents',
+          'Création de demandes d’assistance',
+          'Consultation de son compte',
         ];
       default:
         return [];
@@ -193,21 +150,10 @@ class _RoleManagementWidgetState extends State<RoleManagementWidget> {
         : RefreshIndicator(
             onRefresh: _loadRoleData,
             child: ListView(
-              padding: EdgeInsets.all(3.w),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(AppTheme.spaceLarge),
               children: [
-                _buildRoleCard('admin'),
-                SizedBox(height: 2.h),
-                _buildRoleCard('sales_rep'),
-                SizedBox(height: 2.h),
-                _buildRoleCard('warehouse_staff'),
-                SizedBox(height: 2.h),
-                _buildRoleCard('comptable'),
-                SizedBox(height: 2.h),
-                _buildRoleCard('acheteur'),
-                SizedBox(height: 2.h),
-                _buildRoleCard('delivery_agent'),
-                SizedBox(height: 2.h),
-                _buildRoleCard('b2b_customer'),
+                for (final role in userRoleVisuals.keys) _buildRoleCard(role),
               ],
             ),
           );
@@ -215,128 +161,77 @@ class _RoleManagementWidgetState extends State<RoleManagementWidget> {
 
   Widget _buildRoleCard(String role) {
     final users = _roleUsers[role] ?? [];
-    final color = _getRoleColor(role);
-
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12.0),
-      ),
+      margin: const EdgeInsets.only(bottom: AppTheme.spaceMedium),
+      clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
-        leading: Container(
-          padding: EdgeInsets.all(2.w),
-          decoration: BoxDecoration(
-            color: color.withAlpha(26),
-            borderRadius: BorderRadius.circular(8.0),
-          ),
-          child: Icon(
-            _getRoleIcon(role),
-            color: color,
-            size: 24.0,
-          ),
-        ),
-        title: Text(
-          _getRoleTitle(role),
-          style: TextStyle(
-            fontSize: 16.sp,
-            fontWeight: FontWeight.bold,
-            color: Colors.black87,
-          ),
-        ),
-        subtitle: Text(
-          '${users.length} user${users.length != 1 ? 's' : ''}',
-          style: TextStyle(
-            fontSize: 12.sp,
-            color: Colors.grey[600],
+        key: PageStorageKey(role),
+        tilePadding: const EdgeInsets.symmetric(
+            horizontal: AppTheme.spaceLarge, vertical: 6),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        iconColor: colors.onSurfaceVariant,
+        collapsedIconColor: colors.onSurfaceVariant,
+        leading: UserRoleIcon(role: role),
+        title: Text(userRoleLabel(role), style: theme.textTheme.titleMedium),
+        subtitle: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                child: Text(userCountLabel(users.length),
+                    style: theme.textTheme.labelMedium),
+              ),
+            ),
           ),
         ),
         children: [
+          const Divider(height: 1),
           Padding(
-            padding: EdgeInsets.all(3.w),
+            padding: const EdgeInsets.all(AppTheme.spaceLarge),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  _getRoleDescription(role),
-                  style: TextStyle(
-                    fontSize: 13.sp,
-                    color: Colors.grey[700],
-                  ),
-                ),
-                SizedBox(height: 2.h),
-                Text(
-                  'Permissions:',
-                  style: TextStyle(
-                    fontSize: 14.sp,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
-                  ),
-                ),
-                SizedBox(height: 1.h),
-                ..._getRolePermissions(role).map(
-                  (permission) => Padding(
-                    padding: EdgeInsets.symmetric(vertical: 0.5.h),
+                Text(_getRoleDescription(role),
+                    style: theme.textTheme.bodyMedium),
+                const SizedBox(height: AppTheme.spaceLarge),
+                Text('Autorisations', style: theme.textTheme.titleSmall),
+                for (final permission in _getRolePermissions(role))
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppTheme.spaceSmall),
                     child: Row(
                       children: [
-                        Icon(Icons.check_circle, size: 16.0, color: color),
-                        SizedBox(width: 2.w),
-                        Text(
-                          permission,
-                          style: TextStyle(
-                            fontSize: 12.sp,
-                            color: Colors.grey[700],
-                          ),
-                        ),
+                        Icon(Icons.check,
+                            size: 16, color: colors.onSurfaceVariant),
+                        const SizedBox(width: AppTheme.spaceSmall),
+                        Expanded(
+                            child: Text(permission,
+                                style: theme.textTheme.bodySmall)),
                       ],
                     ),
                   ),
-                ),
                 if (users.isNotEmpty) ...[
-                  SizedBox(height: 2.h),
-                  Text(
-                    'Users with this role:',
-                    style: TextStyle(
-                      fontSize: 14.sp,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.black87,
-                    ),
-                  ),
-                  SizedBox(height: 1.h),
-                  ...users.map(
-                    (user) => ListTile(
+                  const SizedBox(height: AppTheme.spaceLarge),
+                  Text('Utilisateurs', style: theme.textTheme.titleSmall),
+                  for (final user in users)
+                    ListTile(
                       dense: true,
-                      leading: CircleAvatar(
-                        radius: 18.0,
-                        backgroundColor: color.withAlpha(51),
-                        child: Icon(Icons.person, size: 20.0, color: color),
-                      ),
-                      title: Text(
-                        user['full_name'],
-                        style: TextStyle(fontSize: 13.sp),
-                      ),
-                      subtitle: Text(
-                        user['email'],
-                        style: TextStyle(fontSize: 11.sp),
-                      ),
-                      trailing: Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 2.w,
-                          vertical: 0.5.h,
-                        ),
-                        decoration: BoxDecoration(
-                          color: user['is_active'] ? Colors.green : Colors.red,
-                          borderRadius: BorderRadius.circular(12.0),
-                        ),
-                        child: Text(
-                          user['is_active'] ? 'Active' : 'Inactive',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10.sp,
-                          ),
-                        ),
-                      ),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.person_outline),
+                      title:
+                          Text(user['full_name']?.toString() ?? 'Utilisateur'),
+                      subtitle: Text(user['email']?.toString() ?? ''),
+                      trailing:
+                          UserStatusBadge(active: user['is_active'] == true),
                     ),
-                  ),
                 ],
               ],
             ),
@@ -344,26 +239,5 @@ class _RoleManagementWidgetState extends State<RoleManagementWidget> {
         ],
       ),
     );
-  }
-
-  IconData _getRoleIcon(String role) {
-    switch (role.toLowerCase()) {
-      case 'admin':
-        return Icons.admin_panel_settings;
-      case 'sales_rep':
-        return Icons.business_center;
-      case 'warehouse_staff':
-        return Icons.warehouse;
-      case 'comptable':
-        return Icons.account_balance;
-      case 'acheteur':
-        return Icons.shopping_cart;
-      case 'delivery_agent':
-        return Icons.local_shipping;
-      case 'b2b_customer':
-        return Icons.shopping_bag;
-      default:
-        return Icons.person;
-    }
   }
 }

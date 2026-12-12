@@ -1,4 +1,10 @@
+import '../../widgets/master_change_workflow.dart';
 import 'package:flutter/material.dart';
+
+import '../../widgets/responsive_card_grid.dart';
+import '../../widgets/workspace_action_card.dart';
+
+import '../../widgets/screen_state_view.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../core/app_export.dart';
@@ -13,7 +19,7 @@ import '../../services/role_service.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../../widgets/custom_bottom_bar.dart';
 import './widgets/kpi_card_widget.dart';
-import './widgets/quick_action_button_widget.dart';
+import '../../widgets/role_workspace_panel.dart';
 import './widgets/revenue_chart_widget.dart';
 import './widgets/sync_status_widget.dart';
 
@@ -353,12 +359,20 @@ class _MainDashboardState extends State<MainDashboard>
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: CustomAppBar(
-        title: 'Tableau de Bord',
+        title: 'Tableau de bord',
+        root: true,
         variant: CustomAppBarVariant.sync,
-        showSyncStatus: true,
+        showSyncStatus: false,
         isSyncing: _isSyncing,
         lastSyncTime: _lastSyncTime,
         actions: [
+          if (MasterChanges.reviewer)
+            IconButton(
+                icon: const Icon(Icons.fact_check_outlined),
+                tooltip: 'Demandes de modification',
+                onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    builder: (_) => const MasterChangeReviewTile())),
           IconButton(
             icon: CustomIconWidget(
               iconName: 'notifications',
@@ -388,38 +402,7 @@ class _MainDashboardState extends State<MainDashboard>
         ],
       ),
       body: _buildBody(theme),
-      floatingActionButton: Column(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          QuickActionButtonWidget(
-            icon: 'add_shopping_cart',
-            label: 'Nouvelle Vente',
-            onPressed: () =>
-                Navigator.pushNamed(context, '/sales-order-processing'),
-          ),
-          SizedBox(height: 2.h),
-          QuickActionButtonWidget(
-            icon: 'qr_code_scanner',
-            label: 'Scanner Produit',
-            onPressed: () => Navigator.pushNamed(context, '/barcode-scanner'),
-          ),
-          SizedBox(height: 2.h),
-          QuickActionButtonWidget(
-            icon: 'person_add',
-            label: 'Ajouter Client',
-            onPressed: () =>
-                Navigator.pushNamed(context, '/customer-management'),
-          ),
-        ],
-      ),
-      bottomNavigationBar: CustomBottomBar(
-        currentIndex: 0,
-        onTap: (index) {
-          if (index != 0) {
-            _tabController.animateTo(index);
-          }
-        },
-      ),
+      bottomNavigationBar: const CustomBottomBar(currentIndex: 0),
     );
   }
 
@@ -429,33 +412,16 @@ class _MainDashboardState extends State<MainDashboard>
     }
 
     if (_error != null && _kpiData.isEmpty) {
-      return Center(
+      return SingleChildScrollView(
         child: Padding(
           padding: EdgeInsets.all(4.w),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              CustomIconWidget(
-                iconName: 'error_outline',
-                color: theme.colorScheme.error,
-                size: 48,
-              ),
-              SizedBox(height: 2.h),
-              Text(
-                'Erreur de chargement',
-                style: theme.textTheme.titleMedium,
-              ),
-              SizedBox(height: 1.h),
-              Text(
-                _error!,
-                style: theme.textTheme.bodyMedium,
-                textAlign: TextAlign.center,
-              ),
-              SizedBox(height: 3.h),
-              ElevatedButton.icon(
-                onPressed: _refreshData,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Réessayer'),
+              const RoleWorkspacePanel(),
+              ScreenStateView.error(
+                message: 'Le tableau de bord n’a pas pu être chargé.',
+                onAction: _refreshData,
               ),
             ],
           ),
@@ -469,6 +435,10 @@ class _MainDashboardState extends State<MainDashboard>
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          const SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: AppTheme.spaceLarge),
+            sliver: SliverToBoxAdapter(child: RoleWorkspacePanel()),
+          ),
           SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -498,29 +468,27 @@ class _MainDashboardState extends State<MainDashboard>
             ),
           ),
           SliverPadding(
-            padding: EdgeInsets.symmetric(horizontal: 4.w),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  final kpi = _kpiData[index];
-                  return Padding(
-                    padding: EdgeInsets.only(bottom: 2.h),
-                    child: GestureDetector(
+            padding:
+                const EdgeInsets.symmetric(horizontal: AppTheme.spaceLarge),
+            sliver: SliverToBoxAdapter(
+              child: ResponsiveCardGrid(
+                minColumnWidth: 154,
+                children: [
+                  for (final kpi in _kpiData)
+                    GestureDetector(
                       onLongPress: () => _showContextMenu(context, kpi),
                       child: KpiCardWidget(
-                        title: kpi["title"],
-                        value: kpi["value"],
-                        currency: kpi["currency"],
-                        subtitle: kpi["subtitle"],
-                        change: kpi["change"],
-                        isPositive: kpi["isPositive"],
-                        icon: kpi["icon"],
-                        onTap: () => Navigator.pushNamed(context, kpi["route"]),
+                        title: kpi['title'],
+                        value: kpi['value'],
+                        currency: kpi['currency'],
+                        subtitle: kpi['subtitle'],
+                        change: kpi['change'],
+                        isPositive: kpi['isPositive'],
+                        icon: kpi['icon'],
+                        onTap: () => Navigator.pushNamed(context, kpi['route']),
                       ),
                     ),
-                  );
-                },
-                childCount: _kpiData.length,
+                ],
               ),
             ),
           ),
@@ -531,7 +499,9 @@ class _MainDashboardState extends State<MainDashboard>
                 child: RevenueChartWidget(weeklyData: _weeklyRevenue),
               ),
             ),
-          SliverToBoxAdapter(child: SizedBox(height: 10.h)),
+          SliverToBoxAdapter(
+            child: SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom),
+          ),
         ],
       ),
     );
@@ -539,12 +509,12 @@ class _MainDashboardState extends State<MainDashboard>
 
   Widget _buildAdministrationSection(ThemeData theme) {
     final items = [
-      _AdminItem('Dashboard admin', 'dashboard', '/admin-dashboard'),
-      _AdminItem('Assistant IA', 'auto_awesome', '/ai-assistant'),
+      _AdminItem('Rapports administrateur', 'dashboard', '/admin-dashboard'),
+      _AdminItem('Mariel', 'auto_awesome', '/ai-assistant'),
       _AdminItem('Audit', 'history', '/audit-log'),
       _AdminItem('Sécurité', 'security', '/security-dashboard'),
       _AdminItem('Alertes', 'warning', '/security-alert-center'),
-      _AdminItem('Automations', 'rule', '/automation-rules-manager'),
+      _AdminItem('Automatisations', 'rule', '/automation-rules-manager'),
       _AdminItem('Incidents', 'report_problem', '/incident-management-center'),
       _AdminItem('Utilisateurs', 'manage_accounts', '/user-role-management'),
     ];
@@ -561,20 +531,19 @@ class _MainDashboardState extends State<MainDashboard>
             ),
           ),
           SizedBox(height: 1.h),
-          Wrap(
-            spacing: 2.w,
-            runSpacing: 1.h,
-            children: items.map((item) {
-              return ActionChip(
-                avatar: CustomIconWidget(
-                  iconName: item.icon,
-                  color: theme.colorScheme.primary,
-                  size: 18,
+          ResponsiveCardGrid(
+            children: [
+              for (final item in items)
+                WorkspaceActionCard(
+                  icon: CustomIconWidget(
+                    iconName: item.icon,
+                    color: theme.colorScheme.primary,
+                    size: 22,
+                  ),
+                  label: item.label,
+                  onPressed: () => Navigator.pushNamed(context, item.route),
                 ),
-                label: Text(item.label),
-                onPressed: () => Navigator.pushNamed(context, item.route),
-              );
-            }).toList(),
+            ],
           ),
         ],
       ),

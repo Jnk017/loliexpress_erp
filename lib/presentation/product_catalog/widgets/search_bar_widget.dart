@@ -7,14 +7,12 @@ import '../../../widgets/custom_icon_widget.dart';
 class SearchBarWidget extends StatelessWidget {
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
-  final VoidCallback onScanBarcode;
   final VoidCallback onFilter;
 
   const SearchBarWidget({
     super.key,
     required this.controller,
     required this.onChanged,
-    required this.onScanBarcode,
     required this.onFilter,
   });
 
@@ -85,25 +83,6 @@ class SearchBarWidget extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
-          ),
-          SizedBox(width: 2.w),
-          // Barcode Scan Button
-          Container(
-            height: 6.h,
-            width: 6.h,
-            decoration: BoxDecoration(
-              color: colorScheme.primary,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: IconButton(
-              onPressed: onScanBarcode,
-              icon: CustomIconWidget(
-                iconName: 'qr_code_scanner',
-                color: colorScheme.onPrimary,
-                size: 24,
-              ),
-              tooltip: 'Scanner code-barres',
             ),
           ),
           SizedBox(width: 2.w),

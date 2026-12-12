@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
+
+import '../../../theme/app_theme.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../../services/purchase_service.dart';
+import '../../../models/report_period.dart';
 
 class PurchasesReportWidget extends StatefulWidget {
-  const PurchasesReportWidget({super.key});
+  const PurchasesReportWidget({super.key, required this.period});
+
+  final ReportPeriod period;
 
   @override
   State<PurchasesReportWidget> createState() => _PurchasesReportWidgetState();
@@ -28,8 +33,10 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
       _errorMessage = null;
     });
     try {
-      final stats = await PurchaseService.instance.getPurchaseStats();
-      final purchases = await PurchaseService.instance.getPurchases();
+      final stats = await PurchaseService.instance
+          .getPurchaseStats(period: widget.period);
+      final purchases =
+          await PurchaseService.instance.getPurchases(period: widget.period);
       if (!mounted) return;
       setState(() {
         _stats = stats;
@@ -78,7 +85,7 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
     ];
 
     for (final purchase in _purchases) {
-      final createdAt = purchase['created_at'] as String?;
+      final createdAt = purchase['purchase_date'] as String?;
       if (createdAt != null) {
         try {
           final date = DateTime.parse(createdAt);
@@ -103,7 +110,8 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.error_outline, color: Colors.red.shade300, size: 48),
+            Icon(Icons.error_outline,
+                color: Theme.of(context).colorScheme.error, size: 48),
             SizedBox(height: 1.h),
             Text('Erreur: $_errorMessage', textAlign: TextAlign.center),
             SizedBox(height: 1.h),
@@ -122,7 +130,7 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
       onRefresh: _loadData,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.all(3.w),
+        padding: const EdgeInsets.all(AppTheme.spaceLarge),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -150,7 +158,7 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
             title: 'Total achats CDF',
             value: 'FC ${totalCDF.toStringAsFixed(0)}',
             icon: Icons.shopping_bag,
-            color: Colors.indigo,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
         SizedBox(width: 3.w),
@@ -159,7 +167,7 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
             title: 'Total achats USD',
             value: '\$${totalUSD.toStringAsFixed(2)}',
             icon: Icons.attach_money,
-            color: Colors.teal,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
       ],
@@ -172,16 +180,14 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
     final total = pending + received;
 
     return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
-        padding: EdgeInsets.all(3.w),
+        padding: const EdgeInsets.all(AppTheme.spaceLarge),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               'Répartition par statut',
-              style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.bold),
+              style: Theme.of(context).textTheme.titleMedium,
             ),
             SizedBox(height: 2.h),
             if (total > 0) ...[
@@ -189,8 +195,10 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
                 borderRadius: BorderRadius.circular(6),
                 child: LinearProgressIndicator(
                   value: received / total,
-                  backgroundColor: Colors.orange.shade100,
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.green),
+                  backgroundColor:
+                      Theme.of(context).colorScheme.surfaceContainerHighest,
+                  valueColor:
+                      AlwaysStoppedAnimation<Color>(AppTheme.positive(context)),
                   minHeight: 12,
                 ),
               ),
@@ -202,12 +210,12 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
                 _StatusChip(
                   label: 'En attente',
                   count: pending,
-                  color: Colors.orange,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
                 _StatusChip(
                   label: 'Reçus',
                   count: received,
-                  color: Colors.green,
+                  color: AppTheme.positive(context),
                 ),
               ],
             ),
@@ -227,16 +235,14 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
         topSuppliers.values.isEmpty ? 1.0 : topSuppliers.values.first;
 
     return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
-        padding: EdgeInsets.all(3.w),
+        padding: const EdgeInsets.all(AppTheme.spaceLarge),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               'Top 5 fournisseurs',
-              style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.bold),
+              style: Theme.of(context).textTheme.titleMedium,
             ),
             SizedBox(height: 2.h),
             ...topSuppliers.entries.map((entry) {
@@ -270,10 +276,15 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
                       borderRadius: BorderRadius.circular(4),
                       child: LinearProgressIndicator(
                         value: fraction,
-                        backgroundColor: Colors.grey.shade200,
+                        backgroundColor: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest,
                         valueColor: AlwaysStoppedAnimation<Color>(
-                            Colors.indigo.shade300),
-                        minHeight: 6,
+                            Theme.of(context)
+                                .colorScheme
+                                .primary
+                                .withValues(alpha: 0.72)),
+                        minHeight: 4,
                       ),
                     ),
                   ],
@@ -297,16 +308,14 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
         : monthly.values.reduce((a, b) => a > b ? a : b);
 
     return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
-        padding: EdgeInsets.all(3.w),
+        padding: const EdgeInsets.all(AppTheme.spaceLarge),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               'Tendance mensuelle',
-              style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.bold),
+              style: Theme.of(context).textTheme.titleMedium,
             ),
             SizedBox(height: 2.h),
             ...monthly.entries.map((entry) {
@@ -319,7 +328,10 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
                       width: 18.w,
                       child: Text(
                         entry.key,
-                        style: TextStyle(fontSize: 10.sp, color: Colors.grey),
+                        style: TextStyle(
+                            fontSize: 10.sp,
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant),
                       ),
                     ),
                     Expanded(
@@ -327,9 +339,14 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
                         borderRadius: BorderRadius.circular(4),
                         child: LinearProgressIndicator(
                           value: fraction,
-                          backgroundColor: Colors.grey.shade200,
+                          backgroundColor: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest,
                           valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.teal.shade300),
+                              Theme.of(context)
+                                  .colorScheme
+                                  .primary
+                                  .withValues(alpha: 0.72)),
                           minHeight: 8,
                         ),
                       ),
@@ -367,10 +384,8 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
-        padding: EdgeInsets.all(3.w),
+        padding: const EdgeInsets.all(AppTheme.spaceLarge),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -381,7 +396,9 @@ class _StatCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title,
-                    style: TextStyle(fontSize: 10.sp, color: Colors.grey),
+                    style: TextStyle(
+                        fontSize: 10.sp,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -436,7 +453,9 @@ class _StatusChip extends StatelessWidget {
         SizedBox(height: 0.5.h),
         Text(
           label,
-          style: TextStyle(fontSize: 10.sp, color: Colors.grey),
+          style: TextStyle(
+              fontSize: 10.sp,
+              color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ],
     );

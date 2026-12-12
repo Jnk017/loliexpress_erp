@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
+
+import '../../../theme/app_theme.dart';
+import 'user_role_visuals.dart';
+
+enum _UserAction { resetPassword, toggleStatus }
 
 class UserCardWidget extends StatelessWidget {
-  final Map<String, dynamic> user;
-  final VoidCallback onEdit;
-  final VoidCallback onToggleStatus;
-  final VoidCallback onResetPassword;
-
   const UserCardWidget({
     super.key,
     required this.user,
@@ -15,218 +14,136 @@ class UserCardWidget extends StatelessWidget {
     required this.onResetPassword,
   });
 
-  Color _getRoleColor(String role) {
-    switch (role.toUpperCase()) {
-      case 'ADMIN':
-        return Colors.red;
-      case 'SALES_REP':
-        return Colors.blue;
-      case 'WAREHOUSE_STAFF':
-        return Colors.orange;
-      case 'B2B_CUSTOMER':
-        return Colors.green;
-      default:
-        return Colors.grey;
-    }
-  }
-
-  String _formatRole(String role) {
-    return role.replaceAll('_', ' ').toUpperCase();
-  }
+  final Map<String, dynamic> user;
+  final VoidCallback onEdit;
+  final VoidCallback onToggleStatus;
+  final VoidCallback onResetPassword;
 
   @override
   Widget build(BuildContext context) {
-    final isActive = user['is_active'] ?? true;
-    final roleColor = _getRoleColor(user['role'] ?? '');
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isActive = user['is_active'] != false;
+    final role = user['role']?.toString() ?? '';
+    final avatar = user['avatar_url'] as String?;
+    final contacts = [
+      if (user['phone'] case final String phone when phone.trim().isNotEmpty)
+        (Icons.phone_outlined, phone),
+      if (user['company_name'] case final String company
+          when company.trim().isNotEmpty)
+        (Icons.business_outlined, company),
+    ];
+    final avatarFallback =
+        Icon(Icons.person_outline, color: colors.onSurface, size: 21);
 
     return Card(
-      margin: EdgeInsets.only(bottom: 2.h),
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12.0),
-      ),
-      child: InkWell(
-        onTap: onEdit,
-        borderRadius: BorderRadius.circular(12.0),
-        child: Padding(
-          padding: EdgeInsets.all(3.w),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 25.0,
-                    backgroundColor: roleColor.withAlpha(51),
-                    child: user['avatar_url'] != null
-                        ? ClipOval(
-                            child: Image.network(
-                              user['avatar_url'],
-                              width: 50.0,
-                              height: 50.0,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) =>
-                                  Icon(Icons.person,
-                                      size: 30.0, color: roleColor),
-                            ),
-                          )
-                        : Icon(Icons.person, size: 30.0, color: roleColor),
-                  ),
-                  SizedBox(width: 3.w),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user['full_name'] ?? 'Unknown',
-                          style: TextStyle(
-                            fontSize: 16.sp,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.black87,
+      margin: const EdgeInsets.only(bottom: AppTheme.spaceMedium),
+      child: Padding(
+        padding: const EdgeInsets.all(AppTheme.spaceLarge),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: colors.surfaceContainerHighest,
+                  child: avatar == null || avatar.isEmpty
+                      ? avatarFallback
+                      : ClipOval(
+                          child: Image.network(
+                            avatar,
+                            width: 40,
+                            height: 40,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) =>
+                                avatarFallback,
                           ),
-                          overflow: TextOverflow.ellipsis,
                         ),
-                        SizedBox(height: 0.5.h),
-                        Text(
-                          user['email'] ?? '',
-                          style: TextStyle(
-                            fontSize: 12.sp,
-                            color: Colors.grey[600],
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
+                ),
+                const SizedBox(width: AppTheme.spaceMedium),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(user['full_name']?.toString() ?? 'Utilisateur',
+                          style: theme.textTheme.titleMedium),
+                      Text(user['email']?.toString() ?? '',
+                          style: theme.textTheme.bodySmall, softWrap: true),
+                    ],
                   ),
-                  Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 2.w,
-                      vertical: 0.5.h,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isActive ? Colors.green : Colors.red,
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
-                    child: Text(
-                      isActive ? 'Active' : 'Inactive',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 10.sp,
-                        fontWeight: FontWeight.w600,
+                ),
+                IconButton(
+                  tooltip: 'Modifier',
+                  icon: const Icon(Icons.edit_outlined, size: 20),
+                  onPressed: onEdit,
+                ),
+                PopupMenuButton<_UserAction>(
+                  tooltip: 'Options du compte',
+                  icon: const Icon(Icons.more_vert, size: 20),
+                  onSelected: (action) => switch (action) {
+                    _UserAction.resetPassword => onResetPassword(),
+                    _UserAction.toggleStatus => onToggleStatus(),
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(
+                      value: _UserAction.resetPassword,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.lock_reset_outlined),
+                        title: Text('Réinitialiser le mot de passe'),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              SizedBox(height: 2.h),
-              Row(
-                children: [
-                  Icon(Icons.badge_outlined,
-                      size: 16.0, color: Colors.grey[600]),
-                  SizedBox(width: 1.w),
-                  Text(
-                    _formatRole(user['role'] ?? ''),
-                    style: TextStyle(
-                      fontSize: 12.sp,
-                      color: roleColor,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (user['phone'] != null) ...[
-                    SizedBox(width: 4.w),
-                    Icon(Icons.phone_outlined,
-                        size: 16.0, color: Colors.grey[600]),
-                    SizedBox(width: 1.w),
-                    Expanded(
-                      child: Text(
-                        user['phone'],
-                        style: TextStyle(
-                          fontSize: 12.sp,
-                          color: Colors.grey[700],
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              if (user['company_name'] != null) ...[
-                SizedBox(height: 1.h),
-                Row(
-                  children: [
-                    Icon(Icons.business_outlined,
-                        size: 16.0, color: Colors.grey[600]),
-                    SizedBox(width: 1.w),
-                    Expanded(
-                      child: Text(
-                        user['company_name'],
-                        style: TextStyle(
-                          fontSize: 12.sp,
-                          color: Colors.grey[700],
-                        ),
-                        overflow: TextOverflow.ellipsis,
+                    PopupMenuItem(
+                      value: _UserAction.toggleStatus,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(isActive
+                            ? Icons.block
+                            : Icons.check_circle_outline),
+                        title: Text(isActive ? 'Désactiver' : 'Activer'),
                       ),
                     ),
                   ],
                 ),
               ],
-              SizedBox(height: 2.h),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: onEdit,
-                      icon: const Icon(Icons.edit_outlined, size: 16.0),
-                      label: const Text('Edit'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF1976D2),
-                        side: const BorderSide(color: Color(0xFF1976D2)),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8.0),
-                        ),
-                        padding: EdgeInsets.symmetric(vertical: 1.h),
-                      ),
-                    ),
+            ),
+            const SizedBox(height: AppTheme.spaceMedium),
+            Wrap(
+              spacing: AppTheme.spaceMedium,
+              runSpacing: AppTheme.spaceSmall,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (role.isNotEmpty)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.circle, size: 7, color: colors.primary),
+                      const SizedBox(width: AppTheme.spaceSmall),
+                      Flexible(
+                          child: Text(userRoleLabel(role),
+                              style: theme.textTheme.titleSmall)),
+                    ],
                   ),
-                  SizedBox(width: 2.w),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: onResetPassword,
-                      icon: const Icon(Icons.lock_reset, size: 16.0),
-                      label: const Text('Reset'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.orange,
-                        side: const BorderSide(color: Colors.orange),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8.0),
-                        ),
-                        padding: EdgeInsets.symmetric(vertical: 1.h),
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 2.w),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: onToggleStatus,
-                      icon: Icon(
-                        isActive ? Icons.block : Icons.check_circle_outline,
-                        size: 16.0,
-                      ),
-                      label: Text(isActive ? 'Disable' : 'Enable'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isActive ? Colors.red : Colors.green,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8.0),
-                        ),
-                        padding: EdgeInsets.symmetric(vertical: 1.h),
-                      ),
-                    ),
-                  ),
-                ],
+                UserStatusBadge(active: isActive),
+              ],
+            ),
+            for (final (icon, value) in contacts)
+              Padding(
+                padding: const EdgeInsets.only(top: AppTheme.spaceSmall),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 16, color: colors.onSurfaceVariant),
+                    const SizedBox(width: AppTheme.spaceSmall),
+                    Expanded(
+                        child: Text(value, style: theme.textTheme.bodySmall)),
+                  ],
+                ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );

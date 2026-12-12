@@ -1,5 +1,5 @@
+import '../../widgets/master_change_workflow.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../core/app_export.dart';
@@ -191,17 +191,28 @@ class _ProductCatalogState extends State<ProductCatalog> {
     );
   }
 
-  Future<void> _scanBarcode() async {
-    try {
-      HapticFeedback.mediumImpact();
-      Navigator.pushNamed(context, '/barcode-scanner');
-    } catch (e) {
+  bool get _canProposeProduct =>
+      RoleService.instance.hasPermission('stock.manage') ||
+      RoleService.instance.hasPermission('catalog.manage');
+
+  Future<void> _editProduct(Map<String, dynamic> product) async {
+    if (MasterChanges.reviewer) {
+      await _openAddProductDialog(product: product);
+      return;
+    }
+    final submitted = await showMasterRecordEditor(context,
+        entity: 'product',
+        title: 'Modifier le produit',
+        row: product,
+        fields: const {
+          'name': 'Nom',
+          'sku': 'SKU',
+          'barcode': 'Code-barres',
+          'description': 'Description'
+        });
+    if (submitted && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Erreur lors du scan: ${e.toString()}'),
-          backgroundColor: Theme.of(context).colorScheme.error,
-        ),
-      );
+          const SnackBar(content: Text('Demande envoyée pour validation.')));
     }
   }
 
@@ -262,6 +273,7 @@ class _ProductCatalogState extends State<ProductCatalog> {
       'criticalStock':
           product['critical_stock_level'] ?? product['criticalStock'] ?? 0,
       'price': (product['unit_price'] ?? product['price'] ?? 0).toString(),
+      'currency': product['currency'] ?? 'CDF',
       'category': product['product_categories'] is Map
           ? product['product_categories']['name'] ?? 'Non classé'
           : 'Non classé',
@@ -337,7 +349,6 @@ class _ProductCatalogState extends State<ProductCatalog> {
           SearchBarWidget(
             controller: _searchController,
             onChanged: _onSearchChanged,
-            onScanBarcode: _scanBarcode,
             onFilter: _showFilterBottomSheet,
           ),
           Expanded(
@@ -345,89 +356,23 @@ class _ProductCatalogState extends State<ProductCatalog> {
           ),
         ],
       ),
-      floatingActionButton: _isMultiSelectMode ||
-              RoleService.instance.currentRole == UserRole.customer
-          ? null
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FloatingActionButton(
-                  heroTag: 'add_product_fab',
-                  onPressed: () => _openAddProductDialog(),
-                  tooltip: 'Ajouter un produit',
-                  child: CustomIconWidget(
-                    iconName: 'add',
-                    color: colorScheme.onPrimary,
-                    size: 28,
-                  ),
-                ),
-                SizedBox(height: 1.5.h),
-                FloatingActionButton.small(
-                  heroTag: 'scan_barcode_fab',
-                  onPressed: _scanBarcode,
-                  tooltip: 'Scanner code-barres',
-                  child: CustomIconWidget(
-                    iconName: 'qr_code_scanner',
-                    color: colorScheme.onPrimary,
-                    size: 22,
-                  ),
-                ),
-              ],
-            ),
-      bottomNavigationBar: CustomBottomBar(
-        currentIndex: 1,
-        onTap: (index) {
-          switch (index) {
-            case 0:
-              Navigator.pushReplacementNamed(context, '/main-dashboard');
-              break;
-            case 1:
-              break;
-            case 2:
-              Navigator.pushReplacementNamed(
-                  context, '/sales-order-processing');
-              break;
-            case 3:
-              Navigator.pushReplacementNamed(context, '/customer-management');
-              break;
-            case 4:
-              Navigator.pushReplacementNamed(context, '/financial-dashboard');
-              break;
-          }
-        },
-        customItems: const [
-          CustomBottomBarItem(
-            icon: Icons.dashboard_outlined,
-            activeIcon: Icons.dashboard,
-            label: 'Tableau de bord',
-            route: '/main-dashboard',
-          ),
-          CustomBottomBarItem(
-            icon: Icons.inventory_2_outlined,
-            activeIcon: Icons.inventory_2,
-            label: 'Inventaire',
-            route: '/product-catalog',
-          ),
-          CustomBottomBarItem(
-            icon: Icons.shopping_cart_outlined,
-            activeIcon: Icons.shopping_cart,
-            label: 'Commandes',
-            route: '/sales-order-processing',
-          ),
-          CustomBottomBarItem(
-            icon: Icons.people_outline,
-            activeIcon: Icons.people,
-            label: 'Clients',
-            route: '/customer-management',
-          ),
-          CustomBottomBarItem(
-            icon: Icons.analytics_outlined,
-            activeIcon: Icons.analytics,
-            label: 'Rapports',
-            route: '/financial-dashboard',
-          ),
-        ],
-      ),
+      floatingActionButton: !_isMultiSelectMode &&
+              !_isLoading &&
+              !_hasError &&
+              filteredProducts.isNotEmpty &&
+              RoleService.instance.canEditPrices
+          ? FloatingActionButton.extended(
+              heroTag: 'add_product_fab',
+              elevation: 2,
+              highlightElevation: 3,
+              onPressed: _openAddProductDialog,
+              backgroundColor: colorScheme.primary,
+              foregroundColor: colorScheme.onPrimary,
+              icon: const Icon(Icons.add),
+              label: const Text('Ajouter un produit'),
+            )
+          : null,
+      bottomNavigationBar: const CustomBottomBar(currentIndex: 1),
     );
   }
 
@@ -496,7 +441,9 @@ class _ProductCatalogState extends State<ProductCatalog> {
         onActionPressed:
             _searchQuery.isNotEmpty || _currentFilters['category'] != 'Toutes'
                 ? _showFilterBottomSheet
-                : () => _openAddProductDialog(),
+                : RoleService.instance.canEditPrices
+                    ? () => _openAddProductDialog()
+                    : null,
       );
     }
 
@@ -518,13 +465,11 @@ class _ProductCatalogState extends State<ProductCatalog> {
             onTap: () {
               if (_isMultiSelectMode) {
                 _toggleProductSelection(productId);
-              } else if (RoleService.instance.canEditPrices) {
-                _openAddProductDialog(product: product);
+              } else if (_canProposeProduct) {
+                _editProduct(product);
               }
             },
-            onEdit: RoleService.instance.canEditPrices
-                ? () => _openAddProductDialog(product: product)
-                : () {},
+            onEdit: _canProposeProduct ? () => _editProduct(product) : () {},
             onDuplicate: () {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(

@@ -11,6 +11,7 @@ import './widgets/date_range_selector_widget.dart';
 import './widgets/device_fingerprinting_widget.dart';
 import './widgets/filter_panel_widget.dart';
 import './widgets/forensic_timeline_widget.dart';
+import './widgets/forensic_export_dialog_widget.dart';
 import './widgets/ip_geolocation_map_widget.dart';
 
 class AuditLogScreen extends StatefulWidget {
@@ -237,7 +238,7 @@ class _AuditLogScreenState extends State<AuditLogScreen>
       setState(() => _isLoading = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading audit logs: $e')),
+          SnackBar(content: Text('Impossible de terminer l’opération. Réessayez.')),
         );
       }
     }
@@ -377,7 +378,7 @@ class _AuditLogScreenState extends State<AuditLogScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Export failed: $e')),
+          SnackBar(content: Text('Impossible de terminer l’opération. Réessayez.')),
         );
       }
     }
@@ -581,6 +582,14 @@ class _AuditLogScreenState extends State<AuditLogScreen>
             icon: const Icon(Icons.download_rounded),
             onPressed: _filteredLogs.isEmpty ? null : _exportLogs,
             tooltip: 'Export Logs',
+          ),
+          IconButton(
+            icon: const Icon(Icons.file_download_outlined),
+            tooltip: 'Exporter les données d’investigation (JSON)',
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => const ForensicExportDialogWidget(),
+            ),
           ),
           // Add forensic analysis button
           IconButton(

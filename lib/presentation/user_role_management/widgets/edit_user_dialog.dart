@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../../theme/app_theme.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../../services/user_management_service.dart';
@@ -64,7 +66,8 @@ class _EditUserDialogState extends State<EditUserDialog> {
       setState(() => _isLoading = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error updating user: $e')),
+          SnackBar(
+              content: Text('Impossible de terminer l’opération. Réessayez.')),
         );
       }
     }
@@ -72,13 +75,12 @@ class _EditUserDialogState extends State<EditUserDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16.0),
-      ),
       child: SingleChildScrollView(
         child: Padding(
-          padding: EdgeInsets.all(4.w),
+          padding: const EdgeInsets.all(AppTheme.spaceLarge),
           child: Form(
             key: _formKey,
             child: Column(
@@ -87,18 +89,13 @@ class _EditUserDialogState extends State<EditUserDialog> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.edit,
-                        color: Color(0xFF1976D2), size: 28.0),
+                    Icon(Icons.edit_outlined,
+                        color: colors.onSurface, size: 22),
                     SizedBox(width: 2.w),
-                    Text(
-                      'Edit User',
-                      style: TextStyle(
-                        fontSize: 18.sp,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black87,
-                      ),
+                    Expanded(
+                      child: Text('Modifier l’utilisateur',
+                          style: theme.textTheme.titleLarge),
                     ),
-                    const Spacer(),
                     IconButton(
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close),
@@ -109,18 +106,17 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 Container(
                   padding: EdgeInsets.all(2.w),
                   decoration: BoxDecoration(
-                    color: Colors.grey[100],
+                    color: colors.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(8.0),
                   ),
                   child: Row(
                     children: [
                       const Icon(Icons.email_outlined, size: 20.0),
                       SizedBox(width: 2.w),
-                      Text(
-                        widget.user['email'],
-                        style: TextStyle(
-                          fontSize: 13.sp,
-                          color: Colors.grey[700],
+                      Expanded(
+                        child: Text(
+                          widget.user['email'],
+                          style: theme.textTheme.bodyMedium,
                         ),
                       ),
                     ],
@@ -130,11 +126,8 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 TextFormField(
                   controller: _fullNameController,
                   decoration: InputDecoration(
-                    labelText: 'Full Name *',
+                    labelText: 'Nom complet *',
                     prefixIcon: const Icon(Icons.person_outline),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
@@ -147,11 +140,8 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 DropdownButtonFormField<String>(
                   initialValue: _selectedRole,
                   decoration: InputDecoration(
-                    labelText: 'Role *',
+                    labelText: 'Rôle *',
                     prefixIcon: const Icon(Icons.badge_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                   items: const [
                     DropdownMenuItem(value: 'admin', child: Text('Admin')),
@@ -166,8 +156,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
                     DropdownMenuItem(
                         value: 'acheteur', child: Text('Acheteur')),
                     DropdownMenuItem(
-                        value: 'delivery_agent',
-                        child: Text('Delivery Agent')),
+                        value: 'delivery_agent', child: Text('Delivery Agent')),
                     DropdownMenuItem(
                         value: 'b2b_customer', child: Text('B2B Customer')),
                   ],
@@ -179,11 +168,8 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 TextFormField(
                   controller: _phoneController,
                   decoration: InputDecoration(
-                    labelText: 'Phone Number',
+                    labelText: 'Téléphone',
                     prefixIcon: const Icon(Icons.phone_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                   keyboardType: TextInputType.phone,
                 ),
@@ -191,54 +177,32 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 TextFormField(
                   controller: _companyNameController,
                   decoration: InputDecoration(
-                    labelText: 'Company Name',
+                    labelText: 'Société',
                     prefixIcon: const Icon(Icons.business_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                 ),
                 SizedBox(height: 3.h),
-                Row(
+                OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  spacing: AppTheme.spaceSmall,
+                  overflowSpacing: AppTheme.spaceSmall,
                   children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed:
-                            _isLoading ? null : () => Navigator.pop(context),
-                        style: OutlinedButton.styleFrom(
-                          padding: EdgeInsets.symmetric(vertical: 1.5.h),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.0),
-                          ),
-                        ),
-                        child: const Text('Cancel'),
-                      ),
+                    TextButton(
+                      onPressed:
+                          _isLoading ? null : () => Navigator.pop(context),
+                      child: const Text('Annuler'),
                     ),
-                    SizedBox(width: 3.w),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: _isLoading ? null : _updateUser,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF1976D2),
-                          padding: EdgeInsets.symmetric(vertical: 1.5.h),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.0),
-                          ),
-                        ),
-                        child: _isLoading
-                            ? const SizedBox(
-                                height: 20.0,
-                                width: 20.0,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text(
-                                'Update',
-                                style: TextStyle(color: Colors.white),
+                    FilledButton(
+                      onPressed: _isLoading ? null : _updateUser,
+                      child: _isLoading
+                          ? SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(
+                                color: colors.onSurfaceVariant,
+                                strokeWidth: 2,
                               ),
-                      ),
+                            )
+                          : const Text('Enregistrer'),
                     ),
                   ],
                 ),

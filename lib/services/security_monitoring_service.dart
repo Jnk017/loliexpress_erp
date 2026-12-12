@@ -10,10 +10,7 @@ class SecurityMonitoringService {
   /// Trigger all security detection functions
   Future<void> runSecurityChecks() async {
     try {
-      await _supabase.rpc('detect_suspicious_transactions');
-      await _supabase.rpc('detect_unauthorized_access');
-      await _supabase.rpc('detect_inventory_anomalies');
-      await _supabase.rpc('calculate_user_risk_scores');
+      await _supabase.rpc('run_security_checks');
     } catch (e) {
       throw Exception('Failed to run security checks: $e');
     }
@@ -500,6 +497,12 @@ class SecurityMonitoringService {
 
       final config = escalationConfigs.first;
 
+      final primaryAdmin = config['primary_admin'] as Map<String, dynamic>?;
+      final recipientEmail = (primaryAdmin?['email'] as String?)?.trim();
+      if (recipientEmail == null || recipientEmail.isEmpty) {
+        throw StateError('Adresse e-mail d’escalade indisponible');
+      }
+
       // Create escalation record
       await _supabase.from('escalation_history').insert({
         'anomaly_id': incidentId,
@@ -512,6 +515,7 @@ class SecurityMonitoringService {
       // Send notification
       await _supabase.from('notification_queue').insert({
         'recipient_id': config['primary_admin_id'],
+        'recipient_email': recipientEmail,
         'notification_type': 'new_order',
         'subject': 'Incident Escalated: ${incident['title']}',
         'message': escalationReason,

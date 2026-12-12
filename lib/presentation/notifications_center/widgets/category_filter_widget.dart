@@ -1,3 +1,4 @@
+import '../../../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
@@ -67,7 +68,8 @@ class CategoryFilterWidget extends StatelessWidget {
                 ],
               ),
               onSelected: (selected) => onCategorySelected(category),
-              selectedColor: Theme.of(context).colorScheme.primary,
+              selectedColor: AppTheme.loliexpressRed,
+              checkmarkColor: Colors.white,
               backgroundColor: Colors.grey[200],
               labelStyle: TextStyle(
                 color: isSelected ? Colors.white : Colors.grey[700],

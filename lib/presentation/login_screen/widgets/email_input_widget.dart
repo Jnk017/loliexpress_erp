@@ -1,8 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
-
-import '../../../core/app_export.dart';
-import '../../../widgets/custom_icon_widget.dart';
 
 /// Email/username input widget for login screen
 class EmailInputWidget extends StatelessWidget {
@@ -25,31 +21,27 @@ class EmailInputWidget extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Email / Nom d\'utilisateur',
-          style: theme.textTheme.titleSmall?.copyWith(
+          'Email / Nom d’utilisateur',
+          style: theme.textTheme.labelLarge?.copyWith(
             color: theme.colorScheme.onSurface,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
           ),
         ),
-        SizedBox(height: 1.h),
-        TextField(
-          controller: controller,
-          keyboardType: TextInputType.emailAddress,
-          textInputAction: TextInputAction.next,
-          onChanged: onChanged,
-          style: theme.textTheme.bodyMedium,
-          decoration: InputDecoration(
-            hintText: 'Entrez votre email ou nom d\'utilisateur',
-            prefixIcon: Padding(
-              padding: EdgeInsets.all(3.w),
-              child: CustomIconWidget(
-                iconName: 'mail_outline',
-                size: 20,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+        const SizedBox(height: 8),
+        Semantics(
+          label: 'Email / Nom d’utilisateur',
+          child: TextField(
+            controller: controller,
+            autofillHints: const [AutofillHints.username],
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            onChanged: onChanged,
+            style: theme.textTheme.bodyMedium,
+            decoration: InputDecoration(
+              prefixIcon: Icon(Icons.mail_outline, size: 20),
+              errorText: errorText,
+              errorMaxLines: 2,
             ),
-            errorText: errorText,
-            errorMaxLines: 2,
           ),
         ),
       ],

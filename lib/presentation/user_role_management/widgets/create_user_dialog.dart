@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+
+import '../../../theme/app_theme.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../../services/user_management_service.dart';
@@ -12,7 +16,7 @@ class CreateUserDialog extends StatefulWidget {
 
 class _CreateUserDialogState extends State<CreateUserDialog> {
   final _formKey = GlobalKey<FormState>();
-  final UserManagementService _userService = UserManagementService();
+  late final UserManagementService _userService = UserManagementService();
 
   final _emailController = TextEditingController();
   final _fullNameController = TextEditingController();
@@ -21,6 +25,18 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
 
   String _selectedRole = 'sales_rep';
   bool _isLoading = false;
+  bool _useTemporaryPassword = false;
+  final _temporaryPassword = TextEditingController();
+
+  @override
+  void dispose() {
+    _temporaryPassword.dispose();
+    _emailController.dispose();
+    _fullNameController.dispose();
+    _phoneController.dispose();
+    _companyNameController.dispose();
+    super.dispose();
+  }
 
   Future<void> _createUser() async {
     if (!_formKey.currentState!.validate()) return;
@@ -32,6 +48,8 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
         email: _emailController.text.trim(),
         fullName: _fullNameController.text.trim(),
         role: _selectedRole,
+        temporaryPassword:
+            _useTemporaryPassword ? _temporaryPassword.text : null,
         phone: _phoneController.text.trim().isEmpty
             ? null
             : _phoneController.text.trim(),
@@ -43,14 +61,18 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
       if (mounted) {
         Navigator.pop(context, true);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Invitation envoyée avec succès')),
+          SnackBar(
+              content: Text(_useTemporaryPassword
+                  ? 'Compte créé. Le changement du mot de passe sera obligatoire.'
+                  : 'Invitation envoyée avec succès')),
         );
       }
     } catch (e) {
-      setState(() => _isLoading = false);
       if (mounted) {
+        setState(() => _isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error creating user: $e')),
+          SnackBar(
+              content: Text('Impossible de terminer l’opération. Réessayez.')),
         );
       }
     }
@@ -58,13 +80,12 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16.0),
-      ),
       child: SingleChildScrollView(
         child: Padding(
-          padding: EdgeInsets.all(4.w),
+          padding: const EdgeInsets.all(AppTheme.spaceLarge),
           child: Form(
             key: _formKey,
             child: Column(
@@ -73,18 +94,15 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.person_add,
-                        color: Color(0xFF1976D2), size: 28.0),
+                    Icon(Icons.person_add_outlined,
+                        color: colors.onSurface, size: 22),
                     SizedBox(width: 2.w),
-                    Text(
-                      'Create New User',
-                      style: TextStyle(
-                        fontSize: 18.sp,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black87,
+                    Expanded(
+                      child: Text(
+                        'Créer un utilisateur',
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
-                    const Spacer(),
                     IconButton(
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close),
@@ -95,15 +113,12 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                 TextFormField(
                   controller: _fullNameController,
                   decoration: InputDecoration(
-                    labelText: 'Full Name *',
+                    labelText: 'Nom complet *',
                     prefixIcon: const Icon(Icons.person_outline),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
-                      return 'Full name is required';
+                      return 'Indiquez le nom complet';
                     }
                     return null;
                   },
@@ -112,39 +127,62 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                 TextFormField(
                   controller: _emailController,
                   decoration: InputDecoration(
-                    labelText: 'Email Address *',
+                    labelText: 'Adresse e-mail *',
                     prefixIcon: const Icon(Icons.email_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                   keyboardType: TextInputType.emailAddress,
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
-                      return 'Email is required';
+                      return 'Indiquez l’adresse e-mail';
                     }
                     if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$')
                         .hasMatch(value)) {
-                      return 'Enter a valid email';
+                      return 'Adresse e-mail invalide';
                     }
                     return null;
                   },
                 ),
                 SizedBox(height: 2.h),
-                const Text(
-                  'Un lien sécurisé d’invitation sera envoyé par Supabase. '
-                  'L’utilisateur choisira lui-même son mot de passe.',
-                  style: TextStyle(color: Colors.black54),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Utiliser un mot de passe temporaire'),
+                  value: _useTemporaryPassword,
+                  onChanged: _isLoading
+                      ? null
+                      : (value) => setState(() {
+                            _useTemporaryPassword = value;
+                            _temporaryPassword.clear();
+                          }),
                 ),
+                if (_useTemporaryPassword)
+                  TextFormField(
+                    controller: _temporaryPassword,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: const InputDecoration(
+                      labelText: 'Mot de passe temporaire',
+                      helperText: 'À changer dès la première connexion.',
+                    ),
+                    validator: (value) {
+                      if ((value?.trim().length ?? 0) < 12 ||
+                          utf8.encode(value ?? '').length > 72) {
+                        return 'Entre 12 caractères et 72 octets.';
+                      }
+                      return null;
+                    },
+                  )
+                else
+                  const Text(
+                    'Un lien sécurisé d’invitation sera envoyé par Supabase. '
+                    'L’utilisateur choisira lui-même son mot de passe.',
+                  ),
                 SizedBox(height: 2.h),
                 DropdownButtonFormField<String>(
                   initialValue: _selectedRole,
                   decoration: InputDecoration(
-                    labelText: 'Role *',
+                    labelText: 'Rôle *',
                     prefixIcon: const Icon(Icons.badge_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                   items: const [
                     DropdownMenuItem(
@@ -169,11 +207,8 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                 TextFormField(
                   controller: _phoneController,
                   decoration: InputDecoration(
-                    labelText: 'Phone Number',
+                    labelText: 'Téléphone',
                     prefixIcon: const Icon(Icons.phone_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                   keyboardType: TextInputType.phone,
                 ),
@@ -181,54 +216,32 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                 TextFormField(
                   controller: _companyNameController,
                   decoration: InputDecoration(
-                    labelText: 'Company Name',
+                    labelText: 'Entreprise',
                     prefixIcon: const Icon(Icons.business_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
                   ),
                 ),
                 SizedBox(height: 3.h),
-                Row(
+                OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  spacing: AppTheme.spaceSmall,
+                  overflowSpacing: AppTheme.spaceSmall,
                   children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed:
-                            _isLoading ? null : () => Navigator.pop(context),
-                        style: OutlinedButton.styleFrom(
-                          padding: EdgeInsets.symmetric(vertical: 1.5.h),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.0),
-                          ),
-                        ),
-                        child: const Text('Cancel'),
-                      ),
+                    TextButton(
+                      onPressed:
+                          _isLoading ? null : () => Navigator.pop(context),
+                      child: const Text('Annuler'),
                     ),
-                    SizedBox(width: 3.w),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: _isLoading ? null : _createUser,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF1976D2),
-                          padding: EdgeInsets.symmetric(vertical: 1.5.h),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.0),
-                          ),
-                        ),
-                        child: _isLoading
-                            ? const SizedBox(
-                                height: 20.0,
-                                width: 20.0,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text(
-                                'Create User',
-                                style: TextStyle(color: Colors.white),
+                    FilledButton(
+                      onPressed: _isLoading ? null : _createUser,
+                      child: _isLoading
+                          ? SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(
+                                color: colors.onSurfaceVariant,
+                                strokeWidth: 2,
                               ),
-                      ),
+                            )
+                          : const Text('Créer'),
                     ),
                   ],
                 ),
@@ -238,14 +251,5 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
         ),
       ),
     );
-  }
-
-  @override
-  void dispose() {
-    _emailController.dispose();
-    _fullNameController.dispose();
-    _phoneController.dispose();
-    _companyNameController.dispose();
-    super.dispose();
   }
 }

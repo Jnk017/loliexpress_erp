@@ -1,14 +1,33 @@
+import '../../widgets/master_change_workflow.dart';
+import '../../widgets/session_account_action.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
+
+import '../../widgets/screen_state_view.dart';
+import '../../widgets/create_reference_form.dart';
+import '../../widgets/treasury_account_picker.dart';
+import '../supplier_rebates/supplier_rebates_screen.dart';
 import 'package:sizer/sizer.dart';
 import 'package:intl/intl.dart';
 
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../core/request_id.dart';
+import '../../theme/app_theme.dart';
+import '../../services/company_settings_service.dart';
+import '../../services/delivery_service.dart';
+import '../../services/document_service.dart';
 import '../../services/purchase_service.dart';
-import '../../services/product_service.dart';
+import '../../services/role_service.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../../widgets/custom_bottom_bar.dart';
+import '../../widgets/role_workspace_panel.dart';
 
 class PurchasesScreen extends StatefulWidget {
-  const PurchasesScreen({super.key});
+  const PurchasesScreen({super.key, this.receiptsOnly = false});
+
+  final bool receiptsOnly;
 
   @override
   State<PurchasesScreen> createState() => _PurchasesScreenState();
@@ -20,6 +39,12 @@ class _PurchasesScreenState extends State<PurchasesScreen>
   bool _isLoading = false;
   List<Map<String, dynamic>> _purchases = [];
   String? _errorMessage;
+  bool get _canCreatePurchase => const [UserRole.admin, UserRole.acheteur]
+      .contains(RoleService.instance.currentRole);
+
+  bool get _showReceiptsOnly =>
+      widget.receiptsOnly ||
+      RoleService.instance.currentRole == UserRole.warehouseStaff;
 
   final List<String> _statusTabs = ['Tous', 'En attente', 'Reçus'];
 
@@ -62,9 +87,10 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     });
 
     try {
-      final purchases = await PurchaseService.instance.getPurchases(
-        status: _getStatusFilter(),
-      );
+      final service = PurchaseService.instance;
+      final purchases = _showReceiptsOnly
+          ? await service.getWarehouseReceiptQueue()
+          : await service.getPurchases(status: _getStatusFilter());
       if (!mounted) return;
       setState(() {
         _purchases = purchases;
@@ -73,7 +99,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = 'Impossible de charger les achats.';
         _isLoading = false;
       });
     }
@@ -131,25 +157,494 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     }
   }
 
-  void _showCreatePurchaseDialog() {
-    showDialog(
+  Future<void> _showCreatePurchaseDialog() async {
+    await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => const _CreatePurchaseDialog(),
-    ).then((result) {
-      if (result == true) {
-        _loadPurchases();
+    );
+    if (mounted) await _loadPurchases();
+  }
+
+  Future<void> _openPurchaseOperations(Map<String, dynamic> purchase) async {
+    final client = Supabase.instance.client;
+    final userId = client.auth.currentUser?.id;
+    if (userId == null) return;
+    final service = PurchaseService.instance;
+    try {
+      final profile = await client
+          .from('user_profiles')
+          .select('role,is_active,must_change_password')
+          .eq('id', userId)
+          .maybeSingle();
+      if (!mounted ||
+          profile == null ||
+          profile['is_active'] != true ||
+          profile['must_change_password'] != false) {
+        return;
       }
-    });
+      final role = profile['role'];
+      final purchaseId = purchase['id'] as String;
+      final detail = await service.getPurchaseById(purchaseId);
+      if (!mounted || detail == null) return;
+      final lines =
+          List<Map<String, dynamic>>.from(detail['purchase_items'] as List);
+      final bills =
+          List<Map<String, dynamic>>.from(detail['supplier_bills'] as List);
+      final currency = detail['currency'] as String;
+      final canReceive =
+          const ['admin', 'acheteur', 'warehouse_staff'].contains(role) &&
+              const ['pending', 'partial'].contains(detail['status']);
+      final canBill = const ['admin', 'acheteur', 'comptable'].contains(role) &&
+          detail['status'] != 'cancelled';
+      final canPay = const ['admin', 'comptable'].contains(role) &&
+          detail['status'] != 'cancelled';
+      final canReadProof =
+          const ['admin', 'acheteur', 'comptable'].contains(role);
+      final canAttachProof = const ['admin', 'acheteur'].contains(role);
+      if (!canReceive && !canBill && !canPay && !canReadProof) return;
+      final actions = [
+        if (canReadProof)
+          (
+            'documents',
+            Icons.description_outlined,
+            'Consulter les justificatifs'
+          ),
+        if (canAttachProof)
+          ('attach', Icons.attach_file, 'Joindre une facture d’achat'),
+        if (canReceive)
+          ('receive', Icons.inventory_2_outlined, 'Réceptionner des articles'),
+        if (canBill)
+          (
+            'bill',
+            Icons.receipt_long_outlined,
+            'Enregistrer une facture fournisseur'
+          ),
+        if (canPay)
+          ('pay', Icons.payments_outlined, 'Enregistrer un règlement'),
+      ];
+      final operation = await showModalBottomSheet<String>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (sheetContext) => SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.75),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Text(
+                    'Achat ${detail['purchase_number']}',
+                    style: Theme.of(sheetContext).textTheme.titleLarge,
+                  ),
+                ),
+                for (var index = 0; index < actions.length; index++) ...[
+                  if (index > 0) const Divider(height: 1),
+                  ListTile(
+                    leading: Icon(actions[index].$2),
+                    title: Text(actions[index].$3),
+                    onTap: () => Navigator.pop(sheetContext, actions[index].$1),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+      if (!mounted || operation == null) return;
+
+      if (operation == 'documents') {
+        await _showPurchaseDocuments(purchaseId);
+      } else if (operation == 'attach') {
+        final file = await _pickPurchaseProof();
+        if (!mounted || file == null) return;
+        await _uploadPurchaseProof(purchaseId, file);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Facture jointe à l’achat.')),
+          );
+        }
+      } else if (operation == 'receive') {
+        final line = await _choosePurchaseRow(
+          'Article à réceptionner',
+          lines.where((row) =>
+              (row['quantity'] as int) >
+              (row['received_quantity'] as int? ?? 0)),
+          (row) =>
+              "${row['products']?['name'] ?? 'Article'} · ${_receiptQuantityLabel(row, (row['quantity'] as int) - (row['received_quantity'] as int? ?? 0))}",
+        );
+        if (!mounted || line == null) return;
+        final warehouses = await DeliveryService.instance.getActiveWarehouses(
+          stockPurpose: detail['stock_purpose'] as String? ?? 'resale',
+        );
+        if (!mounted) return;
+        final warehouse = await _choosePurchaseRow(
+          'Entrepôt de réception',
+          warehouses,
+          (row) => row['name'] as String,
+          emptyMessage: 'Aucun entrepôt actif ne peut recevoir cet achat.',
+        );
+        if (!mounted || warehouse == null) return;
+        final requestId = newRequestId();
+        await _submitPurchaseOperation(
+            'Réception physique', [_receiptInputLabel(line)], (values) async {
+          final quantity = int.tryParse(values.single);
+          if (quantity == null || quantity <= 0) {
+            throw const FormatException('Quantité invalide');
+          }
+          await service.receivePurchaseItem(
+            purchaseItemId: line['id'] as String,
+            warehouseId: warehouse['id'] as String,
+            quantity: quantity,
+            requestId: requestId,
+          );
+        });
+      } else if (operation == 'bill') {
+        await _submitPurchaseOperation('Facture fournisseur', [
+          'Numéro de facture',
+          'Date de facture (AAAA-MM-JJ)',
+          'Échéance (AAAA-MM-JJ)',
+          'Marchandises HT hors livraison ($currency)',
+          'Livraison HT ($currency, 0 si aucune)',
+          'Total TTC ($currency)',
+        ], (values) async {
+          for (final index in [1, 2]) {
+            final date = DateTime.tryParse(values[index]);
+            if (date == null ||
+                DateFormat('yyyy-MM-dd').format(date) != values[index]) {
+              throw const FormatException(
+                  'Saisissez les dates au format AAAA-MM-JJ.');
+            }
+          }
+          final goods = double.tryParse(values[3].replaceAll(',', '.'));
+          final delivery = double.tryParse(values[4].replaceAll(',', '.'));
+          if (goods == null ||
+              delivery == null ||
+              !goods.isFinite ||
+              !delivery.isFinite ||
+              goods < 0 ||
+              delivery < 0) {
+            throw const FormatException(
+                'Indiquez les montants HT, ou 0 si aucun.');
+          }
+          await service.registerSupplierBill(
+            purchaseId: purchaseId,
+            billNumber: values[0],
+            invoiceDate: values[1],
+            dueDate: values[2],
+            merchandiseNet: goods,
+            deliveryNet: delivery,
+            amount: _readOperationAmount(values[5]),
+          );
+        });
+      } else {
+        final bill = await _choosePurchaseRow(
+          'Facture à régler',
+          bills.where(
+              (row) => (row['amount'] as num) > (row['amount_paid'] as num)),
+          (row) =>
+              "${row['bill_number']} · ${(row['amount'] as num) - (row['amount_paid'] as num)} ${row['currency']}",
+        );
+        if (!mounted || bill == null) return;
+        final requestId = newRequestId();
+        final account = await pickTreasuryAccount(
+            context, bill['currency'] as String,
+            incoming: false, includeMobileMoney: true);
+        if (!mounted || account == null) return;
+        await _submitPurchaseOperation(
+          'Règlement fournisseur',
+          ['Montant (${bill['currency']})', 'Référence du règlement'],
+          (values) => service.recordSupplierBillPayment(
+            billId: bill['id'] as String,
+            amount: _readOperationAmount(values[0]),
+            currency: bill['currency'] as String,
+            reference: values[1],
+            requestId: requestId,
+            accountKind: account.kind,
+            paymentMethod: account.method,
+            accountId: account.id,
+          ),
+        );
+      }
+      if (mounted) await _loadPurchases();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Opération fournisseur indisponible.')),
+      );
+    }
+  }
+
+  Future<void> _showPurchaseDocuments(String purchaseId) async {
+    final service = DocumentService();
+    final files = await service.getPurchaseDocuments(purchaseId);
+    if (!mounted) return;
+    final file = await _choosePurchaseRow(
+      'Justificatifs de l’achat',
+      files,
+      (row) => row['file_name'] as String,
+    );
+    if (file == null || !mounted) return;
+    final url = await service.getDocumentUrl(file['file_path'] as String);
+    if (!mounted) return;
+    if (!await launchUrl(Uri.parse(url),
+        mode: LaunchMode.externalApplication)) {
+      throw StateError('Application indisponible');
+    }
+  }
+
+  double _readOperationAmount(String value) {
+    final text = value.replaceAll(',', '.');
+    if (!RegExp(r'^\d{1,10}(\.\d{1,2})?$').hasMatch(text)) {
+      throw const FormatException('Montant invalide');
+    }
+    final amount = double.parse(text);
+    if (amount <= 0) throw const FormatException('Montant invalide');
+    return amount;
+  }
+
+  Future<Map<String, dynamic>?> _choosePurchaseRow(
+    String title,
+    Iterable<Map<String, dynamic>> rows,
+    String Function(Map<String, dynamic>) label, {
+    String emptyMessage = 'Aucun élément disponible.',
+  }) {
+    return showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(title),
+        children: [
+          if (rows.isEmpty)
+            ScreenStateView(
+              icon: Icons.inventory_2_outlined,
+              message: emptyMessage,
+              actionLabel: 'Fermer',
+              onAction: () => Navigator.pop(context),
+            ),
+          for (final row in rows)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, row),
+              child: Text(label(row)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _submitPurchaseOperation(String title, List<String> fields,
+      Future<void> Function(List<String>) submit) async {
+    final values = List<String>.filled(fields.length, '');
+    var busy = false;
+    var submitted = false;
+    String? error;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => StatefulBuilder(
+        builder: (dialogContext, update) => PopScope(
+          canPop: !busy,
+          child: AlertDialog(
+            title: Text(title),
+            content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                for (var index = 0; index < fields.length; index++)
+                  TextField(
+                      enabled: !submitted,
+                      decoration: InputDecoration(labelText: fields[index]),
+                      onChanged: (value) => values[index] = value.trim()),
+                if (error != null) Text(error!),
+              ]),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: busy ? null : () => Navigator.pop(dialogContext),
+                  child: const Text('Fermer')),
+              FilledButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        if (values.any((value) => value.isEmpty)) {
+                          update(() => error = 'Tous les champs sont requis.');
+                          return;
+                        }
+                        update(() {
+                          busy = true;
+                          error = null;
+                        });
+                        try {
+                          await submit(values);
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                        } on FormatException catch (e) {
+                          if (dialogContext.mounted) {
+                            update(() {
+                              busy = false;
+                              error = e.message;
+                            });
+                          }
+                        } on PostgrestException catch (e) {
+                          if (dialogContext.mounted) {
+                            update(() {
+                              busy = false;
+                              error = switch (e.code) {
+                                'P4301' =>
+                                  'L’entrepôt ne correspond pas à la destination de l’achat.',
+                                'P4202' =>
+                                  'Rapprochez le solde et le journal de cet entrepôt avant la réception.',
+                                'P4204' =>
+                                  'La quantité convertie dépasse la capacité du stock.',
+                                _ =>
+                                  'Opération non confirmée. Vérifiez les données.',
+                              };
+                            });
+                          }
+                        } catch (_) {
+                          if (dialogContext.mounted) {
+                            update(() {
+                              busy = false;
+                              submitted = true;
+                              error =
+                                  'Opération non confirmée. Réessayez ou vérifiez les données.';
+                            });
+                          }
+                        }
+                      },
+                child: Text(submitted ? 'Réessayer' : 'Enregistrer'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _receiptInputLabel(Map<String, dynamic> line) {
+    final unit = line['purchase_unit'] as String?;
+    return unit == null ? 'Quantité reçue' : 'Quantité reçue ($unit)';
+  }
+
+  String _receiptQuantityLabel(Map<String, dynamic> line, int remaining) {
+    final unit = line['purchase_unit'] as String?;
+    final stockUnit = line['stock_unit'] as String?;
+    final factor = line['base_units_per_purchase_unit'] as int? ?? 1;
+    if (unit == null) return '$remaining restant(s)';
+    if (factor == 1 && unit == stockUnit) return '$remaining $unit restant(s)';
+    return '$remaining $unit restant(s) · ${remaining * factor} $stockUnit';
+  }
+
+  Future<void> _receiveWarehouseLine(Map<String, dynamic> line) async {
+    try {
+      final warehouses = await DeliveryService.instance.getActiveWarehouses(
+        stockPurpose: line['stock_purpose'] as String? ?? 'resale',
+      );
+      if (!mounted) return;
+      final warehouse = await _choosePurchaseRow(
+        'Entrepôt de réception',
+        warehouses,
+        (row) => row['name'] as String,
+        emptyMessage: 'Aucun entrepôt actif ne peut recevoir cet article.',
+      );
+      if (!mounted || warehouse == null) return;
+      final requestId = newRequestId();
+      await _submitPurchaseOperation(
+        'Réception physique',
+        [_receiptInputLabel(line)],
+        (values) async {
+          final quantity = int.tryParse(values.single);
+          final remaining = line['remaining_quantity'] as int;
+          if (quantity == null || quantity < 1 || quantity > remaining) {
+            throw FormatException('Saisissez une quantité de 1 à $remaining.');
+          }
+          await PurchaseService.instance.receivePurchaseItem(
+            purchaseItemId: line['purchase_item_id'] as String,
+            warehouseId: warehouse['id'] as String,
+            quantity: quantity,
+            requestId: requestId,
+          );
+        },
+      );
+      if (mounted) await _loadPurchases();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Impossible de préparer la réception.')),
+      );
+    }
+  }
+
+  Widget _buildWarehouseReceiptQueue() {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Réception des marchandises'),
+        actions: [
+          const SessionAccountAction(),
+          IconButton(
+            tooltip: 'Actualiser',
+            onPressed: _isLoading ? null : _loadPurchases,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : _errorMessage != null
+                ? ScreenStateView.error(
+                    message: _errorMessage!, onAction: _loadPurchases)
+                : _purchases.isEmpty
+                    ? ScreenStateView(
+                        icon: Icons.inventory_2_outlined,
+                        title: 'Aucun article à réceptionner',
+                        message:
+                            'Les achats en attente de réception apparaîtront ici.',
+                        actionLabel: 'Actualiser',
+                        onAction: _loadPurchases,
+                      )
+                    : ListView(
+                        children: [
+                          for (final line in _purchases)
+                            ListTile(
+                              title: Text(line['product_name'] as String),
+                              subtitle: Text(
+                                '${line['purchase_number']} · '
+                                '${_receiptQuantityLabel(line, line['remaining_quantity'] as int)}',
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => _receiveWarehouseLine(line),
+                            ),
+                        ],
+                      ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_showReceiptsOnly) return _buildWarehouseReceiptQueue();
     final theme = Theme.of(context);
 
     return Scaffold(
       appBar: CustomAppBar(
         title: 'Achats',
+        root: true,
         actions: [
+          if (const [UserRole.admin, UserRole.comptable]
+              .contains(RoleService.instance.currentRole))
+            IconButton(
+              tooltip: 'Ristournes fournisseurs',
+              icon: const Icon(Icons.payments_outlined),
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                    builder: (_) => const SupplierRebatesScreen()),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadPurchases,
@@ -159,12 +654,14 @@ class _PurchasesScreenState extends State<PurchasesScreen>
       ),
       body: Column(
         children: [
+          if (RoleService.instance.currentRole == UserRole.acheteur)
+            RoleWorkspacePanel(onNewPurchase: _showCreatePurchaseDialog),
           Container(
             color: theme.cardColor,
             child: TabBar(
               controller: _tabController,
               labelColor: theme.primaryColor,
-              unselectedLabelColor: Colors.grey,
+              unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
               indicatorColor: theme.primaryColor,
               tabs: _statusTabs.map((t) => Tab(text: t)).toList(),
             ),
@@ -177,11 +674,13 @@ class _PurchasesScreenState extends State<PurchasesScreen>
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showCreatePurchaseDialog,
-        tooltip: 'Nouvel achat',
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: _canCreatePurchase
+          ? FloatingActionButton(
+              onPressed: _showCreatePurchaseDialog,
+              tooltip: 'Nouvel achat',
+              child: const Icon(Icons.add),
+            )
+          : null,
       bottomNavigationBar: const CustomBottomBar(currentIndex: 0),
     );
   }
@@ -192,55 +691,28 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     }
 
     if (_errorMessage != null) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.all(4.w),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.error_outline, size: 48, color: Colors.red.shade300),
-              SizedBox(height: 2.h),
-              Text(
-                'Erreur de chargement',
-                style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 1.h),
-              Text(
-                _errorMessage!,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.sp, color: Colors.grey),
-              ),
-              SizedBox(height: 2.h),
-              ElevatedButton.icon(
-                onPressed: _loadPurchases,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Réessayer'),
-              ),
-            ],
-          ),
-        ),
+      return ScreenStateView.error(
+        message: 'Impossible de charger les achats.',
+        onAction: _loadPurchases,
       );
     }
 
     if (_purchases.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.shopping_bag_outlined,
-                size: 64, color: Colors.grey.shade400),
-            SizedBox(height: 2.h),
-            Text(
-              'Aucun achat trouvé',
-              style: TextStyle(fontSize: 14.sp, color: Colors.grey),
-            ),
-          ],
-        ),
+      return ScreenStateView(
+        icon: Icons.shopping_bag_outlined,
+        message: 'Aucun achat trouvé.',
+        actionLabel: 'Nouvel achat',
+        onAction: _canCreatePurchase ? _showCreatePurchaseDialog : null,
       );
     }
 
     return ListView.builder(
-      padding: EdgeInsets.all(3.w),
+      padding: EdgeInsets.fromLTRB(
+          3.w,
+          3.w,
+          3.w,
+          (_canCreatePurchase ? 88 : 24) +
+              MediaQuery.paddingOf(context).bottom),
       itemCount: _purchases.length,
       itemBuilder: (context, index) => _buildPurchaseCard(_purchases[index]),
     );
@@ -267,7 +739,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     }
 
     final formattedAmount = NumberFormat.currency(
-      symbol: currency == 'USD' ? '\$' : 'FC ',
+      symbol: '$currency ',
       decimalDigits: currency == 'USD' ? 2 : 0,
     ).format(totalAmount);
 
@@ -335,6 +807,10 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                 ),
               ],
             ),
+            TextButton(
+              onPressed: () => _openPurchaseOperations(purchase),
+              child: const Text('Réception, facture et règlement'),
+            ),
             SizedBox(height: 1.h),
             Row(
               children: [
@@ -366,6 +842,35 @@ class _PurchasesScreenState extends State<PurchasesScreen>
   }
 }
 
+Future<PlatformFile?> _pickPurchaseProof() async {
+  final result = await FilePicker.platform.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+    withData: true,
+  );
+  final file = result?.files.single;
+  if (file == null) return null;
+  final bytes = file.bytes;
+  if (bytes == null ||
+      bytes.isEmpty ||
+      bytes.length > 5 * 1024 * 1024 ||
+      !const ['pdf', 'jpg', 'jpeg', 'png', 'webp']
+          .contains(file.extension?.toLowerCase())) {
+    throw const FormatException('Justificatif invalide');
+  }
+  return file;
+}
+
+Future<void> _uploadPurchaseProof(String id, PlatformFile file) async {
+  await DocumentService().uploadDocumentBytes(
+    entityType: 'purchase_order',
+    entityId: id,
+    fileName: file.name,
+    bytes: file.bytes!,
+    description: 'Facture d’achat',
+  );
+}
+
 class _CreatePurchaseDialog extends StatefulWidget {
   const _CreatePurchaseDialog();
 
@@ -377,37 +882,146 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
   bool _isLoading = false;
   bool _isSubmitting = false;
   List<Map<String, dynamic>> _suppliers = [];
-  List<Map<String, dynamic>> _products = [];
+  List<Map<String, dynamic>> _catalogue = [];
+  List<Map<String, dynamic>> get _products => _catalogue
+      .where((product) => product['supplier_id'] == _selectedSupplierId)
+      .toList();
+  bool get _canChangeSupplier =>
+      _editing &&
+      _items.every((item) =>
+          item.productId == null && item.quantity == 0 && item.unitCost == 0);
   String? _selectedSupplierId;
   String _selectedCurrency = 'CDF';
-  final List<_PurchaseItem> _items = [];
+  String _stockPurpose = 'resale';
+  bool _currencySelected = false;
+  final List<_PurchaseItem> _items = [_PurchaseItem()];
+  PlatformFile? _proof;
+  String? _savedPurchaseId;
+  String? _formError;
+  bool _lookupFailed = false;
+
+  bool get _editing => !_isSubmitting && _savedPurchaseId == null;
 
   @override
   void initState() {
     super.initState();
     _loadData();
+    _loadDefaultCurrency();
   }
 
   Future<void> _loadData() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _lookupFailed = false;
+    });
     try {
       final results = await Future.wait([
         PurchaseService.instance.getSuppliers(),
-        ProductService.instance.getProducts(),
+        PurchaseService.instance.getProcurementProductChoices(),
       ]);
       if (!mounted) return;
       setState(() {
-        _suppliers = results[0];
-        _products = results[1];
-        _isLoading = false;
+        _suppliers =
+            results[0].where((row) => row['is_active'] == true).toList();
+        _catalogue = results[1];
+        if (!_editing) return;
+        if (!_suppliers.any((row) => row['id'] == _selectedSupplierId)) {
+          _selectedSupplierId = null;
+        }
+        final available = {for (final product in _products) product['id']};
+        final previousCount = _items.length;
+        _items.removeWhere((item) =>
+            item.productId != null && !available.contains(item.productId));
+        if (_items.length != previousCount) {
+          _formError =
+              'Certaines références ne sont plus disponibles chez ce fournisseur.';
+        }
+        if (_items.isEmpty) _items.add(_PurchaseItem());
       });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erreur chargement données: $e')),
-      );
+    } catch (_) {
+      if (mounted) setState(() => _lookupFailed = true);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  Future<void> _loadDefaultCurrency() async {
+    try {
+      final settings = await const CompanySettingsService().load();
+      if (mounted &&
+          _editing &&
+          !_currencySelected &&
+          settings['default_currency'] == 'USD') {
+        setState(() => _selectedCurrency = 'USD');
+      }
+    } catch (_) {
+      // Reference lists are independent of the company currency preference.
+    }
+  }
+
+  Future<void> _selectProof() async {
+    try {
+      final file = await _pickPurchaseProof();
+      if (mounted && file != null) setState(() => _proof = file);
+    } catch (_) {
+      if (mounted) {
+        setState(() =>
+            _formError = 'Choisissez un PDF ou une image de 5 Mo maximum.');
+      }
+    }
+  }
+
+  Future<void> _createSupplier() async {
+    Map<String, dynamic>? supplier;
+    final created = await showCreateReferenceForm(
+      context,
+      title: 'Nouveau fournisseur',
+      save: (name, address) async {
+        supplier = await PurchaseService.instance.createSupplier({
+          'company_name': name,
+          'address': address,
+          'is_active': true,
+        });
+      },
+    );
+    if (!created || !mounted || supplier == null) return;
+    setState(() {
+      _suppliers = [..._suppliers, supplier!];
+      _selectedSupplierId = supplier!['id'] as String;
+    });
+  }
+
+  Future<void> _editSupplier() async {
+    final supplier =
+        _suppliers.where((row) => row['id'] == _selectedSupplierId).firstOrNull;
+    if (supplier == null) return;
+    Map<String, dynamic>? saved;
+    final submitted = await showMasterRecordEditor(context,
+        entity: 'supplier',
+        title: 'Modifier le fournisseur',
+        row: supplier,
+        fields: const {
+          'company_name': 'Nom',
+          'contact_person': 'Contact',
+          'address': 'Adresse',
+          'phone': 'Téléphone',
+          'email': 'E-mail'
+        }, updateRecord: (patch) async {
+      saved = await PurchaseService.instance
+          .updateSupplier(supplier['id'] as String, patch);
+    });
+    if (!submitted || !mounted) return;
+    if (saved case final row?) {
+      setState(() {
+        _suppliers = _suppliers
+            .map((item) => item['id'] == row['id'] ? row : item)
+            .toList();
+      });
+    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(MasterChanges.reviewer
+            ? 'Fournisseur modifié.'
+            : 'Demande envoyée pour validation.')));
   }
 
   void _addItem() {
@@ -431,187 +1045,361 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
   }
 
   Future<void> _submit() async {
-    if (_selectedSupplierId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Veuillez sélectionner un fournisseur')),
-      );
-      return;
+    if (_isSubmitting || (_savedPurchaseId == null && _lookupFailed)) return;
+    final proof = _proof;
+    if (_savedPurchaseId == null) {
+      if (_selectedSupplierId == null) {
+        setState(() => _formError = 'Sélectionnez un fournisseur.');
+        return;
+      }
+      final available = {for (final product in _products) product['id']};
+      if (_items.isEmpty ||
+          _items.any((item) =>
+              !available.contains(item.productId) ||
+              item.quantity <= 0 ||
+              item.stockQuantity > 2147483647 ||
+              !item.unitCost.isFinite ||
+              item.unitCost <= 0)) {
+        setState(() => _formError =
+            'Renseignez le produit, la quantité et le coût de chaque ligne.');
+        return;
+      }
     }
-    if (_items.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Veuillez ajouter au moins un produit')),
-      );
-      return;
-    }
-
-    final validItems = _items
-        .where((i) => i.productId != null && i.quantity > 0 && i.unitCost > 0)
-        .toList();
-    if (validItems.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Veuillez remplir les détails des produits')),
-      );
-      return;
-    }
-
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _formError = null;
+    });
     try {
-      await PurchaseService.instance.createPurchase(
-        supplierId: _selectedSupplierId!,
-        items: validItems
-            .map((i) => {
-                  'product_id': i.productId!,
-                  'quantity': i.quantity,
-                  'unit_cost': i.unitCost,
-                })
-            .toList(),
-        currency: _selectedCurrency,
-      );
+      if (_savedPurchaseId == null) {
+        final purchase = await PurchaseService.instance.createPurchase(
+          supplierId: _selectedSupplierId!,
+          items: [
+            for (final item in _items)
+              {
+                'product_id': item.productId!,
+                'quantity': item.quantity,
+                'unit_cost': item.unitCost,
+                'purchase_unit': item.purchaseUnit,
+                'base_units_per_purchase_unit': item.packagingFactor,
+              },
+          ],
+          currency: _selectedCurrency,
+          stockPurpose: _stockPurpose,
+        );
+        _savedPurchaseId = purchase['id'] as String;
+      }
+      if (proof != null) await _uploadPurchaseProof(_savedPurchaseId!, proof);
       if (!mounted) return;
       Navigator.of(context).pop(true);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Achat créé avec succès')),
+        const SnackBar(content: Text('Achat enregistré.')),
       );
-    } catch (e) {
+    } on PostgrestException catch (error) {
       if (!mounted) return;
-      setState(() => _isSubmitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erreur: $e')),
-      );
+      setState(() {
+        _isSubmitting = false;
+        _formError = switch (error.code) {
+          'P4201' =>
+            'Une référence ne correspond plus au fournisseur. Rechargez le catalogue.',
+          'P4202' =>
+            'L’unité de stock de ce produit doit être rapprochée avant un nouvel achat.',
+          'P4203' =>
+            'Le conditionnement a changé. Sélectionnez à nouveau le produit.',
+          'P4204' => 'La quantité convertie dépasse la capacité du stock.',
+          _ => _savedPurchaseId == null
+              ? 'L’achat n’a pas pu être enregistré.'
+              : 'L’achat est enregistré. Réessayez de joindre la facture.',
+        };
+      });
+      if (error.code == 'P4201' || error.code == 'P4203') await _loadData();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _formError = _savedPurchaseId == null
+            ? 'L’achat n’a pas pu être enregistré.'
+            : 'L’achat est enregistré. La facture n’a pas été jointe. Réessayez l’envoi.';
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final currencySymbol = _selectedCurrency == 'USD' ? '\$' : 'FC';
-
-    return Dialog(
-      insetPadding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 3.h),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: _isLoading
-          ? SizedBox(
-              height: 30.h,
-              child: const Center(child: CircularProgressIndicator()),
-            )
-          : SingleChildScrollView(
-              padding: EdgeInsets.all(4.w),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Nouvel Achat',
-                    style:
-                        TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(height: 2.h),
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedSupplierId,
-                    decoration: const InputDecoration(
-                      labelText: 'Fournisseur',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.business),
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: Dialog(
+        insetPadding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 3.h),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: _isLoading
+            ? SizedBox(
+                height: 30.h,
+                child: const Center(child: CircularProgressIndicator()),
+              )
+            : SingleChildScrollView(
+                padding: const EdgeInsets.all(AppTheme.spaceSection),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Nouvel achat',
+                      style: theme.textTheme.titleLarge,
                     ),
-                    items: _suppliers
-                        .map((s) => DropdownMenuItem<String>(
-                              value: s['id'] as String,
-                              child: Text(s['company_name'] ?? 'Sans nom'),
-                            ))
-                        .toList(),
-                    onChanged: (v) => setState(() => _selectedSupplierId = v),
-                  ),
-                  SizedBox(height: 2.h),
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedCurrency,
-                    decoration: const InputDecoration(
-                      labelText: 'Devise',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.monetization_on),
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                          value: 'CDF', child: Text('CDF (Franc Congolais)')),
-                      DropdownMenuItem(
-                          value: 'USD', child: Text('USD (Dollar US)')),
-                    ],
-                    onChanged: (v) =>
-                        setState(() => _selectedCurrency = v ?? 'CDF'),
-                  ),
-                  SizedBox(height: 2.h),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Produits',
-                        style: TextStyle(
-                            fontSize: 13.sp, fontWeight: FontWeight.w600),
+                    const SizedBox(height: AppTheme.spaceLarge),
+                    if (_lookupFailed)
+                      TextButton(
+                          onPressed: _editing ? _loadData : null,
+                          child: const Text(
+                              'Réessayer le chargement des références')),
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      key: ValueKey(_selectedSupplierId),
+                      initialValue: _selectedSupplierId,
+                      decoration: const InputDecoration(
+                        labelText: 'Fournisseur',
+                        prefixIcon: Icon(Icons.business),
                       ),
+                      items: _suppliers
+                          .map((s) => DropdownMenuItem<String>(
+                                value: s['id'] as String,
+                                child: Text(s['company_name'] ?? 'Sans nom'),
+                              ))
+                          .toList(),
+                      onChanged: !_canChangeSupplier || _suppliers.isEmpty
+                          ? null
+                          : (value) => setState(() {
+                                _selectedSupplierId = value;
+                                _formError = null;
+                              }),
+                    ),
+                    if (_editing && !_canChangeSupplier)
+                      const Text(
+                          'Retirez les lignes saisies pour changer de fournisseur.'),
+                    if (_suppliers.isEmpty && !_lookupFailed)
+                      const Text(
+                          'Aucun fournisseur actif. Créez un fournisseur pour continuer.'),
+                    if (const [UserRole.admin, UserRole.acheteur]
+                        .contains(RoleService.instance.currentRole))
                       TextButton.icon(
-                        onPressed: _addItem,
-                        icon: const Icon(Icons.add, size: 18),
-                        label: const Text('Ajouter'),
+                        onPressed: _canChangeSupplier ? _createSupplier : null,
+                        icon: const Icon(Icons.person_add_alt),
+                        label: const Text('Nouveau fournisseur'),
                       ),
-                    ],
-                  ),
-                  ..._items.asMap().entries.map((entry) {
-                    final index = entry.key;
-                    final item = entry.value;
-                    return _buildItemRow(item, index);
-                  }),
-                  if (_items.isNotEmpty) ...[
-                    Divider(height: 3.h),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    if (_selectedSupplierId != null &&
+                        RoleService.instance.hasPermission('purchases.manage'))
+                      TextButton.icon(
+                          onPressed: _editSupplier,
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text('Modifier le fournisseur')),
+                    const SizedBox(height: AppTheme.spaceLarge),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(_selectedCurrency),
+                      initialValue: _selectedCurrency,
+                      decoration: const InputDecoration(
+                        labelText: 'Devise',
+                        prefixIcon: Icon(Icons.currency_exchange),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'CDF', child: Text('CDF (franc congolais)')),
+                        DropdownMenuItem(
+                            value: 'USD', child: Text('USD (Dollar US)')),
+                      ],
+                      onChanged: !_editing
+                          ? null
+                          : (v) => setState(() {
+                                _currencySelected = true;
+                                _selectedCurrency = v ?? 'CDF';
+                              }),
+                    ),
+                    const SizedBox(height: AppTheme.spaceLarge),
+                    DropdownButtonFormField<String>(
+                      initialValue: _stockPurpose,
+                      decoration: const InputDecoration(
+                          labelText: 'Destination du stock'),
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'resale', child: Text('Stock de revente')),
+                        DropdownMenuItem(
+                            value: 'kitchen', child: Text('Stock cuisine')),
+                      ],
+                      onChanged: !_editing
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => _stockPurpose = value);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: AppTheme.spaceLarge),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: AppTheme.spaceSmall,
                       children: [
                         Text(
-                          'Total:',
+                          'Produits',
                           style: TextStyle(
-                              fontSize: 14.sp, fontWeight: FontWeight.bold),
+                              fontSize: 13.sp, fontWeight: FontWeight.w600),
                         ),
-                        Text(
-                          '$currencySymbol ${_totalAmount.toStringAsFixed(_selectedCurrency == "USD" ? 2 : 0)}',
-                          style: TextStyle(
-                            fontSize: 14.sp,
-                            fontWeight: FontWeight.bold,
-                            color: theme.primaryColor,
+                        TextButton.icon(
+                          onPressed: _editing && _products.isNotEmpty
+                              ? _addItem
+                              : null,
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('Ajouter un produit'),
+                        ),
+                      ],
+                    ),
+                    if (_products.isEmpty && !_lookupFailed)
+                      Text(_selectedSupplierId == null
+                          ? 'Sélectionnez un fournisseur pour afficher ses produits.'
+                          : 'Aucun produit actif n’est rattaché à ce fournisseur.'),
+                    if (_products.isEmpty && RoleService.instance.canEditPrices)
+                      TextButton(
+                        onPressed: !_editing
+                            ? null
+                            : () async {
+                                await Navigator.pushNamed(
+                                    context, '/product-catalog');
+                                if (mounted) await _loadData();
+                              },
+                        child: const Text('Ouvrir le catalogue'),
+                      ),
+                    if (_products.isNotEmpty || !_editing)
+                      for (final (index, item) in _items.indexed)
+                        _buildItemRow(item, index),
+                    if (_items.isNotEmpty &&
+                        (_products.isNotEmpty || !_editing)) ...[
+                      Divider(height: 3.h),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Total:',
+                            style: TextStyle(
+                                fontSize: 14.sp, fontWeight: FontWeight.bold),
                           ),
+                          Text(
+                            '${_totalAmount.toStringAsFixed(2)} $_selectedCurrency',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontSize: 14.sp,
+                              fontWeight: FontWeight.bold,
+                              color: theme.primaryColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: AppTheme.spaceLarge),
+                    SizedBox(
+                      width: double.infinity,
+                      child: CustomPaint(
+                        painter: _AttachmentBorder(theme.colorScheme.outline),
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: theme.colorScheme.onSurface,
+                            padding: const EdgeInsets.all(AppTheme.spaceLarge),
+                          ),
+                          onPressed: _isSubmitting ? null : _selectProof,
+                          icon: const Icon(Icons.attach_file),
+                          label: Text(_proof == null
+                              ? 'Joindre la facture d’achat'
+                              : 'Remplacer la facture'),
+                        ),
+                      ),
+                    ),
+                    if (_proof case final proof?) ...[
+                      const SizedBox(height: AppTheme.spaceSmall),
+                      Card(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        elevation: 0,
+                        child: ListTile(
+                          leading: Icon(
+                            proof.extension?.toLowerCase() == 'pdf'
+                                ? Icons.picture_as_pdf_outlined
+                                : Icons.image_outlined,
+                          ),
+                          title: Tooltip(
+                            message: proof.name,
+                            child: Text(proof.name,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Retirer la pièce jointe',
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => setState(() {
+                                      _proof = null;
+                                      if (_savedPurchaseId != null) {
+                                        _formError = null;
+                                      }
+                                    }),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: AppTheme.spaceMedium),
+                    if (_formError != null)
+                      Text(_formError!,
+                          style: TextStyle(color: theme.colorScheme.error)),
+                    const SizedBox(height: AppTheme.spaceMedium),
+                    OverflowBar(
+                      alignment: MainAxisAlignment.end,
+                      spacing: AppTheme.spaceSmall,
+                      overflowSpacing: AppTheme.spaceSmall,
+                      children: [
+                        TextButton(
+                          onPressed: _isSubmitting
+                              ? null
+                              : () => Navigator.pop(context),
+                          child: Text(
+                              _savedPurchaseId == null ? 'Annuler' : 'Fermer'),
+                        ),
+                        FilledButton(
+                          onPressed: _isSubmitting ||
+                                  (_lookupFailed && _savedPurchaseId == null)
+                              ? null
+                              : _submit,
+                          child: _isSubmitting
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : Text(_savedPurchaseId == null
+                                  ? 'Créer'
+                                  : _proof == null
+                                      ? 'Terminer'
+                                      : 'Réessayer l’envoi'),
                         ),
                       ],
                     ),
                   ],
-                  SizedBox(height: 2.h),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed:
-                            _isSubmitting ? null : () => Navigator.pop(context),
-                        child: const Text('Annuler'),
-                      ),
-                      SizedBox(width: 2.w),
-                      ElevatedButton(
-                        onPressed: _isSubmitting ? null : _submit,
-                        child: _isSubmitting
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Text('Créer'),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
-            ),
+      ),
     );
   }
 
   Widget _buildItemRow(_PurchaseItem item, int index) {
+    final product =
+        _products.where((row) => row['id'] == item.productId).firstOrNull;
+    final stockUnit = product?['stock_unit'] as String?;
+    final packaging = product?['inventory_packaging'] as Map?;
+    final needsReconciliation =
+        packaging != null && packaging['base_unit'] != stockUnit;
+    final units = <String, int>{
+      if (stockUnit != null) stockUnit: 1,
+      if (packaging?['packages'] case final Map entries)
+        for (final entry in entries.entries)
+          entry.key as String: entry.value as int,
+    };
     return Card(
+      key: ObjectKey(item),
       margin: EdgeInsets.only(bottom: 1.h),
       child: Padding(
         padding: EdgeInsets.all(2.w),
@@ -620,42 +1408,97 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
             Row(
               children: [
                 Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: item.productId,
-                    decoration: const InputDecoration(
-                      labelText: 'Produit',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    isExpanded: true,
-                    items: _products
-                        .map((p) => DropdownMenuItem<String>(
-                              value: p['id'] as String,
-                              child: Text(
-                                p['name'] ?? 'Sans nom',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ))
-                        .toList(),
-                    onChanged: (v) => setState(() => item.productId = v),
-                  ),
+                  child: LayoutBuilder(
+                      builder: (context, constraints) => DropdownMenu<String>(
+                            width: constraints.maxWidth,
+                            initialSelection: item.productId,
+                            enabled: _editing && _products.isNotEmpty,
+                            enableFilter: true,
+                            requestFocusOnTap: true,
+                            label: const Text('Rechercher un produit'),
+                            dropdownMenuEntries: [
+                              for (final row in _products)
+                                DropdownMenuEntry(
+                                    value: row['id'] as String,
+                                    label:
+                                        row['name'] as String? ?? 'Sans nom'),
+                            ],
+                            onSelected: (value) {
+                              final selected = _products
+                                  .where((row) => row['id'] == value)
+                                  .firstOrNull;
+                              setState(() {
+                                item.productId = value;
+                                item.purchaseUnit =
+                                    selected?['stock_unit'] as String?;
+                                item.packagingFactor = 1;
+                              });
+                            },
+                          )),
                 ),
                 SizedBox(width: 2.w),
                 IconButton(
-                  onPressed: () => _removeItem(index),
-                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                  onPressed: _editing ? () => _removeItem(index) : null,
+                  icon: Icon(Icons.delete_outline,
+                      color: Theme.of(context).colorScheme.error),
                   iconSize: 20,
                 ),
               ],
             ),
+            if (needsReconciliation)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppTheme.spaceSmall),
+                child: Text('Unité de stock à rapprocher avant achat.'),
+              )
+            else if (units.isNotEmpty) ...[
+              const SizedBox(height: AppTheme.spaceSmall),
+              DropdownButtonFormField<String>(
+                key: ValueKey(item.productId),
+                initialValue: units.containsKey(item.purchaseUnit)
+                    ? item.purchaseUnit
+                    : stockUnit,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Unité d’achat'),
+                items: [
+                  for (final entry in units.entries)
+                    DropdownMenuItem(
+                      value: entry.key,
+                      child: Text(
+                        entry.key == stockUnit
+                            ? entry.key
+                            : '${entry.key} · ${entry.value} $stockUnit',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: !_editing
+                    ? null
+                    : (value) {
+                        if (value == null) return;
+                        setState(() {
+                          item.purchaseUnit = value;
+                          item.packagingFactor = units[value]!;
+                        });
+                      },
+              ),
+              if (item.quantity > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppTheme.spaceSmall),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                        'Quantité à réceptionner en stock : ${item.stockQuantity} $stockUnit'),
+                  ),
+                ),
+            ],
             SizedBox(height: 1.h),
             Row(
               children: [
                 Expanded(
                   child: TextFormField(
+                    enabled: _editing,
                     decoration: const InputDecoration(
                       labelText: 'Quantité',
-                      border: OutlineInputBorder(),
                       isDense: true,
                     ),
                     keyboardType: TextInputType.number,
@@ -671,9 +1514,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                 SizedBox(width: 2.w),
                 Expanded(
                   child: TextFormField(
+                    enabled: _editing,
                     decoration: const InputDecoration(
-                      labelText: 'Coût unitaire',
-                      border: OutlineInputBorder(),
+                      labelText: 'Coût par unité d’achat',
                       isDense: true,
                     ),
                     keyboardType: TextInputType.number,
@@ -681,7 +1524,8 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                         item.unitCost > 0 ? item.unitCost.toString() : '',
                     onChanged: (v) {
                       setState(() {
-                        item.unitCost = double.tryParse(v) ?? 0;
+                        item.unitCost =
+                            double.tryParse(v.replaceAll(',', '.')) ?? 0;
                       });
                     },
                   ),
@@ -697,6 +1541,39 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
 
 class _PurchaseItem {
   String? productId;
+  String? purchaseUnit;
+  int packagingFactor = 1;
   int quantity = 0;
+  int get stockQuantity => quantity * packagingFactor;
   double unitCost = 0;
+}
+
+class _AttachmentBorder extends CustomPainter {
+  const _AttachmentBorder(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final border = RRect.fromRectAndRadius(
+      (Offset.zero & size).deflate(0.5),
+      const Radius.circular(AppTheme.fieldRadius),
+    );
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke;
+    final path = Path()..addRRect(border);
+    for (final metric in path.computeMetrics()) {
+      for (var start = 0.0; start < metric.length; start += 9) {
+        canvas.drawPath(
+          metric.extractPath(start, (start + 5).clamp(0.0, metric.length)),
+          paint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_AttachmentBorder oldDelegate) =>
+      oldDelegate.color != color;
 }

@@ -27,6 +27,32 @@ class InventoryService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> getOpeningCostCandidates({
+    String? warehouseId,
+  }) async {
+    final rows =
+        await _client.rpc('list_inventory_opening_candidates', params: {
+      'p_warehouse_id': warehouseId,
+    });
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  Future<void> setOpeningCost({
+    required Map<String, dynamic> stock,
+    required String invoiceReference,
+    required String invoiceAmountCdf,
+    required int invoiceQuantity,
+  }) async {
+    await _client.rpc('set_inventory_opening_cost', params: {
+      'p_stock_id': stock['stock_id'],
+      'p_expected_stock': stock['quantity'],
+      'p_stock_unit': stock['stock_unit'],
+      'p_invoice_reference': invoiceReference,
+      'p_invoice_amount_cdf': invoiceAmountCdf,
+      'p_invoice_quantity': invoiceQuantity,
+    });
+  }
+
   Future<List<Map<String, dynamic>>> getWarehouses() async {
     try {
       final response =
@@ -35,6 +61,14 @@ class InventoryService {
     } catch (e) {
       throw Exception('Erreur lors du chargement des entrepôts: $e');
     }
+  }
+
+  Future<void> createWarehouse({required String name, String? address}) async {
+    await _client.from('warehouse_locations').insert({
+      'name': name,
+      'address': address,
+      'is_active': true,
+    });
   }
 
   Future<List<Map<String, dynamic>>> getStockMovements(
@@ -93,6 +127,38 @@ class InventoryService {
     } catch (e) {
       throw Exception('Erreur lors de la création du mouvement: $e');
     }
+  }
+
+  Future<void> transferStock({
+    required String productId,
+    required String sourceId,
+    required String destinationId,
+    required int quantity,
+    required String reason,
+  }) async {
+    await _client.rpc('transfer_stock', params: {
+      'p_product_id': productId,
+      'p_source_id': sourceId,
+      'p_destination_id': destinationId,
+      'p_quantity': quantity,
+      'p_reason': reason,
+    });
+  }
+
+  Future<void> recordPhysicalCount({
+    required String productId,
+    required String warehouseId,
+    required int expectedQuantity,
+    required int countedQuantity,
+    required String reason,
+  }) async {
+    await _client.rpc('record_physical_stock_count', params: {
+      'p_product_id': productId,
+      'p_warehouse_id': warehouseId,
+      'p_expected_quantity': expectedQuantity,
+      'p_counted_quantity': countedQuantity,
+      'p_reason': reason,
+    });
   }
 
   Future<Map<String, dynamic>> updateStock({

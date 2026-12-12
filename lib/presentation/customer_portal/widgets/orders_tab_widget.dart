@@ -120,7 +120,7 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
                 onPressed: () =>
                     Navigator.pushNamed(context, '/product-catalog'),
                 icon: const Icon(Icons.add),
-                label: const Text('Nouvelle Commande'),
+                label: const Text('Passer une commande'),
               ),
             ],
           ),
@@ -157,7 +157,7 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
                           color: theme.colorScheme.onPrimary,
                           size: 18,
                         ),
-                        label: const Text('Nouvelle Commande'),
+                        label: const Text('Passer une commande'),
                         style: ElevatedButton.styleFrom(
                           padding: EdgeInsets.symmetric(
                             horizontal: 4.w,

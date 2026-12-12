@@ -1,5 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/report_period.dart';
+
 class PurchaseService {
   static PurchaseService? _instance;
   static PurchaseService get instance => _instance ??= PurchaseService._();
@@ -46,13 +48,21 @@ class PurchaseService {
 
   // Purchases
   Future<List<Map<String, dynamic>>> getPurchases(
-      {String? status, String? supplierId, int limit = 50}) async {
+      {String? status,
+      String? supplierId,
+      ReportPeriod? period,
+      int limit = 50}) async {
     try {
       var query = _client
           .from('purchases')
           .select('*, suppliers(company_name, contact_person)');
       if (status != null) query = query.eq('status', status);
       if (supplierId != null) query = query.eq('supplier_id', supplierId);
+      if (period != null) {
+        query = query
+            .gte('purchase_date', period.startTimestamp)
+            .lt('purchase_date', period.endTimestamp);
+      }
       final response =
           await query.order('created_at', ascending: false).limit(limit);
       return List<Map<String, dynamic>>.from(response);
@@ -66,7 +76,7 @@ class PurchaseService {
       return await _client
           .from('purchases')
           .select(
-              '*, suppliers(company_name), purchase_items(*, products(name, sku))')
+              '*, suppliers(company_name), purchase_items(*, products(name, sku)), supplier_bills(id,bill_number,due_date,currency,amount,amount_paid)')
           .eq('id', id)
           .maybeSingle();
     } catch (e) {
@@ -78,70 +88,128 @@ class PurchaseService {
     required String supplierId,
     required List<Map<String, dynamic>> items,
     required String currency,
-    double exchangeRate = 1,
+    double? exchangeRate,
     String? notes,
+    String stockPurpose = 'resale',
   }) async {
     try {
-      double totalAmount = 0;
-      for (final item in items) {
-        totalAmount += (item['quantity'] as num) * (item['unit_cost'] as num);
+      final result = await _client.rpc('create_destination_purchase', params: {
+        'p_supplier_id': supplierId,
+        'p_items': items,
+        'p_currency': currency,
+        'p_exchange_rate': exchangeRate,
+        'p_notes': notes,
+        'p_stock_purpose': stockPurpose,
+      });
+      if (result is! Map) {
+        throw const FormatException('Réponse de création achat invalide');
       }
-
-      final purchase = await _client
-          .from('purchases')
-          .insert({
-            'supplier_id': supplierId,
-            'total_amount': totalAmount,
-            'currency': currency,
-            'exchange_rate': exchangeRate,
-            'status': 'pending',
-            'payment_status': 'pending',
-            'created_by': _client.auth.currentUser?.id,
-            'received_by': _client.auth.currentUser?.id,
-            if (notes != null) 'notes': notes,
-          })
-          .select()
-          .single();
-
-      for (final item in items) {
-        await _client.from('purchase_items').insert({
-          'purchase_id': purchase['id'],
-          'product_id': item['product_id'],
-          'quantity': item['quantity'],
-          'unit_cost': item['unit_cost'],
-          'total_cost': (item['quantity'] as num) * (item['unit_cost'] as num),
-        });
-      }
-
-      return purchase;
+      return Map<String, dynamic>.from(result);
+    } on PostgrestException catch (e) {
+      if (const {'P4201', 'P4202', 'P4203', 'P4204'}.contains(e.code)) rethrow;
+      throw Exception('Erreur création achat: $e');
     } catch (e) {
       throw Exception('Erreur création achat: $e');
     }
   }
 
+  Future<List<Map<String, dynamic>>> getProcurementProductChoices() async {
+    final rows = await _client.rpc('list_procurement_packaged_catalogue');
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  Future<List<Map<String, dynamic>>> getWarehouseReceiptQueue() async {
+    final rows = await _client.rpc('list_destination_purchase_receipts');
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  Future<Map<String, dynamic>> receivePurchaseItem({
+    required String purchaseItemId,
+    required String warehouseId,
+    required int quantity,
+    required String requestId,
+  }) async {
+    final result = await _client.rpc('receive_purchase_item', params: {
+      'p_purchase_item_id': purchaseItemId,
+      'p_warehouse_id': warehouseId,
+      'p_quantity': quantity,
+      'p_request_id': requestId,
+    });
+    if (result is! Map) {
+      throw const FormatException('Réponse de réception achat invalide');
+    }
+    return Map<String, dynamic>.from(result);
+  }
+
   Future<Map<String, dynamic>> updatePurchaseStatus(
       String id, String status) async {
+    if (status != 'cancelled') {
+      throw ArgumentError.value(
+          status, 'status', 'Enregistrez une réception pour changer ce statut');
+    }
     try {
-      return await _client
-          .from('purchases')
-          .update({
-            'status': status,
-            'updated_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', id)
-          .select()
-          .single();
+      final result = await _client
+          .rpc('cancel_unreceived_purchase', params: {'p_purchase_id': id});
+      return Map<String, dynamic>.from(result as Map);
     } catch (e) {
       throw Exception('Erreur mise à jour statut: $e');
     }
   }
 
+  Future<void> registerSupplierBill({
+    required String purchaseId,
+    required String billNumber,
+    required String dueDate,
+    required String invoiceDate,
+    required double amount,
+    required double merchandiseNet,
+    required double deliveryNet,
+  }) async {
+    await _client.rpc('register_supplier_bill_with_tax_details', params: {
+      'p_purchase_id': purchaseId,
+      'p_bill_number': billNumber,
+      'p_due_date': dueDate,
+      'p_invoice_date': invoiceDate,
+      'p_amount': amount,
+      'p_merchandise_net': merchandiseNet,
+      'p_delivery_net': deliveryNet,
+    });
+  }
+
+  Future<void> recordSupplierBillPayment({
+    required String billId,
+    required double amount,
+    required String currency,
+    required String reference,
+    required String requestId,
+    required String accountKind,
+    required String paymentMethod,
+    required String accountId,
+  }) async {
+    await _client.rpc('pay_supplier_bill_from_account', params: {
+      'p_bill_id': billId,
+      'p_amount': amount,
+      'p_currency': currency,
+      'p_reference': reference,
+      'p_request_id': requestId,
+      'p_kind': accountKind,
+      'p_method': paymentMethod,
+      'p_account_id': accountId,
+    });
+  }
+
   // Stats
-  Future<Map<String, dynamic>> getPurchaseStats() async {
+  Future<Map<String, dynamic>> getPurchaseStats({ReportPeriod? period}) async {
     try {
-      final purchases = await _client
+      var query = _client
           .from('purchases')
           .select('total_amount, currency, status, payment_status');
+      if (period != null) {
+        query = query
+            .gte('purchase_date', period.startTimestamp)
+            .lt('purchase_date', period.endTimestamp);
+      }
+      final purchases = await query;
       double totalCDF = 0, totalUSD = 0;
       int pending = 0, received = 0, unpaid = 0;
       for (final p in purchases) {

@@ -1,178 +1,84 @@
-import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../../theme/app_theme.dart';
 
 class ChartWidget extends StatelessWidget {
+  const ChartWidget({super.key, required this.title, this.data = const []});
   final String title;
-  final String chartType;
   final List<dynamic> data;
 
-  const ChartWidget({
-    super.key,
-    required this.title,
-    required this.chartType,
-    this.data = const [],
-  });
+  static const _palette = [
+    AppTheme.loliexpressRed,
+    Color(0xff415a83),
+    Color(0xff397a68),
+    Color(0xff82609a),
+    Color(0xff9b6636),
+    Color(0xff63728b),
+  ];
 
   @override
   Widget build(BuildContext context) {
+    final amounts = <String, double>{};
+    for (final row in data.whereType<Map>()) {
+      final amount = row['amount'] ?? row['quantity'] ?? row['revenue'];
+      if (amount is! num || !amount.isFinite || amount <= 0) continue;
+      final label = (row['label'] ??
+              row['product'] ??
+              row['name'] ??
+              row['date']?.toString().split('T').first ??
+              'Autres')
+          .toString();
+      amounts.update(label, (sum) => sum + amount.toDouble(),
+          ifAbsent: () => amount.toDouble());
+    }
+    final ranked = amounts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final slices = [
+      ...ranked.take(ranked.length > 6 ? 5 : 6),
+      if (ranked.length > 6)
+        MapEntry('Autres',
+            ranked.skip(5).fold<double>(0, (total, row) => total + row.value)),
+    ];
+    final total = slices.fold<double>(0, (sum, row) => sum + row.value);
+    final number = NumberFormat.decimalPattern('fr');
     return Card(
-      elevation: 2,
-      child: Padding(
-        padding: EdgeInsets.all(3.w),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14.sp,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                if (data.isNotEmpty)
-                  Container(
-                    padding:
-                        EdgeInsets.symmetric(horizontal: 2.w, vertical: 0.5.h),
-                    decoration: BoxDecoration(
-                      color: Colors.green.withAlpha(26),
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.sync,
-                          size: 12.sp,
-                          color: Colors.green,
-                        ),
-                        SizedBox(width: 1.w),
-                        Text(
-                          'Live',
-                          style: TextStyle(
-                            fontSize: 10.sp,
-                            color: Colors.green,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-            SizedBox(height: 2.h),
-            SizedBox(
-              height: 25.h,
-              child: data.isEmpty
-                  ? Center(
-                      child: Text(
-                        'No data available',
-                        style: TextStyle(color: Colors.grey),
-                      ),
-                    )
-                  : chartType == 'line'
-                      ? _buildLineChart()
-                      : _buildBarChart(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLineChart() {
-    return LineChart(
-      LineChartData(
-        gridData: FlGridData(show: false),
-        titlesData: FlTitlesData(show: false),
-        borderData: FlBorderData(show: false),
-        lineBarsData: [
-          LineChartBarData(
-            spots: _generateLineSpots(),
-            isCurved: true,
-            color: Colors.blue,
-            barWidth: 3,
-            isStrokeCapRound: true,
-            dotData: FlDotData(show: false),
-            belowBarData: BarAreaData(
-              show: true,
-              color: Colors.blue.withAlpha(26),
-            ),
-          ),
+        child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        if (slices.isEmpty)
+          const Padding(
+              padding: EdgeInsets.symmetric(vertical: 28),
+              child: Center(child: Text('Aucune donnée pour cette période')))
+        else ...[
+          SizedBox(
+              height: 180,
+              child: PieChart(PieChartData(
+                centerSpaceRadius: 30,
+                sectionsSpace: 2,
+                sections: [
+                  for (final (i, row) in slices.indexed)
+                    PieChartSectionData(
+                        value: row.value,
+                        color: _palette[i],
+                        radius: 50,
+                        showTitle: false)
+                ],
+              ))),
+          for (final (i, row) in slices.indexed)
+            Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(children: [
+                  Icon(Icons.circle, color: _palette[i], size: 10),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(row.key)),
+                  Text(
+                      '${number.format(row.value)} · ${(row.value / total * 100).toStringAsFixed(1)} %'),
+                ])),
         ],
-      ),
-    );
-  }
-
-  Widget _buildBarChart() {
-    return BarChart(
-      BarChartData(
-        gridData: FlGridData(show: false),
-        titlesData: FlTitlesData(show: false),
-        borderData: FlBorderData(show: false),
-        barGroups: _generateBarGroups(),
-      ),
-    );
-  }
-
-  List<FlSpot> _generateLineSpots() {
-    if (data.isEmpty) {
-      return List.generate(7, (i) => FlSpot(i.toDouble(), (i * 10).toDouble()));
-    }
-
-    return data
-        .asMap()
-        .entries
-        .map((entry) {
-          final amount = entry.value['amount'] is num
-              ? (entry.value['amount'] as num).toDouble()
-              : 0.0;
-          return FlSpot(entry.key.toDouble(), amount);
-        })
-        .take(20)
-        .toList();
-  }
-
-  List<BarChartGroupData> _generateBarGroups() {
-    if (data.isEmpty) {
-      return List.generate(
-        5,
-        (i) => BarChartGroupData(
-          x: i,
-          barRods: [
-            BarChartRodData(
-              toY: (i + 1) * 20.0,
-              color: Colors.green,
-              width: 12,
-              borderRadius: BorderRadius.circular(4.0),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return data
-        .asMap()
-        .entries
-        .map((entry) {
-          final quantity = entry.value['quantity'] is num
-              ? (entry.value['quantity'] as num).toDouble()
-              : 0.0;
-          return BarChartGroupData(
-            x: entry.key,
-            barRods: [
-              BarChartRodData(
-                toY: quantity,
-                color: Colors.green,
-                width: 12,
-                borderRadius: BorderRadius.circular(4.0),
-              ),
-            ],
-          );
-        })
-        .take(10)
-        .toList();
+      ]),
+    ));
   }
 }

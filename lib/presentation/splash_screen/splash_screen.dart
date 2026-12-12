@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../services/auth_service.dart';
 import '../../services/role_service.dart';
+import '../../widgets/loliexpress_brand.dart';
 
 /// Splash Screen for Loliexpress ERP
 /// Provides branded app launch experience while initializing core ERP services
@@ -19,7 +20,6 @@ class _SplashScreenState extends State<SplashScreen>
   late Animation<double> _fadeAnimation;
   late Animation<double> _scaleAnimation;
   bool _isInitializing = true;
-  String _initializationStatus = 'Initialisation...';
 
   @override
   void initState() {
@@ -30,21 +30,21 @@ class _SplashScreenState extends State<SplashScreen>
 
   void _setupAnimations() {
     _animationController = AnimationController(
-      duration: const Duration(milliseconds: 1500),
+      duration: const Duration(milliseconds: 650),
       vsync: this,
     );
 
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _animationController,
-        curve: const Interval(0.0, 0.6, curve: Curves.easeIn),
+        curve: const Interval(0, 0.7, curve: Curves.easeOut),
       ),
     );
 
-    _scaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
+    _scaleAnimation = Tween<double>(begin: 0.94, end: 1).animate(
       CurvedAnimation(
         parent: _animationController,
-        curve: const Interval(0.0, 0.6, curve: Curves.easeOutBack),
+        curve: Curves.easeOutCubic,
       ),
     );
 
@@ -53,53 +53,31 @@ class _SplashScreenState extends State<SplashScreen>
 
   Future<void> _initializeApp() async {
     try {
-      await Future.delayed(const Duration(milliseconds: 800));
-      if (mounted) {
-        setState(() {
-          _initializationStatus = 'Vérification de l\'authentification...';
-        });
-      }
+      await Future<void>.delayed(const Duration(milliseconds: 750));
+      if (!mounted) return;
 
-      await Future.delayed(const Duration(milliseconds: 600));
-      if (mounted) {
-        setState(() {
-          _initializationStatus = 'Chargement des préférences...';
-        });
-      }
-
-      await Future.delayed(const Duration(milliseconds: 800));
-
-      if (mounted) {
-        setState(() {
-          _isInitializing = false;
-        });
-
-        await Future.delayed(const Duration(milliseconds: 400));
+      if (AuthService.instance.isAuthenticated) {
+        if (await AuthService.instance.mustChangePassword()) {
+          if (!mounted) return;
+          Navigator.pushReplacementNamed(context, '/force-password-change');
+          return;
+        }
+        await RoleService.instance.refreshRole();
         if (!mounted) return;
 
-        if (AuthService.instance.isAuthenticated) {
-          if (await AuthService.instance.mustChangePassword()) {
-            if (!mounted) return;
-            Navigator.pushReplacementNamed(context, '/force-password-change');
-            return;
-          }
-          await RoleService.instance.refreshRole();
-          if (!mounted) return;
-
-          Navigator.pushReplacementNamed(
-              context, RoleService.instance.getHomeRoute());
-        } else {
-          Navigator.pushReplacementNamed(context, '/login-screen');
-        }
+        Navigator.pushReplacementNamed(
+            context, RoleService.instance.getHomeRoute());
+      } else {
+        Navigator.pushReplacementNamed(context, '/login-screen');
       }
     } catch (e) {
-      if (!AuthService.instance.isAuthenticated && mounted) {
+      if (!mounted) return;
+      if (!AuthService.instance.isAuthenticated) {
         Navigator.pushReplacementNamed(context, '/login-screen');
         return;
       }
       if (mounted) {
         setState(() {
-          _initializationStatus = 'Erreur d\'initialisation';
           _isInitializing = false;
         });
 
@@ -132,7 +110,6 @@ class _SplashScreenState extends State<SplashScreen>
                 Navigator.of(context).pop();
                 setState(() {
                   _isInitializing = true;
-                  _initializationStatus = 'Initialisation...';
                 });
                 _initializeApp();
               },
@@ -158,128 +135,67 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final size = MediaQuery.of(context).size;
-
-    // Set system UI overlay style
-    SystemChrome.setSystemUIOverlayStyle(
-      SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-      ),
-    );
-
-    return Scaffold(
-      body: Container(
-        width: size.width,
-        height: size.height,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              theme.colorScheme.primary,
-              theme.colorScheme.primaryContainer,
-              theme.colorScheme.secondary,
-            ],
-            stops: const [0.0, 0.5, 1.0],
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: const Color(0xff151419),
+        body: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0, -0.18),
+              radius: 0.82,
+              colors: [Color(0xff38212c), Color(0xff19171f), Color(0xff151419)],
+              stops: [0, 0.58, 1],
+            ),
           ),
-        ),
-        child: SafeArea(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Spacer(flex: 2),
-              // Animated Logo
-              FadeTransition(
-                opacity: _fadeAnimation,
-                child: ScaleTransition(
-                  scale: _scaleAnimation,
-                  child: _buildLogo(theme),
-                ),
-              ),
-              const SizedBox(height: 48),
-              // App Name
-              FadeTransition(
-                opacity: _fadeAnimation,
-                child: Text(
-                  'Loliexpress ERP',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    color: theme.colorScheme.onPrimary,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              // Tagline
-              FadeTransition(
-                opacity: _fadeAnimation,
-                child: Text(
-                  'Grandir Ensemble',
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: theme.colorScheme.onPrimary.withValues(alpha: 0.9),
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ),
-              const Spacer(flex: 2),
-              // Loading Indicator and Status
-              if (_isInitializing) ...[
-                SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 3,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      theme.colorScheme.onPrimary,
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (reduceMotion)
+                      const LoliExpressBrand(width: 228, onDark: true)
+                    else
+                      FadeTransition(
+                        opacity: _fadeAnimation,
+                        child: ScaleTransition(
+                          scale: _scaleAnimation,
+                          child:
+                              const LoliExpressBrand(width: 228, onDark: true),
+                        ),
+                      ),
+                    const SizedBox(height: 40),
+                    if (_isInitializing && !reduceMotion) ...[
+                      const SizedBox.square(
+                        dimension: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          strokeCap: StrokeCap.round,
+                          color: Color(0xffe6899e),
+                          backgroundColor: Color(0xff543a45),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    Text(
+                      _isInitializing
+                          ? 'Chargement…'
+                          : 'Erreur d’initialisation',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: const Color(0xffd3c5cb),
+                        fontWeight: FontWeight.w400,
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  _initializationStatus,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onPrimary.withValues(alpha: 0.8),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 48),
-              // Version Info
-              Text(
-                'Version 1.0.0',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onPrimary.withValues(alpha: 0.6),
+                  ],
                 ),
               ),
-              const SizedBox(height: 24),
-            ],
+            ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildLogo(ThemeData theme) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.onPrimary,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.2),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Image.asset(
-        'assets/images/logo_loliexpress.png',
-        width: 120,
-        height: 120,
-        fit: BoxFit.contain,
       ),
     );
   }
