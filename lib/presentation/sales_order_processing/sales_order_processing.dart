@@ -33,6 +33,8 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
   bool _isLoadingData = true;
   String? _loadError;
 
+  final GlobalKey _cart = GlobalKey();
+  int _cartPulse = 0;
   final List<Map<String, dynamic>> _orderItems = [];
 
   List<Map<String, dynamic>> _customers = [];
@@ -214,6 +216,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
         }
         _orderItems[existingIndex]['quantity'] = currentQty + 1;
         _orderItems[existingIndex]['unitPrice'] = unitPrice;
+        _cartPulse++;
       } else {
         _orderItems.add({
           'productId': product['id'],
@@ -229,6 +232,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
           'saleUnit': product['stockUnit'],
           'saleFactor': 1,
         });
+        _cartPulse++;
       }
     });
 
@@ -841,6 +845,24 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       ),
       body: Column(
         children: [
+          if (_orderItems.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () {
+                final target = _cart.currentContext;
+                if (target != null) {
+                  Scrollable.ensureVisible(target,
+                      duration: const Duration(milliseconds: 300));
+                }
+              },
+              icon: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                transitionBuilder: (child, animation) =>
+                    ScaleTransition(scale: animation, child: child),
+                child: Icon(Icons.shopping_basket_outlined,
+                    key: ValueKey(_cartPulse)),
+              ),
+              label: Text('Voir le panier (${_orderItems.length})'),
+            ),
           Expanded(
             child: SingleChildScrollView(
               child: Column(
@@ -883,6 +905,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                     onProductAdd: _handleProductAdd,
                   ),
                   OrderItemsList(
+                    key: _cart,
                     orderItems: _orderItems,
                     currency: _orderCurrency,
                     onQuantityChange: _handleQuantityChange,

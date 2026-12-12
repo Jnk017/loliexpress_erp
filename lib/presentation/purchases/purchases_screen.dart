@@ -1368,36 +1368,33 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
             Row(
               children: [
                 Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: item.productId,
-                    decoration: const InputDecoration(
-                      labelText: 'Produit',
-                      isDense: true,
-                    ),
-                    isExpanded: true,
-                    items: _products
-                        .map((p) => DropdownMenuItem<String>(
-                              value: p['id'] as String,
-                              child: Text(
-                                p['name'] ?? 'Sans nom',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ))
-                        .toList(),
-                    onChanged: !_editing || _products.isEmpty
-                        ? null
-                        : (value) {
-                            final selected = _products
-                                .where((row) => row['id'] == value)
-                                .firstOrNull;
-                            setState(() {
-                              item.productId = value;
-                              item.purchaseUnit =
-                                  selected?['stock_unit'] as String?;
-                              item.packagingFactor = 1;
-                            });
-                          },
-                  ),
+                  child: LayoutBuilder(
+                      builder: (context, constraints) => DropdownMenu<String>(
+                            width: constraints.maxWidth,
+                            initialSelection: item.productId,
+                            enabled: _editing && _products.isNotEmpty,
+                            enableFilter: true,
+                            requestFocusOnTap: true,
+                            label: const Text('Rechercher un produit'),
+                            dropdownMenuEntries: [
+                              for (final row in _products)
+                                DropdownMenuEntry(
+                                    value: row['id'] as String,
+                                    label:
+                                        row['name'] as String? ?? 'Sans nom'),
+                            ],
+                            onSelected: (value) {
+                              final selected = _products
+                                  .where((row) => row['id'] == value)
+                                  .firstOrNull;
+                              setState(() {
+                                item.productId = value;
+                                item.purchaseUnit =
+                                    selected?['stock_unit'] as String?;
+                                item.packagingFactor = 1;
+                              });
+                            },
+                          )),
                 ),
                 SizedBox(width: 2.w),
                 IconButton(

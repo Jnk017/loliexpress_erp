@@ -1,3 +1,4 @@
+import '../../../widgets/editable_quantity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:sizer/sizer.dart';
@@ -230,16 +231,12 @@ class OrderItemsList extends StatelessWidget {
                     ),
                     padding: EdgeInsets.zero,
                   ),
-                  Container(
-                    constraints: BoxConstraints(minWidth: 10.w),
-                    child: Text(
-                      quantity.toString(),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
+                  SizedBox(
+                      width: 70,
+                      child: EditableQuantity(
+                        quantity: quantity,
+                        onChanged: (value) => onQuantityChange(index, value),
+                      )),
                   IconButton(
                     icon: CustomIconWidget(
                       iconName: 'add',

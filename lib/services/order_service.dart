@@ -58,18 +58,30 @@ class OrderService {
     return result.toDouble();
   }
 
+  Future<List<Map<String, dynamic>>> getOrdersToInvoice() async {
+    final rows = await _client.rpc('list_orders_to_invoice');
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
   Future<Map<String, dynamic>> issueInvoice({
     required String orderId,
     required DateTime dueDate,
     required bool homeDelivery,
     required double deliveryFee,
+    String? paymentCondition,
   }) async {
-    final result = await _client.rpc('issue_order_invoice', params: {
-      'p_order_id': orderId,
-      'p_due_date': dueDate.toUtc().toIso8601String(),
-      'p_home_delivery': homeDelivery,
-      'p_delivery_fee': deliveryFee,
-    });
+    final result = await _client.rpc(
+        paymentCondition == null
+            ? 'issue_order_invoice'
+            : 'issue_order_invoice_with_terms',
+        params: {
+          'p_order_id': orderId,
+          if (paymentCondition == null)
+            'p_due_date': dueDate.toUtc().toIso8601String(),
+          if (paymentCondition != null) 'p_payment_condition': paymentCondition,
+          'p_home_delivery': homeDelivery,
+          'p_delivery_fee': deliveryFee,
+        });
     if (result is! Map) {
       throw const FormatException('Réponse de facturation invalide');
     }

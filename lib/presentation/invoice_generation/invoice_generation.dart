@@ -1,3 +1,4 @@
+import '../../widgets/cash_count_grid.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -63,6 +64,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
   String? _draftId;
   Map<String, dynamic>? _selectedCustomerData;
   DateTime _issueDate = DateTime.now();
+  String? _paymentCondition;
+  bool get _immediate => _paymentCondition != null;
   DateTime _dueDate = DateTime.now().add(const Duration(days: 30));
   String _currency = 'CDF';
   bool _currencyChosen = false;
@@ -135,22 +138,27 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     final client = Supabase.instance.client;
     setState(() => _isProcessing = true);
     try {
-      final balances = client.from('invoice_open_balances')
+      final balances = client
+          .from('invoice_open_balances')
           .select('invoice_id,currency,outstanding_amount');
       final invoiceId = widget.paymentInvoiceId;
       final invoices = invoiceId == null
           ? await balances.order('due_date').limit(100)
           : await balances.eq('invoice_id', invoiceId);
-      final ids = invoices.map((invoice) => invoice['invoice_id'] as String).toList();
+      final ids =
+          invoices.map((invoice) => invoice['invoice_id'] as String).toList();
       if (!mounted) return;
       if (ids.isEmpty) {
         _showErrorSnackBar('Aucune facture ouverte à encaisser.');
         return;
       }
-      final invoiceDetails = await client.from('invoices')
+      final invoiceDetails = await client
+          .from('invoices')
           .select('id,invoice_number')
           .inFilter('id', ids);
-      final numbers = {for (final row in invoiceDetails) row['id']: row['invoice_number']};
+      final numbers = {
+        for (final row in invoiceDetails) row['id']: row['invoice_number']
+      };
       if (!mounted) return;
       final invoice = await showDialog<Map<String, dynamic>>(
         context: context,
@@ -168,9 +176,13 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       );
       if (!mounted || invoice == null) return;
       var amountText = '';
+      final counts = <int, int>{};
       var reference = '';
-      final account = await pickTreasuryAccount(context, invoice['currency'] as String, incoming: true, includeMobileMoney: true);
+      final account = await pickTreasuryAccount(
+          context, invoice['currency'] as String,
+          incoming: true, includeMobileMoney: true);
       if (!mounted || account == null) return;
+      final cash = account.kind == 'cash';
       final requestId = newRequestId();
       var busy = false;
       String? error;
@@ -186,52 +198,91 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   TextField(
                     enabled: !busy,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: 'Montant (${invoice['currency']})'),
-                    onChanged: (value) => amountText = value.trim().replaceAll(',', '.'),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                        labelText: 'Montant (${invoice['currency']})'),
+                    onChanged: (value) =>
+                        amountText = value.trim().replaceAll(',', '.'),
                   ),
                   TextField(
                     enabled: !busy,
-                    decoration: const InputDecoration(labelText: 'Référence du paiement'),
+                    decoration: const InputDecoration(
+                        labelText: 'Référence du paiement'),
                     onChanged: (value) => reference = value.trim(),
                   ),
+                  if (cash)
+                    CashCountGrid(
+                      currency: invoice['currency'] as String,
+                      counts: counts,
+                      enabled: !busy,
+                      onChanged: (denomination, count) =>
+                          updateDialog(() => counts[denomination] = count),
+                    ),
                   if (error != null) Text(error!),
                 ]),
               ),
               actions: [
-                TextButton(onPressed: busy ? null : () => Navigator.pop(dialogContext),
+                TextButton(
+                    onPressed: busy ? null : () => Navigator.pop(dialogContext),
                     child: const Text('Fermer')),
                 FilledButton(
-                  onPressed: busy ? null : () async {
-                    final amount = RegExp(r'^\d{1,10}(\.\d{1,2})?$').hasMatch(amountText)
-                        ? double.tryParse(amountText)
-                        : null;
-                    if (amount == null || amount <= 0 || reference.isEmpty || reference.length > 100) {
-                      updateDialog(() => error = 'Vérifiez le montant et la référence.');
-                      return;
-                    }
-                    updateDialog(() { busy = true; error = null; });
-                    try {
-                      await client.rpc('receive_invoice_payment', params: {
-                        'p_invoice_id': invoice['invoice_id'],
-                        'p_amount': amount,
-                        'p_currency': invoice['currency'],
-                        'p_reference': reference,
-                        'p_kind': account.kind,
-                        'p_account_id': account.id,
-                        'p_method': account.method,
-                        'p_request_id': requestId,
-                      });
-                      if (dialogContext.mounted) Navigator.pop(dialogContext, true);
-                    } catch (_) {
-                      if (dialogContext.mounted) {
-                        updateDialog(() {
-                          busy = false;
-                          error = 'Paiement non confirmé. Vérifiez le solde ou réessayez avec la même référence.';
-                        });
-                      }
-                    }
-                  },
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final amount = RegExp(r'^\d{1,10}(\.\d{1,2})?$')
+                                  .hasMatch(amountText)
+                              ? double.tryParse(amountText)
+                              : null;
+                          if (amount == null ||
+                              amount <= 0 ||
+                              reference.isEmpty ||
+                              reference.length > 100) {
+                            updateDialog(() =>
+                                error = 'Vérifiez le montant et la référence.');
+                            return;
+                          }
+                          if (cash &&
+                              CashCountGrid.total(counts) !=
+                                  (amount * 100).round()) {
+                            updateDialog(() => error =
+                                'Le billetage doit correspondre au montant encaissé.');
+                            return;
+                          }
+                          updateDialog(() {
+                            busy = true;
+                            error = null;
+                          });
+                          try {
+                            await client.rpc(
+                                cash
+                                    ? 'receive_invoice_payment_with_notes'
+                                    : 'receive_invoice_payment',
+                                params: {
+                                  if (cash)
+                                    'p_received_notes':
+                                        CashCountGrid.payload(counts),
+                                  'p_invoice_id': invoice['invoice_id'],
+                                  'p_amount': amount,
+                                  'p_currency': invoice['currency'],
+                                  'p_reference': reference,
+                                  'p_kind': account.kind,
+                                  'p_account_id': account.id,
+                                  'p_method': account.method,
+                                  'p_request_id': requestId,
+                                });
+                            if (dialogContext.mounted)
+                              Navigator.pop(dialogContext, true);
+                          } catch (_) {
+                            if (dialogContext.mounted) {
+                              updateDialog(() {
+                                busy = false;
+                                error =
+                                    'Paiement non confirmé. Vérifiez le solde ou réessayez avec la même référence.';
+                              });
+                            }
+                          }
+                        },
                   child: const Text('Enregistrer le paiement'),
                 ),
               ],
@@ -244,7 +295,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         if (widget.paymentInvoiceId != null) Navigator.pop(context);
       }
     } catch (_) {
-      if (mounted) _showErrorSnackBar('Les factures à encaisser sont indisponibles.');
+      if (mounted)
+        _showErrorSnackBar('Les factures à encaisser sont indisponibles.');
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
@@ -255,8 +307,10 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     final client = Supabase.instance.client;
     setState(() => _isProcessing = true);
     try {
-      final inspections = await client.from('customer_return_inspections')
-          .select('id,sellable_quantity,order_items(products(name),sales_orders(order_number))')
+      final inspections = await client
+          .from('customer_return_inspections')
+          .select(
+              'id,sellable_quantity,order_items(products(name),sales_orders(order_number))')
           .gt('sellable_quantity', 0)
           .order('inspected_at', ascending: false)
           .limit(100);
@@ -308,7 +362,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       });
       if (mounted) _showSuccessSnackBar('Avoir article enregistré.');
     } catch (_) {
-      if (mounted) _showErrorSnackBar('Avoir indisponible. Vérifiez la facture et le retour.');
+      if (mounted)
+        _showErrorSnackBar(
+            'Avoir indisponible. Vérifiez la facture et le retour.');
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
@@ -319,13 +375,16 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     setState(() => _isProcessing = true);
     final client = Supabase.instance.client;
     try {
-      final invoices = (await client.from('invoices')
-              .select('id,invoice_number,currency,delivery_fee,delivery_fee_credited')
+      final invoices = (await client
+              .from('invoices')
+              .select(
+                  'id,invoice_number,currency,delivery_fee,delivery_fee_credited')
               .eq('home_delivery', true)
               .gt('delivery_fee', 0)
               .order('created_at', ascending: false)
               .limit(100))
-          .where((invoice) => (invoice['delivery_fee'] as num) >
+          .where((invoice) =>
+              (invoice['delivery_fee'] as num) >
               (invoice['delivery_fee_credited'] as num))
           .toList();
       if (!mounted) return;
@@ -341,14 +400,16 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
             for (final invoice in invoices)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(context, invoice),
-                child: Text('${invoice['invoice_number']} · ${invoice['currency']}'),
+                child: Text(
+                    '${invoice['invoice_number']} · ${invoice['currency']}'),
               ),
           ],
         ),
       );
       if (!mounted || invoice == null) return;
       final maximum = ((invoice['delivery_fee'] as num) -
-          (invoice['delivery_fee_credited'] as num)).toDouble();
+              (invoice['delivery_fee_credited'] as num))
+          .toDouble();
       final requestId = newRequestId();
       var amountText = '';
       var reason = '';
@@ -367,11 +428,14 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Maximum : ${_formatCurrency(maximum)} ${invoice['currency']}'),
+                    Text(
+                        'Maximum : ${_formatCurrency(maximum)} ${invoice['currency']}'),
                     TextField(
                       enabled: !pending && !submitted,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Montant de l’avoir'),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                          labelText: 'Montant de l’avoir'),
                       onChanged: (value) => amountText = value,
                     ),
                     TextField(
@@ -385,41 +449,53 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
               ),
               actions: [
                 TextButton(
-                  onPressed: pending ? null : () => Navigator.pop(dialogContext),
+                  onPressed:
+                      pending ? null : () => Navigator.pop(dialogContext),
                   child: const Text('Fermer'),
                 ),
                 FilledButton(
-                  onPressed: pending ? null : () async {
-                    final normalized = amountText.trim().replaceAll(',', '.');
-                    final amount = RegExp(r'^\d{1,10}(\.\d{1,2})?$').hasMatch(normalized)
-                        ? double.tryParse(normalized)
-                        : null;
-                    if (amount == null || amount <= 0 || amount > maximum || reason.trim().isEmpty) {
-                      updateDialog(() => error = 'Saisissez un montant valide et un motif.');
-                      return;
-                    }
-                    updateDialog(() {
-                      pending = true;
-                      submitted = true;
-                      error = null;
-                    });
-                    try {
-                      await client.rpc('record_delivery_fee_credit', params: {
-                        'p_invoice_id': invoice['id'],
-                        'p_amount': amount,
-                        'p_reason': reason.trim(),
-                        'p_request_id': requestId,
-                      });
-                      if (dialogContext.mounted) Navigator.pop(dialogContext, true);
-                    } catch (_) {
-                      if (dialogContext.mounted) {
-                        updateDialog(() {
-                          pending = false;
-                          error = 'Avoir non confirmé. Réessayez ou vérifiez la facture.';
-                        });
-                      }
-                    }
-                  },
+                  onPressed: pending
+                      ? null
+                      : () async {
+                          final normalized =
+                              amountText.trim().replaceAll(',', '.');
+                          final amount = RegExp(r'^\d{1,10}(\.\d{1,2})?$')
+                                  .hasMatch(normalized)
+                              ? double.tryParse(normalized)
+                              : null;
+                          if (amount == null ||
+                              amount <= 0 ||
+                              amount > maximum ||
+                              reason.trim().isEmpty) {
+                            updateDialog(() => error =
+                                'Saisissez un montant valide et un motif.');
+                            return;
+                          }
+                          updateDialog(() {
+                            pending = true;
+                            submitted = true;
+                            error = null;
+                          });
+                          try {
+                            await client
+                                .rpc('record_delivery_fee_credit', params: {
+                              'p_invoice_id': invoice['id'],
+                              'p_amount': amount,
+                              'p_reason': reason.trim(),
+                              'p_request_id': requestId,
+                            });
+                            if (dialogContext.mounted)
+                              Navigator.pop(dialogContext, true);
+                          } catch (_) {
+                            if (dialogContext.mounted) {
+                              updateDialog(() {
+                                pending = false;
+                                error =
+                                    'Avoir non confirmé. Réessayez ou vérifiez la facture.';
+                              });
+                            }
+                          }
+                        },
                   child: Text(submitted ? 'Réessayer' : 'Accorder l’avoir'),
                 ),
               ],
@@ -427,9 +503,11 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
           ),
         ),
       );
-      if (mounted && saved == true) _showSuccessSnackBar('Avoir de livraison enregistré.');
+      if (mounted && saved == true)
+        _showSuccessSnackBar('Avoir de livraison enregistré.');
     } catch (_) {
-      if (mounted) _showErrorSnackBar('Les factures avec livraison sont indisponibles.');
+      if (mounted)
+        _showErrorSnackBar('Les factures avec livraison sont indisponibles.');
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
@@ -442,10 +520,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     final fee = _readDeliveryFee()!;
     setState(() => _isProcessing = true);
     try {
-      final orders = (await OrderService.instance.getOrders())
-          .where((order) => const ['confirmed', 'processing', 'shipped', 'delivered']
-              .contains(order['order_status']))
-          .toList();
+      final orders = await OrderService.instance.getOrdersToInvoice();
       if (!mounted) return;
       if (orders.isEmpty) {
         _showErrorSnackBar('Aucune commande confirmée à facturer.');
@@ -467,7 +542,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       if (!mounted || order == null) return;
       final currency = order['currency'] as String;
       if (fee > 0 && currency != _currency) {
-        _showErrorSnackBar('Saisissez les frais dans la devise de la commande.');
+        _showErrorSnackBar(
+            'Saisissez les frais dans la devise de la commande.');
         return;
       }
       final subtotal = (order['subtotal'] as num).toDouble();
@@ -476,7 +552,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Confirmer l’émission'),
-          content: Text('Total TTC : ${_formatCurrency(subtotal - discount + fee)} $currency'),
+          content: Text(
+              'Total TTC : ${_formatCurrency(subtotal - discount + fee)} $currency'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -490,13 +567,15 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         ),
       );
       if (!mounted || confirmed != true) return;
-      final orderDetails = await OrderService.instance.getOrderById(order['id'] as String);
+      final orderDetails =
+          await OrderService.instance.getOrderById(order['id'] as String);
       if (!mounted || orderDetails == null) return;
       final invoice = await OrderService.instance.issueInvoice(
         orderId: order['id'] as String,
         dueDate: dueDate,
         homeDelivery: homeDelivery,
         deliveryFee: fee,
+        paymentCondition: _paymentCondition,
       );
       if (!mounted) return;
       final action = await showDialog<String>(
@@ -522,7 +601,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       if (!mounted || action == null) return;
       final filename = '${invoice['invoice_number']}.pdf';
       try {
-        final bytes = await _buildInvoicePdf(issuedInvoice: invoice, issuedOrder: orderDetails);
+        final bytes = await _buildInvoicePdf(
+            issuedInvoice: invoice, issuedOrder: orderDetails);
         if (action == 'pdf') {
           await Printing.sharePdf(bytes: bytes, filename: filename);
         } else {
@@ -531,7 +611,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
           ]));
         }
       } catch (_) {
-        if (mounted) _showErrorSnackBar('Facture émise. Le PDF n’a pas pu être ouvert.');
+        if (mounted)
+          _showErrorSnackBar('Facture émise. Le PDF n’a pas pu être ouvert.');
       }
     } catch (_) {
       if (mounted) _showErrorSnackBar('La facture n’a pas pu être émise.');
@@ -622,7 +703,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       return mounted;
     } catch (_) {
       _invoiceSources = null;
-      if (mounted) _showErrorSnackBar('Les références de facturation sont indisponibles.');
+      if (mounted)
+        _showErrorSnackBar('Les références de facturation sont indisponibles.');
       return false;
     }
   }
@@ -1119,7 +1201,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
 
     setState(() => _isProcessing = true);
     try {
-      final result = await Supabase.instance.client.rpc('save_invoice_draft', params: {
+      final result =
+          await Supabase.instance.client.rpc('save_invoice_draft', params: {
         'p_draft_id': _draftId,
         'p_customer_id': customerId,
         'p_currency': _currency,
@@ -1132,7 +1215,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
           'notes': _notesController.text,
           'home_delivery': _homeDelivery,
           'delivery_fee': _readDeliveryFee(),
-          'items': _lineItems.map((item) => Map<String, dynamic>.from(item)).toList(),
+          'items': _lineItems
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList(),
         },
       });
       if (result is! String) {
@@ -1142,7 +1227,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       _draftId = result;
       _showSuccessSnackBar('Brouillon enregistré avec succès');
     } catch (_) {
-      if (mounted) _showErrorSnackBar('Le brouillon n’a pas pu être enregistré');
+      if (mounted)
+        _showErrorSnackBar('Le brouillon n’a pas pu être enregistré');
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
@@ -1186,7 +1272,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         ? Map<String, dynamic>.from(storedPresentation)
         : await const CompanySettingsService().load();
     final currency = issuedInvoice?['currency'] as String? ?? _currency;
-    final invoiceNumber = issuedInvoice?['invoice_number'] as String? ?? _invoiceNumber;
+    final invoiceNumber =
+        issuedInvoice?['invoice_number'] as String? ?? _invoiceNumber;
     final issueDate = issuedInvoice == null
         ? _issueDate
         : DateTime.parse(issuedInvoice['invoice_date'] as String).toLocal();
@@ -1213,20 +1300,29 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
             final orderItem = line['order_items'] as Map?;
             return <String, dynamic>{
               'productName': (orderItem?['products'] as Map?)?['name'] ??
-                  orderItem?['product_id'] ?? 'Article',
+                  orderItem?['product_id'] ??
+                  'Article',
               'quantity': line['original_qty'],
               'unitPrice': (line['net_unit_price'] as num).toDouble(),
               'taxRate': 0.0,
               'frozenTotal': (line['net_line_total'] as num).toDouble(),
             };
           }).toList();
-    final subtotal = (issuedInvoice?['subtotal'] as num?)?.toDouble() ?? _calculateSubtotal();
-    final discount = (issuedInvoice?['discount_amount'] as num?)?.toDouble() ?? 0.0;
-    final fee = (issuedInvoice?['delivery_fee'] as num?)?.toDouble() ?? _readDeliveryFee() ?? 0.0;
-    final totalAmount = (issuedInvoice?['total_amount'] as num?)?.toDouble() ?? _calculateTotal();
-    final homeDelivery = issuedInvoice?['home_delivery'] as bool? ?? _homeDelivery;
+    final subtotal = (issuedInvoice?['subtotal'] as num?)?.toDouble() ??
+        _calculateSubtotal();
+    final discount =
+        (issuedInvoice?['discount_amount'] as num?)?.toDouble() ?? 0.0;
+    final fee = (issuedInvoice?['delivery_fee'] as num?)?.toDouble() ??
+        _readDeliveryFee() ??
+        0.0;
+    final totalAmount = (issuedInvoice?['total_amount'] as num?)?.toDouble() ??
+        _calculateTotal();
+    final homeDelivery =
+        issuedInvoice?['home_delivery'] as bool? ?? _homeDelivery;
     final terms = issuedInvoice == null ? _termsController.text : '';
-    final notes = issuedInvoice == null ? _notesController.text : issuedInvoice['notes'] as String? ?? '';
+    final notes = issuedInvoice == null
+        ? _notesController.text
+        : issuedInvoice['notes'] as String? ?? '';
     final pdf = pw.Document();
 
     pdf.addPage(
@@ -1244,15 +1340,21 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       pw.Text(
-                        presentation['company_name'] as String? ?? 'LoliExpress',
+                        presentation['company_name'] as String? ??
+                            'LoliExpress',
                         style: pw.TextStyle(
                           fontSize: 24,
                           fontWeight: pw.FontWeight.bold,
                         ),
                       ),
                       pw.SizedBox(height: 8),
-                      for (final key in ['company_address', 'company_phone', 'tax_identifier'])
-                        if (presentation[key] is String) pw.Text(presentation[key] as String),
+                      for (final key in [
+                        'company_address',
+                        'company_phone',
+                        'tax_identifier'
+                      ])
+                        if (presentation[key] is String)
+                          pw.Text(presentation[key] as String),
                     ],
                   ),
                   pw.Column(
@@ -1326,7 +1428,10 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(8),
-                        child: pw.Text(issuedInvoice == null ? 'Prix unitaire' : 'Prix unitaire net',
+                        child: pw.Text(
+                            issuedInvoice == null
+                                ? 'Prix unitaire'
+                                : 'Prix unitaire net',
                             style:
                                 pw.TextStyle(fontWeight: pw.FontWeight.bold)),
                       ),
@@ -1338,7 +1443,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(8),
-                        child: pw.Text(issuedInvoice == null ? 'Total' : 'Total net',
+                        child: pw.Text(
+                            issuedInvoice == null ? 'Total' : 'Total net',
                             style:
                                 pw.TextStyle(fontWeight: pw.FontWeight.bold)),
                       ),
@@ -1350,7 +1456,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                     final taxRate = item['taxRate'] as double;
                     final subtotal = quantity * unitPrice;
                     final tax = subtotal * (taxRate / 100);
-                    final total = item['frozenTotal'] as double? ?? subtotal + tax;
+                    final total =
+                        item['frozenTotal'] as double? ?? subtotal + tax;
 
                     return pw.TableRow(
                       children: [
@@ -1373,8 +1480,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                         ),
                         pw.Padding(
                           padding: const pw.EdgeInsets.all(8),
-                          child:
-                              pw.Text('${_formatCurrency(total)} $currency'),
+                          child: pw.Text('${_formatCurrency(total)} $currency'),
                         ),
                       ],
                     );
@@ -1394,7 +1500,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                       pw.Text(
                           'TVA: ${_formatCurrency(_calculateTax())} $currency'),
                       if (discount > 0)
-                        pw.Text('Remise: ${_formatCurrency(discount)} $currency'),
+                        pw.Text(
+                            'Remise: ${_formatCurrency(discount)} $currency'),
                       if (homeDelivery)
                         pw.Text(
                             'Livraison à domicile: ${_formatCurrency(fee)} $currency'),
@@ -1537,13 +1644,44 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                       onCustomerTap: _selectCustomer,
                     ),
                     SizedBox(height: 2.h),
+                    DropdownButtonFormField<String>(
+                      initialValue: _paymentCondition ?? 'Délai convenu',
+                      decoration: const InputDecoration(
+                          labelText: 'Conditions de paiement'),
+                      items: [
+                        for (final condition in [
+                          'Délai convenu',
+                          'Comptant',
+                          'Cash à la livraison'
+                        ])
+                          DropdownMenuItem(
+                              value: condition, child: Text(condition))
+                      ],
+                      onChanged: _isProcessing
+                          ? null
+                          : (condition) {
+                              setState(() {
+                                _paymentCondition = condition == 'Délai convenu'
+                                    ? null
+                                    : condition;
+                                _dueDate = _immediate
+                                    ? _issueDate
+                                    : _issueDate
+                                        .add(Duration(days: _paymentDays));
+                                _termsController.text = _paymentCondition ??
+                                    'Paiement à effectuer dans les $_paymentDays jours suivant la facturation.';
+                              });
+                            },
+                    ),
                     InvoiceDetailsWidget(
                       issueDate: _issueDate,
                       dueDate: _dueDate,
                       currency: _currency,
                       paymentMethod: _paymentMethod,
                       onIssueDateTap: () => _selectDate(true),
-                      onDueDateTap: () => _selectDate(false),
+                      onDueDateTap: () {
+                        if (!_immediate) _selectDate(false);
+                      },
                       onCurrencyTap: _selectCurrency,
                       onPaymentMethodTap: _selectPaymentMethod,
                     ),
