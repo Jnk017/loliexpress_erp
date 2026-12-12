@@ -261,13 +261,6 @@ class _MainDashboardState extends State<MainDashboard>
         title: const Text('Déconnexion'),
         content: const Text('Voulez-vous vraiment vous déconnecter ?'),
         actions: [
-          if (MasterChanges.reviewer)
-            IconButton(
-                icon: const Icon(Icons.fact_check_outlined),
-                tooltip: 'Demandes de modification',
-                onPressed: () => showModalBottomSheet<void>(
-                    context: context,
-                    builder: (_) => const MasterChangeReviewTile())),
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Annuler'),
@@ -373,6 +366,13 @@ class _MainDashboardState extends State<MainDashboard>
         isSyncing: _isSyncing,
         lastSyncTime: _lastSyncTime,
         actions: [
+          if (MasterChanges.reviewer)
+            IconButton(
+                icon: const Icon(Icons.fact_check_outlined),
+                tooltip: 'Demandes de modification',
+                onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    builder: (_) => const MasterChangeReviewTile())),
           IconButton(
             icon: CustomIconWidget(
               iconName: 'notifications',

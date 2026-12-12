@@ -1,3 +1,4 @@
+import 'widgets/b2b_support_inbox.dart';
 import '../../widgets/master_change_workflow.dart';
 import '../../widgets/session_account_action.dart';
 import '../reports_analytics/widgets/chart_widget.dart';
@@ -186,6 +187,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
               const MasterChangeReviewTile(),
+              const B2bSupportInboxAction(),
               _rateCard(),
               Align(
                 alignment: AlignmentDirectional.centerStart,
