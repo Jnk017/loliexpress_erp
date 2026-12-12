@@ -526,6 +526,11 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                   decoration:
                       const InputDecoration(labelText: 'Adresse de livraison'),
                   maxLength: 500,
+                  buildCounter: (_,
+                          {required currentLength,
+                          required isFocused,
+                          maxLength}) =>
+                      null,
                   onChanged: (value) => update(() => address = value.trim()),
                 ),
                 TextButton.icon(

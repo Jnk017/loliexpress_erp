@@ -27,6 +27,36 @@ class CurrencyService {
     await prefs.setDouble('exchange_rate', rate);
   }
 
+  Future<({double buyer, double seller})?> loadExchangeQuote() async {
+    final row = await Supabase.instance.client
+        .from('exchange_rates')
+        .select('buyer_rate,seller_rate')
+        .eq('currency_pair', 'USD/CDF')
+        .maybeSingle();
+    final buyer = row?['buyer_rate'] as num?;
+    final seller = row?['seller_rate'] as num?;
+    if (buyer == null || seller == null) return null;
+    return (buyer: buyer.toDouble(), seller: seller.toDouble());
+  }
+
+  Future<void> saveExchangeQuote(double buyer, double seller) async {
+    if (!buyer.isFinite ||
+        !seller.isFinite ||
+        buyer <= 0 ||
+        seller < buyer ||
+        seller >= 1e12) {
+      throw ArgumentError('Taux acheteur et vendeur invalides');
+    }
+    await Supabase.instance.client.from('exchange_rates').upsert({
+      'currency_pair': 'USD/CDF',
+      'buyer_rate': buyer,
+      'seller_rate': seller,
+      'rate': (buyer + seller) / 2,
+      'source': 'manual',
+      'effective_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'currency_pair');
+  }
+
   Future<double?> loadOfficialExchangeRate() async {
     final row = await Supabase.instance.client
         .from('exchange_rates')

@@ -151,54 +151,34 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
     );
   }
 
-  void _showCustomReportBuilder() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Générer un Rapport Personnalisé'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DropdownButtonFormField<String>(
-              decoration: InputDecoration(labelText: 'Type de Rapport'),
-              items: [
-                'Ventes',
-                'Inventaire',
-                'Financier',
-                'Client',
-              ].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-              onChanged: (value) {},
-            ),
-            SizedBox(height: 2.h),
-            DropdownButtonFormField<String>(
-              decoration: InputDecoration(labelText: 'Type de Graphique'),
-              items: [
-                'Graphique à Barres',
-                'Graphique en Lignes',
-                'Graphique Circulaire',
-              ].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-              onChanged: (value) {},
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Annuler'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                    content: Text('Génération du rapport personnalisé...')),
-              );
-            },
-            child: Text('Générer'),
-          ),
-        ],
-      ),
-    );
+  Future<void> _showCustomReportBuilder() async {
+    const sections = {
+      1: 'Ventes',
+      2: 'Inventaire',
+      3: 'Financier',
+      4: 'Clients',
+      6: 'Achats'
+    };
+    final tab = await showDialog<int>(
+        context: context,
+        builder: (context) => SimpleDialog(
+              title: const Text('Rapport personnalisé'),
+              children: [
+                for (final entry in sections.entries)
+                  SimpleDialogOption(
+                      onPressed: () => Navigator.pop(context, entry.key),
+                      child: Text(entry.value))
+              ],
+            ));
+    if (!mounted || tab == null) return;
+    final range = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(2000),
+        lastDate: DateTime.now(),
+        initialDateRange: _customRange);
+    if (!mounted || range == null) return;
+    _selectPeriod('Personnalisé', customRange: range);
+    _tabController.animateTo(tab);
   }
 
   @override
@@ -208,6 +188,10 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
         title: 'Rapports et analyses',
         root: true,
         actions: [
+          IconButton(
+              tooltip: 'Rapport personnalisé',
+              onPressed: _showCustomReportBuilder,
+              icon: const Icon(Icons.date_range_outlined)),
           // Live updates indicator
           Container(
             margin: EdgeInsets.symmetric(horizontal: 2.w),
@@ -309,11 +293,6 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showCustomReportBuilder,
-        icon: const Icon(Icons.add_chart),
-        label: const Text('Rapport personnalisé'),
-      ),
       bottomNavigationBar: CustomBottomBar(currentIndex: 0),
     );
   }
@@ -400,14 +379,25 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           SizedBox(height: 2.h),
           ChartWidget(
             title: 'Performance des Ventes',
-            chartType: 'line',
             data: _salesMetrics?['chartData'] ?? [],
           ),
           SizedBox(height: 2.h),
           ChartWidget(
-            title: 'Rotation des Stocks',
-            chartType: 'bar',
-            data: _inventoryMetrics?['stockLevels'] ?? [],
+            title: 'État des références en stock',
+            data: [
+              {
+                'label': 'Rupture',
+                'quantity': _inventoryMetrics?['outOfStock']
+              },
+              {
+                'label': 'Stock faible',
+                'quantity': _inventoryMetrics?['lowStock']
+              },
+              {
+                'label': 'Stock suffisant',
+                'quantity': _inventoryMetrics?['healthyStock']
+              },
+            ],
           ),
         ],
       ),
@@ -428,7 +418,6 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           SizedBox(height: 1.h),
           ChartWidget(
             title: 'Tendance des Ventes',
-            chartType: 'line',
             data: _salesMetrics?['chartData'] ?? [],
           ),
           SizedBox(height: 2.h),
@@ -485,9 +474,21 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
             ),
           SizedBox(height: 1.h),
           ChartWidget(
-            title: 'Niveaux de Stock',
-            chartType: 'bar',
-            data: _inventoryMetrics?['stockLevels'] ?? [],
+            title: 'État des références en stock',
+            data: [
+              {
+                'label': 'Rupture',
+                'quantity': _inventoryMetrics?['outOfStock']
+              },
+              {
+                'label': 'Stock faible',
+                'quantity': _inventoryMetrics?['lowStock']
+              },
+              {
+                'label': 'Stock suffisant',
+                'quantity': _inventoryMetrics?['healthyStock']
+              },
+            ],
           ),
           SizedBox(height: 2.h),
           ReportCardWidget(
@@ -544,9 +545,14 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
             ),
           SizedBox(height: 1.h),
           ChartWidget(
-            title: 'Flux de Trésorerie',
-            chartType: 'line',
-            data: [],
+            title: 'Ventes et dépenses (CDF)',
+            data: [
+              {'label': 'Ventes', 'amount': _financialMetrics?['totalRevenue']},
+              {
+                'label': 'Dépenses',
+                'amount': _financialMetrics?['totalExpenses']
+              },
+            ],
           ),
           SizedBox(height: 2.h),
           // Display aging report data
@@ -647,9 +653,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
             ),
           SizedBox(height: 1.h),
           ChartWidget(
-            title: 'Acquisition Clients',
-            chartType: 'bar',
-            data: [],
+            title: 'Ventes par client (CDF)',
+            data: _customerMetrics?['topCustomers'] ?? [],
           ),
           SizedBox(height: 2.h),
           ReportCardWidget(

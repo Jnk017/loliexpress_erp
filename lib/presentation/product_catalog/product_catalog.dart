@@ -1,3 +1,4 @@
+import '../../widgets/master_change_workflow.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
@@ -188,6 +189,31 @@ class _ProductCatalogState extends State<ProductCatalog> {
         ),
       ),
     );
+  }
+
+  bool get _canProposeProduct =>
+      RoleService.instance.hasPermission('stock.manage') ||
+      RoleService.instance.hasPermission('catalog.manage');
+
+  Future<void> _editProduct(Map<String, dynamic> product) async {
+    if (MasterChanges.reviewer) {
+      await _openAddProductDialog(product: product);
+      return;
+    }
+    final submitted = await showMasterRecordEditor(context,
+        entity: 'product',
+        title: 'Modifier le produit',
+        row: product,
+        fields: const {
+          'name': 'Nom',
+          'sku': 'SKU',
+          'barcode': 'Code-barres',
+          'description': 'Description'
+        });
+    if (submitted && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Demande envoyée pour validation.')));
+    }
   }
 
   Future<void> _openAddProductDialog({Map<String, dynamic>? product}) async {
@@ -439,13 +465,11 @@ class _ProductCatalogState extends State<ProductCatalog> {
             onTap: () {
               if (_isMultiSelectMode) {
                 _toggleProductSelection(productId);
-              } else if (RoleService.instance.canEditPrices) {
-                _openAddProductDialog(product: product);
+              } else if (_canProposeProduct) {
+                _editProduct(product);
               }
             },
-            onEdit: RoleService.instance.canEditPrices
-                ? () => _openAddProductDialog(product: product)
-                : () {},
+            onEdit: _canProposeProduct ? () => _editProduct(product) : () {},
             onDuplicate: () {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(

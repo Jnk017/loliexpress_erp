@@ -1,3 +1,4 @@
+import '../../widgets/master_change_workflow.dart';
 import '../../widgets/session_account_action.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -990,6 +991,38 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
     });
   }
 
+  Future<void> _editSupplier() async {
+    final supplier =
+        _suppliers.where((row) => row['id'] == _selectedSupplierId).firstOrNull;
+    if (supplier == null) return;
+    Map<String, dynamic>? saved;
+    final submitted = await showMasterRecordEditor(context,
+        entity: 'supplier',
+        title: 'Modifier le fournisseur',
+        row: supplier,
+        fields: const {
+          'company_name': 'Nom',
+          'contact_person': 'Contact',
+          'address': 'Adresse',
+          'phone': 'Téléphone',
+          'email': 'E-mail'
+        }, updateRecord: (patch) async {
+      saved = await PurchaseService.instance
+          .updateSupplier(supplier['id'] as String, patch);
+    });
+    if (!submitted || !mounted) return;
+    if (saved case final row?)
+      setState(() {
+        _suppliers = _suppliers
+            .map((item) => item['id'] == row['id'] ? row : item)
+            .toList();
+      });
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(MasterChanges.reviewer
+            ? 'Fournisseur modifié.'
+            : 'Demande envoyée pour validation.')));
+  }
+
   void _addItem() {
     setState(() {
       _items.add(_PurchaseItem());
@@ -1152,6 +1185,12 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                         icon: const Icon(Icons.person_add_alt),
                         label: const Text('Nouveau fournisseur'),
                       ),
+                    if (_selectedSupplierId != null &&
+                        RoleService.instance.hasPermission('purchases.manage'))
+                      TextButton.icon(
+                          onPressed: _editSupplier,
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text('Modifier le fournisseur')),
                     const SizedBox(height: AppTheme.spaceLarge),
                     DropdownButtonFormField<String>(
                       key: ValueKey(_selectedCurrency),

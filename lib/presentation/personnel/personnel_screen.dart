@@ -1,9 +1,10 @@
+import '../../widgets/master_change_workflow.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/personnel_service.dart';
-import '../../services/role_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/screen_state_view.dart';
 import 'personnel_payment_dialog.dart';
@@ -23,7 +24,8 @@ class _PersonnelScreenState extends State<PersonnelScreen> {
   int _offset = 0;
   bool _categoriesTab = false;
 
-  bool get _admin => RoleService.instance.currentRole == UserRole.admin;
+  bool get _admin => MasterChanges.reviewer;
+  SupabaseClient get _client => Supabase.instance.client;
 
   @override
   void initState() {
@@ -60,7 +62,123 @@ class _PersonnelScreenState extends State<PersonnelScreen> {
   void _showError(String message) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(message)));
 
+  Future<void> _editEmployee(Map<String, dynamic> employee) async {
+    final saved = await showMasterRecordEditor(context,
+        entity: 'employee',
+        title: 'Modifier l’employé',
+        row: employee,
+        fields: const {
+          'full_name': 'Nom complet',
+          'employee_code': 'Matricule',
+          'job_title': 'Poste',
+          'email': 'E-mail',
+          'phone': 'Téléphone',
+          'address': 'Adresse',
+          'emergency_contact': 'Contact d’urgence',
+          'contract_type': 'Contrat',
+        }, updateRecord: (patch) async {
+      final id = employee['id'] as String;
+      final fixed = await _client
+          .from('personnel_fixed_payments')
+          .select('category_id,amount,currency')
+          .eq('employee_id', id);
+      const keys = [
+        'full_name',
+        'employee_code',
+        'job_title',
+        'email',
+        'phone',
+        'address',
+        'emergency_contact',
+        'contract_type',
+        'warehouse_id',
+        'hired_on'
+      ];
+      await _client.rpc('save_personnel_profile', params: {
+        'p_id': id,
+        'p_profile': {for (final key in keys) key: employee[key], ...patch},
+        'p_fixed_payments': fixed,
+      });
+    });
+    if (saved && mounted) _reload();
+  }
+
+  Future<void> _addEmployee() async {
+    try {
+      final sites = await _client
+          .from('warehouse_locations')
+          .select('id,name')
+          .eq('is_active', true)
+          .order('name');
+      if (!mounted) return;
+      var name = '', code = '';
+      String? site;
+      final values = await showDialog<Map<String, dynamic>>(
+          context: context,
+          builder: (context) => StatefulBuilder(
+              builder: (context, update) => AlertDialog(
+                    title: const Text('Nouvel employé'),
+                    scrollable: true,
+                    content: Column(mainAxisSize: MainAxisSize.min, children: [
+                      TextField(
+                          maxLength: 48,
+                          decoration: const InputDecoration(
+                              labelText: 'Matricule', counterText: ''),
+                          onChanged: (value) =>
+                              update(() => code = value.trim())),
+                      TextField(
+                          maxLength: 160,
+                          decoration: const InputDecoration(
+                              labelText: 'Nom complet', counterText: ''),
+                          onChanged: (value) =>
+                              update(() => name = value.trim())),
+                      DropdownButtonFormField<String>(
+                          initialValue: site,
+                          isExpanded: true,
+                          decoration:
+                              const InputDecoration(labelText: 'Entrepôt'),
+                          items: [
+                            for (final row in sites)
+                              DropdownMenuItem(
+                                  value: row['id'] as String,
+                                  child: Text(row['name'] as String))
+                          ],
+                          onChanged: (value) => update(() => site = value)),
+                    ]),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Annuler')),
+                      FilledButton(
+                          onPressed:
+                              site == null || name.isEmpty || code.isEmpty
+                                  ? null
+                                  : () => Navigator.pop(context, {
+                                        'employee_code': code,
+                                        'full_name': name,
+                                        'warehouse_id': site,
+                                      }),
+                          child: const Text('Créer')),
+                    ],
+                  )));
+      if (!mounted || values == null) return;
+      await _mutate(() async {
+        await _client.rpc('save_personnel_profile', params: {
+          'p_id': null,
+          'p_profile': values,
+          'p_fixed_payments': []
+        });
+      });
+    } catch (_) {
+      if (mounted) _showError('Chargement des entrepôts impossible.');
+    }
+  }
+
   Future<void> _add({required bool employee}) async {
+    if (employee) {
+      await _addEmployee();
+      return;
+    }
     var name = '';
     var code = '';
     final form = GlobalKey<FormState>();
@@ -267,9 +385,22 @@ class _PersonnelScreenState extends State<PersonnelScreen> {
                         subtitle: Text(employee['is_active'] == true
                             ? 'Actif'
                             : 'Archivé'),
-                        trailing: _activeMenu(employee, 'employee'),
+                        trailing:
+                            Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                              onPressed: () => _editEmployee(employee),
+                              icon: const Icon(Icons.edit_outlined),
+                              tooltip: 'Modifier'),
+                          if (_activeMenu(employee, 'employee')
+                              case final menu?)
+                            menu,
+                        ]),
                       ),
                     ),
+                    MasterChangeBanner(
+                        key: ObjectKey(employee),
+                        entity: 'employee',
+                        id: employee['id'] as String),
                     const SizedBox(height: AppTheme.spaceMedium),
                     if (employee['is_active'] == true &&
                         activeCategories.isNotEmpty)

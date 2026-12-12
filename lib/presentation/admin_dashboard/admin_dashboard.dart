@@ -1,5 +1,6 @@
+import '../../widgets/master_change_workflow.dart';
 import '../../widgets/session_account_action.dart';
-import 'package:fl_chart/fl_chart.dart';
+import '../reports_analytics/widgets/chart_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -29,7 +30,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
   late DateTimeRange _period;
   late Future<Map<String, dynamic>> _report;
   late Future<List<Map<String, dynamic>>> _insights;
-  late Future<double?> _rate;
+  late Future<({double buyer, double seller})?> _rate;
   bool _editingRate = false;
   bool _exporting = false;
 
@@ -52,7 +53,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       end: tomorrow.subtract(const Duration(microseconds: 1)),
     );
     _insights = _reports.getAiInsights();
-    _rate = _currency.loadOfficialExchangeRate();
+    _rate = _currency.loadExchangeQuote();
     // The insights card can mount after its request finishes when it is off-screen.
     _report.then<void>((_) {}, onError: (Object _) {});
     _insights.then<void>((_) {}, onError: (Object _) {});
@@ -79,52 +80,66 @@ class _AdminDashboardState extends State<AdminDashboard> {
     await _refresh();
   }
 
-  Future<void> _editRate(double? current) async {
-    if (_editingRate) return;
-    var input = current == null ? '' : current.toString();
+  Future<void> _editRate(({double buyer, double seller})? current) async {
+    var buyer = current?.buyer.toString() ?? '',
+        seller = current?.seller.toString() ?? '';
     String? error;
-    final rate = await showDialog<double>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (_, update) => AlertDialog(
-          title: const Text('Fixer le taux USD/CDF'),
-          content: TextFormField(
-            initialValue: input,
-            autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-                labelText: '1 USD vaut', suffixText: 'CDF', errorText: error),
-            onChanged: (value) => input = value,
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Annuler')),
-            FilledButton(
-              onPressed: () {
-                final value = input.trim().replaceAll(',', '.');
-                if (!RegExp(r'^\d{1,12}(\.\d{1,6})?$').hasMatch(value) ||
-                    double.parse(value) <= 0) {
-                  update(() => error = 'Saisissez un taux positif.');
-                  return;
-                }
-                Navigator.pop(dialogContext, double.parse(value));
-              },
-              child: const Text('Enregistrer'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || rate == null) return;
+    final quote = await showDialog<(double, double)>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+            builder: (context, update) => AlertDialog(
+                  title: const Text('Fixer le taux USD/CDF'),
+                  content: Column(mainAxisSize: MainAxisSize.min, children: [
+                    TextFormField(
+                        initialValue: buyer,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration:
+                            const InputDecoration(labelText: 'Taux acheteur'),
+                        onChanged: (value) => buyer = value),
+                    TextFormField(
+                        initialValue: seller,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration:
+                            const InputDecoration(labelText: 'Taux vendeur'),
+                        onChanged: (value) => seller = value),
+                    if (error != null) Text(error!),
+                  ]),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Annuler')),
+                    FilledButton(
+                        onPressed: () {
+                          final a = double.tryParse(
+                              buyer.trim().replaceAll(',', '.'));
+                          final v = double.tryParse(
+                              seller.trim().replaceAll(',', '.'));
+                          if (a == null ||
+                              v == null ||
+                              !a.isFinite ||
+                              !v.isFinite ||
+                              a <= 0 ||
+                              v < a) {
+                            update(() => error =
+                                'Le taux vendeur doit être supérieur ou égal au taux acheteur positif.');
+                            return;
+                          }
+                          Navigator.pop(context, (a, v));
+                        },
+                        child: const Text('Enregistrer')),
+                  ],
+                )));
+    if (!mounted || quote == null) return;
     setState(() => _editingRate = true);
     try {
-      await _currency.saveOfficialExchangeRate(rate);
+      await _currency.saveExchangeQuote(quote.$1, quote.$2);
       if (!mounted) return;
-      _message('Taux USD/CDF enregistré.');
+      _message('Taux acheteur et vendeur enregistrés.');
       await _refresh();
     } catch (_) {
-      if (mounted) _message('Le taux n’a pas pu être enregistré.');
+      if (mounted) _message('Les taux n’ont pas pu être enregistrés.');
     } finally {
       if (mounted) setState(() => _editingRate = false);
     }
@@ -170,6 +185,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
+              const MasterChangeReviewTile(),
               _rateCard(),
               Align(
                 alignment: AlignmentDirectional.centerStart,
@@ -273,7 +289,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   Widget _rateCard() => _section(
         'Taux de change',
-        FutureBuilder<double?>(
+        FutureBuilder<({double buyer, double seller})?>(
           future: _rate,
           builder: (context, snapshot) {
             final rate = snapshot.data;
@@ -294,8 +310,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         ? 'Taux indisponible'
                         : rate == null
                             ? 'Taux USD/CDF non défini'
-                            : '1 USD = ${_numbers.format(rate)} CDF',
-                    style: Theme.of(context).textTheme.titleLarge,
+                            : 'Acheteur · ${_numbers.format(rate.buyer)} CDF    Vendeur · ${_numbers.format(rate.seller)} CDF',
+                    style: Theme.of(context).textTheme.bodyMedium,
                   ),
                 if (RoleService.instance.currentRole == UserRole.admin)
                   OutlinedButton.icon(
@@ -419,7 +435,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         'Évolution des ventes',
         daily.isEmpty
             ? const Text('Aucune vente sur cette période.')
-            : SizedBox(height: 160, child: _salesChart(daily)),
+            : _salesChart(daily),
       ),
     ];
   }
@@ -515,37 +531,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
     );
   }
 
-  Widget _salesChart(List<Map<String, dynamic>> daily) => LineChart(
-        LineChartData(
-          minX: 0,
-          maxX: daily.length > 1 ? (daily.length - 1).toDouble() : 1,
-          gridData: const FlGridData(drawVerticalLine: false),
-          titlesData: const FlTitlesData(show: false),
-          borderData: FlBorderData(show: false),
-          lineTouchData: LineTouchData(
-            touchTooltipData: LineTouchTooltipData(
-              fitInsideHorizontally: true,
-              fitInsideVertically: true,
-              getTooltipItems: (spots) => [
-                for (final spot in spots)
-                  LineTooltipItem(
-                    '${daily[spot.spotIndex]['day']}\n${_numbers.format(spot.y)} CDF',
-                    const TextStyle(color: Colors.white),
-                  ),
-              ],
-            ),
-          ),
-          lineBarsData: [
-            LineChartBarData(
-              spots: [
-                for (var i = 0; i < daily.length; i++)
-                  FlSpot(i.toDouble(),
-                      (daily[i]['revenue_cdf'] as num?)?.toDouble() ?? 0),
-              ],
-              color: Theme.of(context).colorScheme.primary,
-              barWidth: 3,
-            ),
-          ],
-        ),
+  Widget _salesChart(List<Map<String, dynamic>> daily) => ChartWidget(
+        title: 'Répartition des ventes par jour (CDF)',
+        data: [
+          for (final row in daily)
+            {'label': row['day'], 'amount': row['revenue_cdf']}
+        ],
       );
 }

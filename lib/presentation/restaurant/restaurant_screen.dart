@@ -70,6 +70,9 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
         content: TextField(
           decoration: InputDecoration(labelText: label),
           maxLength: limit,
+          buildCounter: (_,
+                  {required currentLength, required isFocused, maxLength}) =>
+              null,
           onChanged: (text) => value = text.trim(),
         ),
         actions: [

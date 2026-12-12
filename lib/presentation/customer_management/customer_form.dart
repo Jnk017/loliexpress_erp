@@ -1,3 +1,4 @@
+import '../../widgets/master_change_workflow.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -18,6 +19,7 @@ class _CustomerFormState extends State<CustomerForm> {
   final _values = <String, String?>{};
   bool _saving = false;
   String? _error;
+  bool get _request => widget.customer != null && !MasterChanges.reviewer;
 
   Future<void> _save() async {
     final form = _form.currentState!;
@@ -34,16 +36,26 @@ class _CustomerFormState extends State<CustomerForm> {
           RoleService.instance.currentRole == UserRole.salesRep) {
         data['commercial_id'] = Supabase.instance.client.auth.currentUser?.id;
       }
+      if (_request) {
+        await MasterChanges.submit('customer', customer!['id'] as String, data);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Demande envoyée pour validation.')));
+          Navigator.of(context).pop(customer);
+        }
+        return;
+      }
       final saved = customer == null
           ? await CustomerService.instance.createCustomer(data)
           : await CustomerService.instance
               .updateCustomer(customer['id'] as String, data);
       if (mounted) Navigator.of(context).pop(saved);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
-          _error =
-              'Impossible d’enregistrer le client. Vérifiez les informations et réessayez.';
+          _error = _request
+              ? MasterChanges.error(error)
+              : 'Impossible d’enregistrer le client. Vérifiez les informations et réessayez.';
           _saving = false;
         });
       }
@@ -96,6 +108,8 @@ class _CustomerFormState extends State<CustomerForm> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (widget.customer?['id'] case final String id)
+                  MasterChangeBanner(entity: 'customer', id: id),
                 _field('company_name', 'Nom de l’entreprise', required: true),
                 _field('contact_person', 'Personne de contact', required: true),
                 _field('phone', 'Téléphone',
@@ -113,7 +127,11 @@ class _CustomerFormState extends State<CustomerForm> {
                           color: Theme.of(context).colorScheme.error)),
                 FilledButton(
                   onPressed: _saving ? null : _save,
-                  child: Text(_saving ? 'Enregistrement…' : 'Enregistrer'),
+                  child: Text(_saving
+                      ? 'Enregistrement…'
+                      : _request
+                          ? 'Demander la modification'
+                          : 'Enregistrer'),
                 ),
               ],
             ),

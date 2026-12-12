@@ -1,3 +1,5 @@
+import '../../models/report_period.dart';
+import '../../services/reports_analytics_service.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -27,6 +29,8 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
       DateTime.now().subtract(const Duration(days: 30));
   DateTime _selectedEndDate = DateTime.now();
   bool _isRefreshing = false;
+  bool _flowUnavailable = false;
+  int _flowGeneration = 0;
 
   // Financial service for real-time data
   final FinancialDashboardService _financialService =
@@ -101,6 +105,21 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
   Future<void> _loadFinancialData() async {
     await _financialService.refreshFinancialMetrics();
     await _financialService.refreshReceivables();
+    final generation = ++_flowGeneration;
+    try {
+      final data = await ReportsAnalyticsService().cashFlow(
+          ReportPeriod.fromSelection('Personnalisé', DateTime.now(),
+              customRange: DateTimeRange(
+                  start: _selectedStartDate, end: _selectedEndDate)));
+      if (mounted && generation == _flowGeneration)
+        setState(() {
+          _financialData['cashFlowData'] = data;
+          _flowUnavailable = false;
+        });
+    } catch (_) {
+      if (mounted && generation == _flowGeneration)
+        setState(() => _flowUnavailable = true);
+    }
   }
 
   Future<void> _handleRefresh() async {
@@ -288,7 +307,8 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
       body: RefreshIndicator(
         onRefresh: _handleRefresh,
         child: SingleChildScrollView(
-          padding: EdgeInsets.only(bottom: 88 + MediaQuery.paddingOf(context).bottom),
+          padding: EdgeInsets.only(
+              bottom: 88 + MediaQuery.paddingOf(context).bottom),
           physics: const AlwaysScrollableScrollPhysics(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -345,10 +365,13 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
               // Cash Flow Chart
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 4.w),
-                child: CashFlowChartWidget(
-                  data: (_financialData["cashFlowData"] as List)
-                      .cast<Map<String, dynamic>>(),
-                ),
+                child: _flowUnavailable
+                    ? const Text(
+                        'Flux de trésorerie indisponible. Actualisez pour réessayer.')
+                    : CashFlowChartWidget(
+                        data: (_financialData["cashFlowData"] as List)
+                            .cast<Map<String, dynamic>>(),
+                      ),
               ),
               SizedBox(height: 3.h),
               // Accounts Receivable Section
@@ -431,32 +454,34 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                 _handleExportData();
               },
             ),
-            if (RoleService.instance.canManageUsers) ListTile(
-              leading: CustomIconWidget(
-                iconName: 'notifications',
-                color: theme.colorScheme.onSurface,
-                size: 24,
+            if (RoleService.instance.canManageUsers)
+              ListTile(
+                leading: CustomIconWidget(
+                  iconName: 'notifications',
+                  color: theme.colorScheme.onSurface,
+                  size: 24,
+                ),
+                title: Text('Alertes de sécurité',
+                    style: theme.textTheme.bodyLarge),
+                onTap: () {
+                  Navigator.pop(context);
+                  _handleSetAlerts();
+                },
               ),
-              title: Text('Alertes de sécurité',
-                  style: theme.textTheme.bodyLarge),
-              onTap: () {
-                Navigator.pop(context);
-                _handleSetAlerts();
-              },
-            ),
-            if (RoleService.instance.canManageUsers) ListTile(
-              leading: CustomIconWidget(
-                iconName: 'history',
-                color: theme.colorScheme.onSurface,
-                size: 24,
+            if (RoleService.instance.canManageUsers)
+              ListTile(
+                leading: CustomIconWidget(
+                  iconName: 'history',
+                  color: theme.colorScheme.onSurface,
+                  size: 24,
+                ),
+                title:
+                    Text('Journal d’audit', style: theme.textTheme.bodyLarge),
+                onTap: () {
+                  Navigator.pop(context);
+                  _handleViewHistory();
+                },
               ),
-              title:
-                  Text('Journal d’audit', style: theme.textTheme.bodyLarge),
-              onTap: () {
-                Navigator.pop(context);
-                _handleViewHistory();
-              },
-            ),
           ],
         ),
       ),
@@ -489,10 +514,15 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                   for (final group in groups.indexed)
                     for (final row in group.$2)
                       ListTile(
-                        title: Text((row['name'] ?? row['account_name']) as String),
-                        subtitle: Text(group.$1 == 0 ? 'Caisse'
-                            : row['account_channel'] == 'mobile_money' ? 'Mobile Money' : 'Banque'),
-                        trailing: Text("${row['current_balance']} ${row['currency']}"),
+                        title: Text(
+                            (row['name'] ?? row['account_name']) as String),
+                        subtitle: Text(group.$1 == 0
+                            ? 'Caisse'
+                            : row['account_channel'] == 'mobile_money'
+                                ? 'Mobile Money'
+                                : 'Banque'),
+                        trailing: Text(
+                            "${row['current_balance']} ${row['currency']}"),
                       ),
                 ],
               );
@@ -575,7 +605,7 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
         title: Text("Facture ${receivable['invoiceNumber']}"),
         content: Text(
           "${receivable['customerName']}\n"
-          "Échéance : ${ receivable['dueDate'] ?? 'non renseignée'}\n"
+          "Échéance : ${receivable['dueDate'] ?? 'non renseignée'}\n"
           "Solde : ${receivable['amount']} ${receivable['currency']}",
         ),
         actions: [
@@ -591,7 +621,8 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
   void _handleContactCustomer(Map<String, dynamic> receivable) =>
       _openCustomerEmail(receivable, reminder: false);
 
-  void _handleRecordExpense() => Navigator.pushNamed(context, AppRoutes.expenses);
+  void _handleRecordExpense() =>
+      Navigator.pushNamed(context, AppRoutes.expenses);
 
   void _handleCreateReceipt() =>
       Navigator.pushNamed(context, AppRoutes.invoiceGeneration);
