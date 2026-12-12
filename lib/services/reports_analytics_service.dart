@@ -71,8 +71,9 @@ class ReportsAnalyticsService {
           : row['currency'] == 'USD'
               ? row['exchange_rate']
               : null;
-      if (amount is! num || rate is! num || !rate.isFinite || rate <= 0)
+      if (amount is! num || rate is! num || !rate.isFinite || rate <= 0) {
         return null;
+      }
       sum += amount * rate;
     }
     return sum;

@@ -1011,12 +1011,13 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
           .updateSupplier(supplier['id'] as String, patch);
     });
     if (!submitted || !mounted) return;
-    if (saved case final row?)
+    if (saved case final row?) {
       setState(() {
         _suppliers = _suppliers
             .map((item) => item['id'] == row['id'] ? row : item)
             .toList();
       });
+    }
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(MasterChanges.reviewer
             ? 'Fournisseur modifié.'

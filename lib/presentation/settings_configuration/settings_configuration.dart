@@ -135,8 +135,9 @@ class _SettingsConfigurationScreenState
                     final saved = await showDialog<bool>(
                         context: context,
                         builder: (_) => const MarielSettingsDialog());
-                    if (mounted && saved == true)
+                    if (mounted && saved == true) {
                       _showSettingsMessage('Configuration enregistrée.');
+                    }
                   },
                 ),
               SettingsItemWidget(
@@ -167,8 +168,9 @@ class _SettingsConfigurationScreenState
                       'Ouvrir une caisse, une banque ou un portefeuille Mobile Money',
                   onTap: () async {
                     final created = await showTreasuryAccountForm(context);
-                    if (created && mounted)
+                    if (created && mounted) {
                       _showSettingsMessage('Compte créé.');
+                    }
                   },
                 ),
               SettingsItemWidget(
@@ -311,8 +313,9 @@ class _SettingsConfigurationScreenState
       await _loadUserProfile();
       if (mounted) _showSettingsMessage('Profil enregistré.');
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         _showSettingsMessage('Le profil n’a pas pu être enregistré.');
+      }
     }
   }
 
@@ -341,8 +344,9 @@ class _SettingsConfigurationScreenState
       await auth.changePassword(next);
       if (mounted) _showSettingsMessage('Mot de passe modifié.');
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         _showSettingsMessage('Le mot de passe n’a pas pu être modifié.');
+      }
     }
   }
 
@@ -385,8 +389,9 @@ class _SettingsConfigurationScreenState
       });
       _showSettingsMessage('Réglages enregistrés.');
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         _showSettingsMessage('Réglages refusés. Vérifiez les valeurs saisies.');
+      }
     }
   }
 

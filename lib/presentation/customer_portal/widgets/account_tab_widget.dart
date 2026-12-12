@@ -54,9 +54,10 @@ class _AccountTabWidgetState extends State<AccountTabWidget> {
     try {
       await _client.auth.signOut();
       RoleService.instance.setRole(null);
-      if (mounted)
+      if (mounted) {
         Navigator.of(context)
             .pushNamedAndRemoveUntil('/login-screen', (_) => false);
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -71,17 +72,19 @@ class _AccountTabWidgetState extends State<AccountTabWidget> {
         FutureBuilder<Map<String, dynamic>?>(
             future: _account,
             builder: (_, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done)
+              if (snapshot.connectionState != ConnectionState.done) {
                 return const LinearProgressIndicator();
+              }
               if (snapshot.hasError) {
                 return OutlinedButton(
                     onPressed: () => setState(() => _account = _load()),
                     child: const Text('Réessayer le chargement'));
               }
               final row = snapshot.data;
-              if (row == null)
+              if (row == null) {
                 return const Text(
                     'Ce compte n’est rattaché à aucune entreprise active.');
+              }
               return Form(
                   key: _form,
                   child: Column(

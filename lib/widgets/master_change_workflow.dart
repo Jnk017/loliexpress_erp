@@ -46,8 +46,9 @@ class _MasterChangeBannerState extends State<MasterChangeBanner> {
   @override
   void didUpdateWidget(covariant MasterChangeBanner oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.id != oldWidget.id || widget.entity != oldWidget.entity)
+    if (widget.id != oldWidget.id || widget.entity != oldWidget.entity) {
       _status = _load();
+    }
   }
 
   @override
@@ -143,14 +144,16 @@ Future<bool> showMasterRecordEditor(
                                       await MasterChanges.submit(
                                           entity, id, values);
                                     }
-                                    if (context.mounted)
+                                    if (context.mounted) {
                                       Navigator.pop(context, true);
+                                    }
                                   } catch (e) {
-                                    if (context.mounted)
+                                    if (context.mounted) {
                                       update(() {
                                         busy = false;
                                         error = MasterChanges.error(e);
                                       });
+                                    }
                                   }
                                 },
                           child: Text(direct
@@ -222,12 +225,14 @@ class _ReviewPageState extends State<_ReviewPage> {
         'p_approve': approve,
         'p_note': note.isEmpty ? null : note,
       });
-      if (mounted)
+      if (mounted) {
         setState(() => _requests = _client.rpc('list_master_record_changes'));
+      }
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(MasterChanges.error(e))));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -239,8 +244,9 @@ class _ReviewPageState extends State<_ReviewPage> {
         body: FutureBuilder<dynamic>(
             future: _requests,
             builder: (_, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done)
+              if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
+              }
               if (snapshot.hasError) {
                 return Center(
                     child: OutlinedButton(
@@ -249,8 +255,9 @@ class _ReviewPageState extends State<_ReviewPage> {
                         child: const Text('Chargement impossible. Réessayer')));
               }
               final rows = snapshot.data as List;
-              if (rows.isEmpty)
+              if (rows.isEmpty) {
                 return const Center(child: Text('Aucune demande en attente.'));
+              }
               return ListView(padding: const EdgeInsets.all(12), children: [
                 for (final row in rows)
                   Card(

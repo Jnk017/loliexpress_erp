@@ -271,8 +271,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                                   'p_method': account.method,
                                   'p_request_id': requestId,
                                 });
-                            if (dialogContext.mounted)
+                            if (dialogContext.mounted) {
                               Navigator.pop(dialogContext, true);
+                            }
                           } catch (_) {
                             if (dialogContext.mounted) {
                               updateDialog(() {
@@ -295,8 +296,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         if (widget.paymentInvoiceId != null) Navigator.pop(context);
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         _showErrorSnackBar('Les factures à encaisser sont indisponibles.');
+      }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
@@ -362,9 +364,10 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       });
       if (mounted) _showSuccessSnackBar('Avoir article enregistré.');
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         _showErrorSnackBar(
             'Avoir indisponible. Vérifiez la facture et le retour.');
+      }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
@@ -484,8 +487,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                               'p_reason': reason.trim(),
                               'p_request_id': requestId,
                             });
-                            if (dialogContext.mounted)
+                            if (dialogContext.mounted) {
                               Navigator.pop(dialogContext, true);
+                            }
                           } catch (_) {
                             if (dialogContext.mounted) {
                               updateDialog(() {
@@ -503,11 +507,13 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
           ),
         ),
       );
-      if (mounted && saved == true)
+      if (mounted && saved == true) {
         _showSuccessSnackBar('Avoir de livraison enregistré.');
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         _showErrorSnackBar('Les factures avec livraison sont indisponibles.');
+      }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
@@ -611,8 +617,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
           ]));
         }
       } catch (_) {
-        if (mounted)
+        if (mounted) {
           _showErrorSnackBar('Facture émise. Le PDF n’a pas pu être ouvert.');
+        }
       }
     } catch (_) {
       if (mounted) _showErrorSnackBar('La facture n’a pas pu être émise.');
@@ -703,8 +710,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       return mounted;
     } catch (_) {
       _invoiceSources = null;
-      if (mounted)
+      if (mounted) {
         _showErrorSnackBar('Les références de facturation sont indisponibles.');
+      }
       return false;
     }
   }
@@ -1227,8 +1235,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       _draftId = result;
       _showSuccessSnackBar('Brouillon enregistré avec succès');
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         _showErrorSnackBar('Le brouillon n’a pas pu être enregistré');
+      }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }

@@ -73,8 +73,9 @@ class RoleService {
     if (currentId == null) return;
     final role = await auth.getUserRole();
     final permissions = await auth.getEffectivePermissions();
-    if (auth.currentUser?.id == currentId)
+    if (auth.currentUser?.id == currentId) {
       setRole(role, permissions: permissions);
+    }
   }
 
   UserRole _parseRole(String? role) {
@@ -109,7 +110,9 @@ class RoleService {
         '/ai-assistant',
         '/notifications-screen',
         '/notifications-center'
-      ].contains(route)) return true;
+      ].contains(route)) {
+        return true;
+      }
       final required = _routesByPermission[route];
       if (required != null) return required.any(hasPermission);
     }

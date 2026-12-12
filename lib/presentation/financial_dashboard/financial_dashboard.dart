@@ -111,14 +111,16 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
           ReportPeriod.fromSelection('Personnalisé', DateTime.now(),
               customRange: DateTimeRange(
                   start: _selectedStartDate, end: _selectedEndDate)));
-      if (mounted && generation == _flowGeneration)
+      if (mounted && generation == _flowGeneration) {
         setState(() {
           _financialData['cashFlowData'] = data;
           _flowUnavailable = false;
         });
+      }
     } catch (_) {
-      if (mounted && generation == _flowGeneration)
+      if (mounted && generation == _flowGeneration) {
         setState(() => _flowUnavailable = true);
+      }
     }
   }
 

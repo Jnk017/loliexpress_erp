@@ -9,8 +9,9 @@ class ForexAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!RoleService.instance.hasPermission('finance.expenses.request'))
+    if (!RoleService.instance.hasPermission('finance.expenses.request')) {
       return const SizedBox.shrink();
+    }
     return IconButton(
         icon: const Icon(Icons.currency_exchange),
         tooltip: 'Billetage de change',
@@ -49,12 +50,13 @@ class _ForexDialogState extends State<_ForexDialog> {
           const SnackBar(content: Text('Opération envoyée pour validation.')));
       Navigator.pop(context);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           busy = false;
           error =
               'Opération refusée. Vérifiez le taux du jour et votre connexion.';
         });
+      }
     }
   }
 

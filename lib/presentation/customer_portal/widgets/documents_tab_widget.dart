@@ -118,8 +118,9 @@ class _DocumentsTabWidgetState extends State<DocumentsTabWidget> {
                 ]));
         bytes = await document.save();
       }
-      if (mounted)
+      if (mounted) {
         await FilePicker.platform.saveFile(fileName: filename, bytes: bytes);
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -175,8 +176,9 @@ class _DocumentsTabWidgetState extends State<DocumentsTabWidget> {
                     (_filter == 'all' || _filter == row['kind']) &&
                     row['reference'].toString().toLowerCase().contains(_search))
                 .toList();
-            if (rows.isEmpty)
+            if (rows.isEmpty) {
               return const Center(child: Text('Aucun document trouvé.'));
+            }
             return ListView.builder(
               padding: const EdgeInsets.all(12),
               itemCount: rows.length,
