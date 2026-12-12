@@ -14,20 +14,24 @@ class DeliveryService {
     String? routeId,
     int limit = 100,
   }) async {
-    try {
-      var query = _client.from('deliveries').select('''
-            *,
-            sales_orders(order_number, total_amount, payment_status, customers(company_name, phone)),
-            delivery_routes(route_name, route_date, driver_id)
-          ''');
-      if (status != null) query = query.eq('status', status);
-      if (routeId != null) query = query.eq('route_id', routeId);
-      final response =
-          await query.order('created_at', ascending: false).limit(limit);
-      return List<Map<String, dynamic>>.from(response);
-    } catch (e) {
-      throw Exception('Erreur lors du chargement des livraisons: $e');
-    }
+    final rows = await _client.rpc('list_scoped_delivery_missions', params: {
+      'p_status': status,
+      'p_route_id': routeId,
+      'p_limit': limit,
+    });
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  Future<Map<String, dynamic>> cashTotals() async {
+    final result = await _client.rpc('delivery_cash_totals');
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<void> reportIssue(String id, String description) async {
+    await _client.rpc('report_delivery_incident', params: {
+      'p_delivery_id': id,
+      'p_description': description,
+    });
   }
 
   Future<List<Map<String, dynamic>>> getRoutes() async {
@@ -126,7 +130,7 @@ class DeliveryService {
     });
   }
 
-  Future<void> updateDeliveryStatus(String deliveryId, String status) async {
+  Future<void> updateDeliveryStatus(String deliveryId, String status, {num? collected}) async {
     if (status != 'delivered') {
       throw ArgumentError.value(
         status,
@@ -134,18 +138,14 @@ class DeliveryService {
         'Seule la confirmation de livraison est disponible via ce service',
       );
     }
-    try {
-      final result = await _client.rpc(
-        'confirm_delivery',
-        params: {'p_delivery_id': deliveryId},
-      );
-      if (result is! Map || result['success'] != true) {
-        throw StateError(result is Map
-            ? result['error']?.toString() ?? 'Remise refusée'
-            : 'Réponse de remise invalide');
-      }
-    } catch (e) {
-      throw Exception('Erreur lors de la confirmation de la livraison: $e');
+    final result = await _client.rpc('confirm_delivery_mission', params: {
+      'p_delivery_id': deliveryId,
+      if (collected != null) 'p_collected': collected,
+    });
+    if (result is! Map || result['success'] != true) {
+      throw StateError(result is Map
+          ? result['error']?.toString() ?? 'Remise refusée'
+          : 'Remise refusée');
     }
   }
 }
