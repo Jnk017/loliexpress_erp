@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -21,7 +23,6 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
   bool _canInspectReturns = false;
   bool _canDeclareSellable = false;
 
-
   @override
   void initState() {
     super.initState();
@@ -33,7 +34,8 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
       final role = await DeliveryService.instance.getActiveRole();
       if (mounted) {
         setState(() {
-          _canInspectReturns = const ['admin', 'warehouse_staff'].contains(role);
+          _canInspectReturns =
+              const ['admin', 'warehouse_staff'].contains(role);
           _canDeclareSellable = role == 'admin';
         });
       }
@@ -67,7 +69,8 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
       if (!mounted) return;
       if (lines.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Aucun article remis et encore retournable.')),
+          const SnackBar(
+              content: Text('Aucun article remis et encore retournable.')),
         );
         return;
       }
@@ -79,7 +82,8 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
             for (final line in lines)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(context, line),
-                child: Text('${line['product_name']} · ${line['sku']} · ${line['remaining_quantity']} restant(s)'),
+                child: Text(
+                    '${line['product_name']} · ${line['sku']} · ${line['remaining_quantity']} restant(s)'),
               ),
           ],
         ),
@@ -109,21 +113,25 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
                     TextField(
                       enabled: !submitted,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Quantité contrôlée'),
+                      decoration: const InputDecoration(
+                          labelText: 'Quantité contrôlée'),
                       onChanged: (value) => returnedText = value,
                     ),
                     if (_canDeclareSellable)
                       TextField(
                         enabled: !submitted,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Quantité déclarée revendable'),
+                        decoration: const InputDecoration(
+                            labelText: 'Quantité déclarée revendable'),
                         onChanged: (value) => sellableText = value,
                       )
                     else
-                      const Text('Enregistrez ici uniquement un retour entièrement non revendable. Pour les unités revendables, demandez le contrôle d’un admin.'),
+                      const Text(
+                          'Enregistrez ici uniquement un retour entièrement non revendable. Pour les unités revendables, demandez le contrôle d’un admin.'),
                     TextField(
                       enabled: !submitted,
-                      decoration: const InputDecoration(labelText: 'Constat du contrôle'),
+                      decoration: const InputDecoration(
+                          labelText: 'Constat du contrôle'),
                       onChanged: (value) => note = value,
                     ),
                     if (error != null) Text(error!),
@@ -136,39 +144,51 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
                   child: const Text('Fermer'),
                 ),
                 FilledButton(
-                  onPressed: busy ? null : () async {
-                    final returned = int.tryParse(returnedText.trim());
-                    final sellable = int.tryParse(sellableText.trim());
-                    if (returned == null || returned < 1 || returned > max ||
-                        sellable == null || sellable < 0 || sellable > returned ||
-                        note.trim().isEmpty || note.trim().length > 1000) {
-                      update(() => error = 'Vérifiez les quantités et le constat.');
-                      return;
-                    }
-                    update(() {
-                      submitted = true;
-                      busy = true;
-                      error = null;
-                    });
-                    try {
-                      await service.inspectCustomerReturn(
-                        orderItemId: line['order_item_id'] as String,
-                        returnedQuantity: returned,
-                        sellableQuantity: sellable,
-                        inspectionNote: note.trim(),
-                        requestId: requestId,
-                      );
-                      if (dialogContext.mounted) Navigator.pop(dialogContext, true);
-                    } catch (_) {
-                      if (dialogContext.mounted) {
-                        update(() {
-                          busy = false;
-                          error = 'Enregistrement non confirmé. Réessayez ou vérifiez le retour.';
-                        });
-                      }
-                    }
-                  },
-                  child: Text(submitted ? 'Réessayer' : 'Enregistrer le contrôle'),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final returned = int.tryParse(returnedText.trim());
+                          final sellable = int.tryParse(sellableText.trim());
+                          if (returned == null ||
+                              returned < 1 ||
+                              returned > max ||
+                              sellable == null ||
+                              sellable < 0 ||
+                              sellable > returned ||
+                              note.trim().isEmpty ||
+                              note.trim().length > 1000) {
+                            update(() => error =
+                                'Vérifiez les quantités et le constat.');
+                            return;
+                          }
+                          update(() {
+                            submitted = true;
+                            busy = true;
+                            error = null;
+                          });
+                          try {
+                            await service.inspectCustomerReturn(
+                              orderItemId: line['order_item_id'] as String,
+                              returnedQuantity: returned,
+                              sellableQuantity: sellable,
+                              inspectionNote: note.trim(),
+                              requestId: requestId,
+                            );
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext, true);
+                            }
+                          } catch (_) {
+                            if (dialogContext.mounted) {
+                              update(() {
+                                busy = false;
+                                error =
+                                    'Enregistrement non confirmé. Réessayez ou vérifiez le retour.';
+                              });
+                            }
+                          }
+                        },
+                  child:
+                      Text(submitted ? 'Réessayer' : 'Enregistrer le contrôle'),
                 ),
               ],
             ),
@@ -177,7 +197,9 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
       );
       if (mounted && saved == true) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Contrôle enregistré. Seules les unités revendables sont en stock.')),
+          const SnackBar(
+              content: Text(
+                  'Contrôle enregistré. Seules les unités revendables sont en stock.')),
         );
       }
     } catch (_) {
@@ -192,12 +214,16 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
   late Future<(List<Map<String, dynamic>>, Map<String, dynamic>)> _missions =
       _loadMissions();
 
-  Future<(List<Map<String, dynamic>>, Map<String, dynamic>)> _loadMissions() async {
+  Future<(List<Map<String, dynamic>>, Map<String, dynamic>)>
+      _loadMissions() async {
     final results = await Future.wait([
       DeliveryService.instance.getDeliveries(),
       DeliveryService.instance.cashTotals(),
     ]);
-    return (results[0] as List<Map<String, dynamic>>, results[1] as Map<String, dynamic>);
+    return (
+      results[0] as List<Map<String, dynamic>>,
+      results[1] as Map<String, dynamic>
+    );
   }
 
   Future<void> _refresh() async {
@@ -215,84 +241,111 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
       await AuthService.instance.signOut();
       if (!mounted) return;
       RoleService.instance.setRole(null);
-      Navigator.of(context).pushNamedAndRemoveUntil('/login-screen', (_) => false);
+      Navigator.of(context)
+          .pushNamedAndRemoveUntil('/login-screen', (_) => false);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Déconnexion impossible. Réessayez.')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Déconnexion impossible. Réessayez.')));
       }
     }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    bottomNavigationBar: const CustomBottomBar(currentIndex: 0),
-    appBar: CustomAppBar(
-      title: 'Missions de livraison',
-      actions: [
-        IconButton(onPressed: () => Navigator.of(context).pushNamed('/ai-assistant'),
-          icon: const Icon(Icons.auto_awesome_outlined), tooltip: 'Mariel'),
-        IconButton(onPressed: () => Navigator.of(context).pushNamed('/notifications-center'),
-          icon: const Icon(Icons.notifications_outlined), tooltip: 'Notifications'),
-        if (_canInspectReturns)
-          IconButton(onPressed: _inspectReturn, icon: const Icon(Icons.assignment_return_outlined),
-            tooltip: 'Contrôler un retour'),
-        IconButton(onPressed: _logout, icon: const Icon(Icons.logout), tooltip: 'Se déconnecter'),
-      ],
-    ),
-    body: FutureBuilder<(List<Map<String, dynamic>>, Map<String, dynamic>)>(
-      future: _missions,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.hasError) {
-          return Center(child: OutlinedButton(onPressed: _refresh,
-            child: const Text('Chargement impossible. Réessayer')));
-        }
-        final (missions, totals) = snapshot.data!;
-        return RefreshIndicator(onRefresh: _refresh, child: ListView.builder(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          itemCount: missions.length + (missions.isEmpty ? 2 : 1),
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return Card(child: ListTile(
-                leading: const Icon(Icons.payments_outlined),
-                title: const Text('Total cash à collecter'),
-                subtitle: Text(totals.isEmpty ? 'Aucun encaissement attendu' :
-                  totals.entries.map((e) => _money(e.value as num, e.key)).join(' · ')),
-              ));
+        bottomNavigationBar: const CustomBottomBar(currentIndex: 0),
+        appBar: CustomAppBar(
+          title: 'Missions de livraison',
+          actions: [
+            IconButton(
+                onPressed: () =>
+                    Navigator.of(context).pushNamed('/ai-assistant'),
+                icon: const Icon(Icons.auto_awesome_outlined),
+                tooltip: 'Mariel'),
+            IconButton(
+                onPressed: () =>
+                    Navigator.of(context).pushNamed('/notifications-center'),
+                icon: const Icon(Icons.notifications_outlined),
+                tooltip: 'Notifications'),
+            if (_canInspectReturns)
+              IconButton(
+                  onPressed: _inspectReturn,
+                  icon: const Icon(Icons.assignment_return_outlined),
+                  tooltip: 'Contrôler un retour'),
+            IconButton(
+                onPressed: _logout,
+                icon: const Icon(Icons.logout),
+                tooltip: 'Se déconnecter'),
+          ],
+        ),
+        body: FutureBuilder<(List<Map<String, dynamic>>, Map<String, dynamic>)>(
+          future: _missions,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
             }
-            if (missions.isEmpty) return const ListTile(title: Text('Aucune mission.'));
-            final mission = missions[index - 1];
-            final order = mission['sales_orders'] as Map;
-            final customer = order['customers'] as Map;
-            final status = switch (mission['status']) {
-              'delivered' => 'Livrée',
-              'failed' => 'Échec',
-              'in_transit' => 'En cours',
-              _ => 'À livrer',
-            };
-            return Card(child: ListTile(
-              title: Text(customer['company_name'] as String? ?? 'Client sans nom'),
-              subtitle: Text('${order['order_number']} · $status\n${mission['delivery_address'] ?? ''}'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () async {
-                await Navigator.of(context).push<void>(MaterialPageRoute(
-                    builder: (_) => _MissionPage(mission: mission)));
-                if (mounted) await _refresh();
-              },
-            ));
+            if (snapshot.hasError) {
+              return Center(
+                  child: OutlinedButton(
+                      onPressed: _refresh,
+                      child: const Text('Chargement impossible. Réessayer')));
+            }
+            final (missions, totals) = snapshot.data!;
+            return RefreshIndicator(
+                onRefresh: _refresh,
+                child: ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  itemCount: missions.length + (missions.isEmpty ? 2 : 1),
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return Card(
+                          child: ListTile(
+                        leading: const Icon(Icons.payments_outlined),
+                        title: const Text('Total cash à collecter'),
+                        subtitle: Text(totals.isEmpty
+                            ? 'Aucun encaissement attendu'
+                            : totals.entries
+                                .map((e) => _money(e.value as num, e.key))
+                                .join(' · ')),
+                      ));
+                    }
+                    if (missions.isEmpty) {
+                      return const ListTile(title: Text('Aucune mission.'));
+                    }
+                    final mission = missions[index - 1];
+                    final order = mission['sales_orders'] as Map;
+                    final customer = order['customers'] as Map;
+                    final status = switch (mission['status']) {
+                      'delivered' => 'Livrée',
+                      'failed' => 'Échec',
+                      'in_transit' => 'En cours',
+                      _ => 'À livrer',
+                    };
+                    return Card(
+                        child: ListTile(
+                      title: Text(customer['company_name'] as String? ??
+                          'Client sans nom'),
+                      subtitle: Text(
+                          '${order['order_number']} · $status\n${mission['delivery_address'] ?? ''}'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        await Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                                builder: (_) =>
+                                    _MissionPage(mission: mission)));
+                        if (mounted) await _refresh();
+                      },
+                    ));
+                  },
+                ));
           },
-        ));
-      },
-    ),
-  );
+        ),
+      );
 }
 
 String _money(num amount, String currency) =>
-  '${NumberFormat.decimalPatternDigits(locale: 'fr', decimalDigits: 2).format(amount)} $currency';
+    '${NumberFormat.decimalPatternDigits(locale: 'fr', decimalDigits: 2).format(amount)} $currency';
 
 class _MissionPage extends StatefulWidget {
   const _MissionPage({required this.mission});
@@ -326,55 +379,81 @@ class _MissionPageState extends State<_MissionPage> {
     } on StateError catch (error) {
       if (mounted) {
         _feedback(switch (error.message) {
-          'Insufficient stock in the assigned warehouse' => 'Stock insuffisant dans le dépôt. Contactez le magasinier.',
-          'Reconcile the warehouse stock before handover' => 'Le stock du dépôt doit être rapproché.',
-          'The order must be shipped before handover' => 'La commande doit être expédiée avant la remise.',
-          'Delivery warehouse must match order origin' => 'Vérifiez le dépôt de départ de la commande.',
-          'Confirm the exact cash collected for this invoice' => 'Le solde a changé. Rouvrez la mission pour actualiser.',
+          'Insufficient stock in the assigned warehouse' =>
+            'Stock insuffisant dans le dépôt. Contactez le magasinier.',
+          'Reconcile the warehouse stock before handover' =>
+            'Le stock du dépôt doit être rapproché.',
+          'The order must be shipped before handover' =>
+            'La commande doit être expédiée avant la remise.',
+          'Delivery warehouse must match order origin' =>
+            'Vérifiez le dépôt de départ de la commande.',
+          'Confirm the exact cash collected for this invoice' =>
+            'Le solde a changé. Rouvrez la mission pour actualiser.',
           _ => 'Remise refusée. Vérifiez l’affectation et le dépôt.',
         });
       }
     } catch (_) {
-      if (mounted) _feedback('Opération indisponible. Vérifiez votre connexion.');
+      if (mounted) {
+        _feedback('Opération indisponible. Vérifiez votre connexion.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _confirm() async {
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Confirmer la livraison ?'),
-      content: Text(_cash > 0
-        ? 'Confirmez après remise des colis et encaissement de ${_money(_cash, _currency)}.'
-        : 'Confirmez après avoir remis les colis au client.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirmer')),
-      ],
-    ));
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+              title: const Text('Confirmer la livraison ?'),
+              content: Text(_cash > 0
+                  ? 'Confirmez après remise des colis et encaissement de ${_money(_cash, _currency)}.'
+                  : 'Confirmez après avoir remis les colis au client.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Annuler')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Confirmer')),
+              ],
+            ));
     if (!mounted || confirmed != true) return;
     await _run(() async {
-      await DeliveryService.instance.updateDeliveryStatus(_id, 'delivered', collected: _cash);
+      await DeliveryService.instance
+          .updateDeliveryStatus(_id, 'delivered', collected: _cash);
       if (mounted) setState(() => _delivered = true);
     }, 'Livraison confirmée.');
   }
 
   Future<void> _report() async {
     var description = '';
-    final value = await showDialog<String>(context: context, builder: (context) =>
-      StatefulBuilder(builder: (context, update) => AlertDialog(
-        title: const Text('Signaler un problème'),
-        content: TextField(maxLength: 1000, maxLines: 3,
-          decoration: const InputDecoration(labelText: 'Description', counterText: ''),
-          onChanged: (text) => update(() => description = text.trim())),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-          FilledButton(onPressed: description.isEmpty ? null : () => Navigator.pop(context, description),
-            child: const Text('Envoyer')),
-        ],
-      )));
+    final value = await showDialog<String>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+            builder: (context, update) => AlertDialog(
+                  title: const Text('Signaler un problème'),
+                  content: TextField(
+                      maxLength: 1000,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                          labelText: 'Description', counterText: ''),
+                      onChanged: (text) =>
+                          update(() => description = text.trim())),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Annuler')),
+                    FilledButton(
+                        onPressed: description.isEmpty
+                            ? null
+                            : () => Navigator.pop(context, description),
+                        child: const Text('Envoyer')),
+                  ],
+                )));
     if (!mounted || value == null) return;
-    await _run(() => DeliveryService.instance.reportIssue(_id, value), 'Signalement transmis.');
+    await _run(() => DeliveryService.instance.reportIssue(_id, value),
+        'Signalement transmis.');
   }
 
   Future<void> _open(Uri url) async {
@@ -394,37 +473,81 @@ class _MissionPageState extends State<_MissionPage> {
     final address = mission['delivery_address'] as String? ?? '';
     final latitude = mission['latitude'];
     final longitude = mission['longitude'];
-    final destination = latitude is num && longitude is num && (latitude != 0 || longitude != 0)
-        ? '$latitude,$longitude' : address;
-    final showActions = !_delivered && const ['pending','in_transit'].contains(mission['status']);
+    final destination =
+        latitude is num && longitude is num && (latitude != 0 || longitude != 0)
+            ? '$latitude,$longitude'
+            : address;
+    final coordinates = latitude is num &&
+            longitude is num &&
+            (latitude != 0 || longitude != 0) &&
+            latitude.abs() <= 90 &&
+            longitude.abs() <= 180
+        ? LatLng(latitude.toDouble(), longitude.toDouble())
+        : null;
+    final showMap = !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        const bool.fromEnvironment('DELIVERY_IN_APP_MAP');
+    final showActions = !_delivered &&
+        const ['pending', 'in_transit'].contains(mission['status']);
     return Scaffold(
       appBar: AppBar(title: Text('Mission ${_order['order_number']}')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Text(customer['company_name'] as String? ?? 'Client sans nom',
             style: Theme.of(context).textTheme.titleLarge),
-        if (phone.isNotEmpty) ListTile(leading: const Icon(Icons.call_outlined),
-          title: Text(phone), onTap: () => _open(Uri(scheme:'tel', path:phone))),
-        ListTile(leading: const Icon(Icons.location_on_outlined),
-          title: Text(address.isEmpty ? 'Adresse non renseignée' : address)),
+        if (phone.isNotEmpty)
+          ListTile(
+              leading: const Icon(Icons.call_outlined),
+              title: Text(phone),
+              onTap: () => _open(Uri(scheme: 'tel', path: phone))),
+        ListTile(
+            leading: const Icon(Icons.location_on_outlined),
+            title: Text(address.isEmpty ? 'Adresse non renseignée' : address)),
+        if (showMap && coordinates != null)
+          SizedBox(
+            height: 220,
+            child: GoogleMap(
+              initialCameraPosition:
+                  CameraPosition(target: coordinates, zoom: 15),
+              markers: {
+                Marker(
+                    markerId: const MarkerId('destination'),
+                    position: coordinates),
+              },
+              myLocationButtonEnabled: false,
+            ),
+          ),
         if (destination.isNotEmpty)
-          OutlinedButton.icon(icon: const Icon(Icons.map_outlined), label: const Text('Ouvrir l’itinéraire'),
-            onPressed: () => _open(Uri.https('www.google.com','/maps/dir/',
-              {'api':'1','destination':destination}))),
-        ListTile(title: const Text('Montant à encaisser'),
-          trailing: Text(!showActions || _cash <= 0 ? '—' : _money(_cash,_currency))),
+          OutlinedButton.icon(
+              icon: const Icon(Icons.map_outlined),
+              label: const Text('Ouvrir l’itinéraire'),
+              onPressed: () => _open(Uri.https('www.google.com', '/maps/dir/',
+                  {'api': '1', 'destination': destination}))),
+        ListTile(
+            title: const Text('Montant à encaisser'),
+            trailing: Text(
+                !showActions || _cash <= 0 ? '—' : _money(_cash, _currency))),
         const ListTile(title: Text('Colis et articles')),
         for (final item in mission['items'] as List? ?? const [])
-          ListTile(title: Text(item['name'] as String? ?? 'Article'),
-            trailing: Text('${item['quantity']} ${item['unit'] ?? ''}')),
+          ListTile(
+              title: Text(item['name'] as String? ?? 'Article'),
+              trailing: Text('${item['quantity']} ${item['unit'] ?? ''}')),
       ]),
-      bottomNavigationBar: showActions ? SafeArea(
-        minimum: const EdgeInsets.all(16),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            FilledButton(onPressed: _busy ? null : _confirm, child: const Text('Confirmer la livraison')),
-            TextButton(onPressed: _busy ? null : _report, child: const Text('Signaler un problème')),
-          ]),
-      ) : null,
+      bottomNavigationBar: showActions
+          ? SafeArea(
+              minimum: const EdgeInsets.all(16),
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FilledButton(
+                        onPressed: _busy ? null : _confirm,
+                        child: const Text('Confirmer la livraison')),
+                    TextButton(
+                        onPressed: _busy ? null : _report,
+                        child: const Text('Signaler un problème')),
+                  ]),
+            )
+          : null,
     );
   }
 }

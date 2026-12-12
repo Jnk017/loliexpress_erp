@@ -221,7 +221,11 @@ class _CustomerProfileState extends State<CustomerProfile> {
                           ),
                       ],
                     ),
-                    if (RoleService.instance.canViewAllOrders)
+                    if (RoleService.instance.canViewAllOrders ||
+                        RoleService.instance
+                            .hasPermission('customers.manage') ||
+                        RoleService.instance
+                            .hasPermission('customers.assigned'))
                       Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: OutlinedButton.icon(

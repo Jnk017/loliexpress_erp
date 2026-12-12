@@ -21,9 +21,32 @@ class _CustomerFormState extends State<CustomerForm> {
   String? _error;
   bool get _request => widget.customer != null && !MasterChanges.reviewer;
 
+  late Future<List<Map<String, dynamic>>> _sites;
+  String? _site;
+
+  @override
+  void initState() {
+    super.initState();
+    _site = widget.customer?['warehouse_id'] as String?;
+    _sites = _loadSites();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadSites() async {
+    final client = Supabase.instance.client;
+    final global = await client.rpc('has_global_warehouse_access') == true;
+    final assigned = await client.rpc('assigned_warehouse') as String?;
+    final query = client.from('warehouse_locations').select('id, name');
+    final rows = global
+        ? await query.order('name')
+        : await query.eq(
+            'id', assigned ?? '00000000-0000-0000-0000-000000000000');
+    if (mounted && _site == null) _site = assigned;
+    return rows;
+  }
+
   Future<void> _save() async {
     final form = _form.currentState!;
-    if (_saving || !form.validate()) return;
+    if (_saving || !form.validate() || (!_request && _site == null)) return;
     form.save();
     setState(() {
       _saving = true;
@@ -31,7 +54,8 @@ class _CustomerFormState extends State<CustomerForm> {
     });
     try {
       final customer = widget.customer;
-      final data = <String, dynamic>{..._values};
+      final data = <String, dynamic>{..._values, 'warehouse_id': _site};
+      if (_request) data.remove('warehouse_id');
       if (customer == null &&
           RoleService.instance.currentRole == UserRole.salesRep) {
         data['commercial_id'] = Supabase.instance.client.auth.currentUser?.id;
@@ -121,6 +145,44 @@ class _CustomerFormState extends State<CustomerForm> {
                 _field('commune', 'Commune'),
                 _field('quartier', 'Quartier'),
                 _field('postal_code', 'Code postal'),
+                FutureBuilder<List<Map<String, dynamic>>>(
+                  future: _sites,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return TextButton.icon(
+                        onPressed: () => setState(() => _sites = _loadSites()),
+                        icon: const Icon(Icons.refresh),
+                        label:
+                            const Text('Entrepôts indisponibles · Réessayer'),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const LinearProgressIndicator();
+                    }
+                    final sites = snapshot.data!;
+                    return DropdownButtonFormField<String>(
+                      initialValue: sites.any((site) => site['id'] == _site)
+                          ? _site
+                          : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                          labelText: 'Entrepôt de rattachement *'),
+                      items: [
+                        for (final site in sites)
+                          DropdownMenuItem(
+                            value: site['id'] as String,
+                            child: Text(site['name'] as String),
+                          ),
+                      ],
+                      onChanged: _saving || _request
+                          ? null
+                          : (value) => setState(() => _site = value),
+                      validator: (value) => !_request && value == null
+                          ? 'Sélectionnez un entrepôt'
+                          : null,
+                    );
+                  },
+                ),
                 if (_error != null)
                   Text(_error!,
                       style: TextStyle(

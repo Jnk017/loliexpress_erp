@@ -21,6 +21,7 @@ void main() {
           ? [
               {
                 'order_date': today.startTimestamp,
+                'currency': 'CDF',
                 'total_amount': bounds!.first == 'gte.${today.startTimestamp}'
                     ? 4500
                     : 9000,
