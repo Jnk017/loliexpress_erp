@@ -1,3 +1,4 @@
+import 'widgets/mariel_settings_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -60,7 +61,8 @@ class _SettingsConfigurationScreenState
     return Scaffold(
       appBar: const CustomAppBar(title: 'Paramètres'),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(3.w, 3.w, 3.w, 24 + MediaQuery.paddingOf(context).bottom),
+        padding: EdgeInsets.fromLTRB(
+            3.w, 3.w, 3.w, 24 + MediaQuery.paddingOf(context).bottom),
         children: [
           UserProfileHeaderWidget(
             name: _userName,
@@ -103,14 +105,17 @@ class _SettingsConfigurationScreenState
                 title: 'Profil société',
                 subtitle: 'Raison sociale, adresse et téléphone',
                 onTap: () => _editCompanySettings('Profil société', const {
-                  'company_name': 'Raison sociale', 'company_address': 'Adresse', 'company_phone': 'Téléphone',
+                  'company_name': 'Raison sociale',
+                  'company_address': 'Adresse',
+                  'company_phone': 'Téléphone',
                 }),
               ),
               SettingsItemWidget(
                 icon: Icons.receipt,
                 title: 'Fiscalité',
                 subtitle: 'TVA à 0 % et prix TTC',
-                onTap: () => _editCompanySettings('TVA à 0 % · Prix TTC', const {
+                onTap: () =>
+                    _editCompanySettings('TVA à 0 % · Prix TTC', const {
                   'tax_identifier': 'Identifiant fiscal',
                 }),
               ),
@@ -121,30 +126,49 @@ class _SettingsConfigurationScreenState
                 onTap: () => _showCurrencyDialog(),
                 trailing: Icon(Icons.arrow_forward_ios, size: 16.sp),
               ),
+              if (_userRole == 'admin')
+                SettingsItemWidget(
+                  icon: Icons.auto_awesome_outlined,
+                  title: 'Mariel',
+                  subtitle: 'Fournisseur et clé API',
+                  onTap: () async {
+                    final saved = await showDialog<bool>(
+                        context: context,
+                        builder: (_) => const MarielSettingsDialog());
+                    if (mounted && saved == true)
+                      _showSettingsMessage('Configuration enregistrée.');
+                  },
+                ),
               SettingsItemWidget(
                 icon: Icons.picture_as_pdf,
                 title: 'Modèle PDF',
-                subtitle: _companySettings?['pdf_title']?.toString() ?? 'Factures',
+                subtitle:
+                    _companySettings?['pdf_title']?.toString() ?? 'Factures',
                 onTap: () => _editCompanySettings('Modèle PDF', const {
-                  'pdf_title': 'Titre du document', 'pdf_footer': 'Pied de page',
+                  'pdf_title': 'Titre du document',
+                  'pdf_footer': 'Pied de page',
                 }),
               ),
               SettingsItemWidget(
                 icon: Icons.mail_outline,
                 title: 'Expéditeur e-mail',
-                subtitle: _companySettings?['sender_email']?.toString() ?? 'Adresse d’expédition',
+                subtitle: _companySettings?['sender_email']?.toString() ??
+                    'Adresse d’expédition',
                 onTap: () => _editCompanySettings('Expéditeur e-mail', const {
-                  'sender_name': 'Nom affiché', 'sender_email': 'Adresse e-mail',
+                  'sender_name': 'Nom affiché',
+                  'sender_email': 'Adresse e-mail',
                 }),
               ),
               if (_userRole == 'admin')
                 SettingsItemWidget(
                   icon: Icons.account_balance_wallet_outlined,
                   title: 'Compte de trésorerie',
-                  subtitle: 'Ouvrir une caisse, une banque ou un portefeuille Mobile Money',
+                  subtitle:
+                      'Ouvrir une caisse, une banque ou un portefeuille Mobile Money',
                   onTap: () async {
                     final created = await showTreasuryAccountForm(context);
-                    if (created && mounted) _showSettingsMessage('Compte créé.');
+                    if (created && mounted)
+                      _showSettingsMessage('Compte créé.');
                   },
                 ),
               SettingsItemWidget(
@@ -217,7 +241,8 @@ class _SettingsConfigurationScreenState
   }
 
   void _showSettingsMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<Map<String, String>?> _requestFields(
@@ -262,9 +287,10 @@ class _SettingsConfigurationScreenState
   }
 
   Future<void> _showEditProfileDialog() async {
-    final input = await _requestFields('Profil utilisateur',
-      const {'full_name': 'Nom complet', 'phone': 'Téléphone'},
-      {'full_name': _userName, 'phone': _userPhone});
+    final input = await _requestFields(
+        'Profil utilisateur',
+        const {'full_name': 'Nom complet', 'phone': 'Téléphone'},
+        {'full_name': _userName, 'phone': _userPhone});
     if (!mounted || input == null) return;
     final id = Supabase.instance.client.auth.currentUser?.id;
     if (id == null || input['full_name']!.trim().isEmpty) {
@@ -272,28 +298,41 @@ class _SettingsConfigurationScreenState
       return;
     }
     try {
-      await Supabase.instance.client.from('user_profiles').update({
-        'full_name': input['full_name']!.trim(),
-        'phone': input['phone']!.trim(),
-      }).eq('id', id).select('id').single();
+      await Supabase.instance.client
+          .from('user_profiles')
+          .update({
+            'full_name': input['full_name']!.trim(),
+            'phone': input['phone']!.trim(),
+          })
+          .eq('id', id)
+          .select('id')
+          .single();
       if (!mounted) return;
       await _loadUserProfile();
       if (mounted) _showSettingsMessage('Profil enregistré.');
     } catch (_) {
-      if (mounted) _showSettingsMessage('Le profil n’a pas pu être enregistré.');
+      if (mounted)
+        _showSettingsMessage('Le profil n’a pas pu être enregistré.');
     }
   }
 
   Future<void> _showChangePasswordDialog() async {
-    final input = await _requestFields('Modifier le mot de passe', const {
-      'current': 'Mot de passe actuel',
-      'next': 'Nouveau mot de passe',
-      'confirm': 'Confirmer le nouveau mot de passe',
-    }, const {}, secret: true);
+    final input = await _requestFields(
+        'Modifier le mot de passe',
+        const {
+          'current': 'Mot de passe actuel',
+          'next': 'Nouveau mot de passe',
+          'confirm': 'Confirmer le nouveau mot de passe',
+        },
+        const {},
+        secret: true);
     if (!mounted || input == null) return;
     final next = input['next']!;
-    if (input['current']!.isEmpty || next.length < 8 || next != input['confirm']) {
-      _showSettingsMessage('Vérifiez les mots de passe. Minimum : 8 caractères.');
+    if (input['current']!.isEmpty ||
+        next.length < 8 ||
+        next != input['confirm']) {
+      _showSettingsMessage(
+          'Vérifiez les mots de passe. Minimum : 8 caractères.');
       return;
     }
     try {
@@ -302,7 +341,8 @@ class _SettingsConfigurationScreenState
       await auth.changePassword(next);
       if (mounted) _showSettingsMessage('Mot de passe modifié.');
     } catch (_) {
-      if (mounted) _showSettingsMessage('Le mot de passe n’a pas pu être modifié.');
+      if (mounted)
+        _showSettingsMessage('Le mot de passe n’a pas pu être modifié.');
     }
   }
 
@@ -324,7 +364,8 @@ class _SettingsConfigurationScreenState
     );
   }
 
-  Future<void> _editCompanySettings(String title, Map<String, String> fields) async {
+  Future<void> _editCompanySettings(
+      String title, Map<String, String> fields) async {
     final settings = _companySettings;
     if (settings == null || _userRole != 'admin') return;
     final input = await _requestFields(title, fields, settings);
@@ -344,7 +385,8 @@ class _SettingsConfigurationScreenState
       });
       _showSettingsMessage('Réglages enregistrés.');
     } catch (_) {
-      if (mounted) _showSettingsMessage('Réglages refusés. Vérifiez les valeurs saisies.');
+      if (mounted)
+        _showSettingsMessage('Réglages refusés. Vérifiez les valeurs saisies.');
     }
   }
 

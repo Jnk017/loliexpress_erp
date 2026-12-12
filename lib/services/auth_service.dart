@@ -12,6 +12,11 @@ class AuthService {
 
   Stream<AuthState> get authStateChanges => _client.auth.onAuthStateChange;
 
+  Future<Set<String>> getEffectivePermissions() async {
+    final result = await _client.rpc('get_my_permissions');
+    return (result as List).cast<String>().toSet();
+  }
+
   Future<AuthResponse> signIn(
       {required String email, required String password}) async {
     try {

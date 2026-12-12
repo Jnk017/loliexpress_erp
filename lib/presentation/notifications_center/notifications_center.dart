@@ -1,3 +1,5 @@
+import '../../services/role_service.dart';
+import '../../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
@@ -18,6 +20,7 @@ class NotificationsCenter extends StatefulWidget {
 class _NotificationsCenterState extends State<NotificationsCenter> {
   final _notificationService = NotificationService();
   final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
 
   List<Map<String, dynamic>> _allNotifications = [];
   List<Map<String, dynamic>> _filteredNotifications = [];
@@ -42,6 +45,7 @@ class _NotificationsCenterState extends State<NotificationsCenter> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -86,7 +90,9 @@ class _NotificationsCenterState extends State<NotificationsCenter> {
           case 'Payments':
             return type.contains('payment') || type.contains('invoice');
           case 'System':
-            return type.contains('system') || type.contains('alert');
+            return type == 'change_request' ||
+                type.contains('system') ||
+                type.contains('alert');
           default:
             return true;
         }
@@ -169,7 +175,8 @@ class _NotificationsCenterState extends State<NotificationsCenter> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
       ),
-      builder: (context) => NotificationSettingsWidget(service: _notificationService),
+      builder: (context) =>
+          NotificationSettingsWidget(service: _notificationService),
     );
     if (mounted && saved == true) await _loadNotifications();
   }
@@ -179,10 +186,20 @@ class _NotificationsCenterState extends State<NotificationsCenter> {
     return Scaffold(
       appBar: CustomAppBar(
         title: 'Centre de Notifications',
+        showBackButton: true,
+        onBackPressed: () {
+          final navigator = Navigator.of(context);
+          if (navigator.canPop()) {
+            navigator.pop();
+          } else {
+            navigator.pushReplacementNamed(RoleService.instance.getHomeRoute());
+          }
+        },
         actions: [
           IconButton(
             icon: const Icon(Icons.search),
-            onPressed: () => setState(() {}),
+            tooltip: 'Rechercher',
+            onPressed: _searchFocus.requestFocus,
           ),
         ],
       ),
@@ -193,6 +210,7 @@ class _NotificationsCenterState extends State<NotificationsCenter> {
             padding: EdgeInsets.all(3.w),
             child: TextField(
               controller: _searchController,
+              focusNode: _searchFocus,
               onChanged: (value) => _filterNotifications(),
               decoration: InputDecoration(
                 hintText: 'Rechercher par contenu, date ou module...',
@@ -258,6 +276,8 @@ class _NotificationsCenterState extends State<NotificationsCenter> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: AppTheme.loliexpressRed,
+        foregroundColor: Colors.white,
         onPressed: _showNotificationSettings,
         icon: const Icon(Icons.settings),
         label: const Text('Paramètres'),

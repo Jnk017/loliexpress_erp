@@ -1,3 +1,4 @@
+import '../../widgets/session_account_action.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -153,6 +154,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       appBar: AppBar(
         title: const Text('Tableau de bord admin'),
         actions: [
+          const SessionAccountAction(),
           IconButton(
             tooltip: 'Actualiser',
             onPressed: _refresh,
@@ -336,7 +338,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   onPressed: () =>
                       Navigator.pushNamed(context, '/ai-assistant'),
                   icon: const Icon(Icons.auto_awesome),
-                  label: const Text('Ouvrir l’assistant IA'),
+                  label: const Text('Ouvrir Mariel'),
                 ),
               ],
             );

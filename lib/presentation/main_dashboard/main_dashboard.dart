@@ -502,7 +502,7 @@ class _MainDashboardState extends State<MainDashboard>
   Widget _buildAdministrationSection(ThemeData theme) {
     final items = [
       _AdminItem('Rapports administrateur', 'dashboard', '/admin-dashboard'),
-      _AdminItem('Assistant IA', 'auto_awesome', '/ai-assistant'),
+      _AdminItem('Mariel', 'auto_awesome', '/ai-assistant'),
       _AdminItem('Audit', 'history', '/audit-log'),
       _AdminItem('Sécurité', 'security', '/security-dashboard'),
       _AdminItem('Alertes', 'warning', '/security-alert-center'),

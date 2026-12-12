@@ -1,3 +1,4 @@
+import '../../widgets/session_account_action.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
@@ -582,6 +583,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
       appBar: AppBar(
         title: const Text('Réception des marchandises'),
         actions: [
+          const SessionAccountAction(),
           IconButton(
             tooltip: 'Actualiser',
             onPressed: _isLoading ? null : _loadPurchases,

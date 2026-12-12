@@ -1,3 +1,4 @@
+import '../../widgets/session_account_action.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
@@ -77,13 +78,15 @@ class _CustomerPortalState extends State<CustomerPortal>
           ],
         ),
         actions: [
+          const SessionAccountAction(),
           IconButton(
             icon: CustomIconWidget(
               iconName: 'notifications',
               color: theme.colorScheme.onPrimary,
               size: 24,
             ),
-            onPressed: () => Navigator.pushNamed(context, AppRoutes.notificationsScreen),
+            onPressed: () =>
+                Navigator.pushNamed(context, AppRoutes.notificationsScreen),
             tooltip: 'Notifications',
           ),
           SizedBox(width: 2.w),
@@ -130,5 +133,4 @@ class _CustomerPortalState extends State<CustomerPortal>
       ),
     );
   }
-
 }

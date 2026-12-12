@@ -1,3 +1,4 @@
+import '../../widgets/session_account_action.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -216,6 +217,7 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
     final title = Theme.of(context).textTheme.titleLarge;
     return Scaffold(
       appBar: AppBar(title: const Text('Restaurant'), actions: [
+        const SessionAccountAction(),
         IconButton(
             onPressed: _pending ? null : _refresh,
             tooltip: 'Actualiser',

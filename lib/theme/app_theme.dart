@@ -585,8 +585,8 @@ class AppTheme {
       elevation: 8,
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: primaryDark,
-      foregroundColor: onPrimaryDark,
+      backgroundColor: loliexpressRed,
+      foregroundColor: loliexpressWhite,
       elevation: 2,
       focusElevation: 2,
       hoverElevation: 3,
@@ -701,7 +701,7 @@ class AppTheme {
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
-          return primaryDark;
+          return loliexpressRed;
         }
         if (states.contains(WidgetState.disabled)) {
           return textDisabledDark;
@@ -721,14 +721,14 @@ class AppTheme {
     checkboxTheme: CheckboxThemeData(
       fillColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
-          return primaryDark;
+          return loliexpressRed;
         }
         if (states.contains(WidgetState.disabled)) {
           return textDisabledDark;
         }
         return Colors.transparent;
       }),
-      checkColor: WidgetStateProperty.all(onPrimaryDark),
+      checkColor: WidgetStateProperty.all(loliexpressWhite),
       side: const BorderSide(color: borderDark, width: 2.0),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(4.0),
@@ -737,7 +737,7 @@ class AppTheme {
     radioTheme: RadioThemeData(
       fillColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
-          return primaryDark;
+          return loliexpressRed;
         }
         if (states.contains(WidgetState.disabled)) {
           return textDisabledDark;
@@ -818,7 +818,7 @@ class AppTheme {
       backgroundColor: cardDark,
       deleteIconColor: textSecondaryDark,
       disabledColor: dividerDark,
-      selectedColor: primaryDark.withValues(alpha: 0.2),
+      selectedColor: loliexpressRed,
       secondarySelectedColor: secondaryDark.withValues(alpha: 0.2),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       labelStyle: TextStyle(

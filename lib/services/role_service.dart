@@ -20,9 +20,61 @@ class RoleService {
   UserRole _currentRole = UserRole.unknown;
   UserRole get currentRole => _currentRole;
 
+  Set<String> _permissions = const {};
+  bool hasPermission(String permission) => _permissions.contains(permission);
+
+  static const _routesByPermission = {
+    '/admin-dashboard': ['security.admin'],
+    '/main-dashboard': [
+      'sales.pos',
+      'sales.backoffice',
+      'orders.assigned',
+      'finance.reports'
+    ],
+    '/customer-management': [
+      'customers.full',
+      'customers.assigned',
+      'customers.manage'
+    ],
+    '/customer-portal': ['customer.portal'],
+    '/sales-order-processing': [
+      'sales.pos',
+      'orders.assigned',
+      'sales.backoffice',
+      'customer.portal'
+    ],
+    '/product-catalog': [
+      'catalog.read',
+      'sales.pos',
+      'stock.manage',
+      'customer.portal'
+    ],
+    '/inventory-management': ['stock.read'],
+    '/purchases': ['purchases.manage', 'purchases.receive'],
+    '/personnel': ['personnel.manage'],
+    '/restaurant-management': ['restaurant.manage'],
+    '/restaurant-pos': ['restaurant.pos'],
+    '/restaurant-kds': ['restaurant.kds'],
+    '/reports-analytics': ['finance.reports'],
+    '/financial-dashboard': ['finance.reports'],
+    '/delivery-tracking': ['deliveries.assigned', 'deliveries.manage'],
+    '/settings-configuration': ['settings.manage'],
+    '/invoice-generation': [
+      'invoices.manage',
+      'invoices.issue_order',
+      'invoices.accounting.read'
+    ],
+  };
+
   Future<void> refreshRole() async {
-    final roleStr = await AuthService.instance.getUserRole();
-    _currentRole = _parseRole(roleStr);
+    final auth = AuthService.instance;
+    final currentId = auth.currentUser?.id;
+    setRole(null);
+    if (currentId == null) return;
+    final role = await auth.getUserRole();
+    final permissions = await auth.getEffectivePermissions();
+    if (auth.currentUser?.id == currentId)
+      setRole(role, permissions: permissions);
   }
 
   UserRole _parseRole(String? role) {
@@ -46,11 +98,21 @@ class RoleService {
     }
   }
 
-  void setRole(String? roleStr) {
+  void setRole(String? roleStr, {Set<String> permissions = const {}}) {
+    _permissions = Set.unmodifiable(permissions);
     _currentRole = _parseRole(roleStr);
   }
 
   bool canAccess(String route) {
+    if (_permissions.isNotEmpty) {
+      if (const [
+        '/ai-assistant',
+        '/notifications-screen',
+        '/notifications-center'
+      ].contains(route)) return true;
+      final required = _routesByPermission[route];
+      if (required != null) return required.any(hasPermission);
+    }
     switch (_currentRole) {
       case UserRole.admin:
         return true;
@@ -91,6 +153,21 @@ class RoleService {
   bool get canCreatePurchases => _currentRole == UserRole.acheteur;
 
   String getHomeRoute() {
+    if (_permissions.isNotEmpty) {
+      for (final route in [
+        '/admin-dashboard',
+        '/main-dashboard',
+        '/restaurant-pos',
+        '/restaurant-kds',
+        if (hasPermission('purchases.manage')) '/purchases',
+        '/inventory-management',
+        '/delivery-tracking',
+        '/customer-portal',
+      ]) {
+        if (canAccess(route)) return route;
+      }
+      return '/login-screen';
+    }
     switch (_currentRole) {
       case UserRole.admin:
         return '/admin-dashboard';

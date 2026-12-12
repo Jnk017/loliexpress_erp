@@ -42,12 +42,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
         _messages.add(_ChatMessage(role: 'assistant', text: answer));
         _isLoading = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _messages.add(_ChatMessage(
           role: 'assistant',
-          text: e.toString().replaceFirst('Exception: ', ''),
+          text:
+              'Mariel est momentanément indisponible. Réessayez dans un instant.',
         ));
         _isLoading = false;
       });
@@ -58,7 +59,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Assistant IA')),
+      appBar: AppBar(title: const Text('Mariel')),
       body: Column(
         children: [
           Expanded(

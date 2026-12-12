@@ -1,3 +1,4 @@
+import 'session_account_action.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -82,14 +83,15 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
       automaticallyImplyLeading: !root,
       leading: _buildLeading(context),
       title: _buildTitle(context),
-      actions: _buildActions(context),
+      actions: [...?_buildActions(context), const SessionAccountAction()],
     );
   }
 
   Widget? _buildLeading(BuildContext context) {
     if (leading != null) return leading;
 
-    if (showBackButton && (onBackPressed != null || Navigator.canPop(context))) {
+    if (showBackButton &&
+        (onBackPressed != null || Navigator.canPop(context))) {
       return IconButton(
         icon: const Icon(Icons.arrow_back),
         onPressed: onBackPressed ?? () => Navigator.of(context).pop(),
@@ -358,7 +360,8 @@ class CustomSliverAppBar extends StatelessWidget {
   Widget? _buildLeading(BuildContext context) {
     if (leading != null) return leading;
 
-    if (showBackButton && (onBackPressed != null || Navigator.canPop(context))) {
+    if (showBackButton &&
+        (onBackPressed != null || Navigator.canPop(context))) {
       return IconButton(
         icon: const Icon(Icons.arrow_back),
         onPressed: onBackPressed ?? () => Navigator.of(context).pop(),
