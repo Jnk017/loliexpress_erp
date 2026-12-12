@@ -111,22 +111,21 @@ class _InventoryManagementState extends State<InventoryManagement>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  DropdownButtonFormField<Map<String, dynamic>>(
-                    isExpanded: true,
-                    decoration:
-                        const InputDecoration(labelText: 'Article et entrepôt'),
-                    items: [
+                  DropdownMenu<Map<String, dynamic>>(
+                    expandedInsets: EdgeInsets.zero,
+                    enableFilter: true,
+                    requestFocusOnTap: true,
+                    label: const Text('Rechercher un article et son entrepôt'),
+                    dropdownMenuEntries: [
                       for (final row in eligible)
-                        DropdownMenuItem(
+                        DropdownMenuEntry(
                           value: row,
-                          child: Text(
-                            "${(row['products'] as Map?)?['name'] ?? 'Article'} · "
-                            "${_locations[row['warehouse_id']]} · ${row['quantity']}",
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          label:
+                              "${(row['products'] as Map?)?['name'] ?? 'Article'} · "
+                              "${_locations[row['warehouse_id']]} · ${row['quantity']}",
                         ),
                     ],
-                    onChanged: (value) => updateDialog(() {
+                    onSelected: (value) => updateDialog(() {
                       selected = value;
                       if (destination == value?['warehouse_id']) {
                         destination = null;
