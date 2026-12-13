@@ -1272,35 +1272,6 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     }
   }
 
-  Future<void> _generatePDF() async {
-    if (_isProcessing || !_validateDeliveryFee()) return;
-    if (_selectedCustomerData == null) {
-      _showErrorSnackBar('Veuillez sélectionner un client');
-      return;
-    }
-
-    if (_lineItems.isEmpty) {
-      _showErrorSnackBar('Veuillez ajouter au moins un article');
-      return;
-    }
-
-    setState(() => _isProcessing = true);
-
-    try {
-      final bytes = await _buildInvoicePdf();
-      await Printing.sharePdf(
-        bytes: bytes,
-        filename: '$_invoiceNumber.pdf',
-      );
-
-      _showSuccessSnackBar('PDF généré avec succès');
-    } catch (e) {
-      _showErrorSnackBar('Erreur lors de la génération du PDF');
-    } finally {
-      setState(() => _isProcessing = false);
-    }
-  }
-
   Future<Uint8List> _buildInvoicePdf({
     Map<String, dynamic>? issuedInvoice,
     Map<String, dynamic>? issuedOrder,
@@ -1588,7 +1559,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     return pdf.save();
   }
 
-  Future<void> _sendInvoice() async {
+  Future<void> _shareInvoicePdf() async {
     if (_isProcessing || !_validateDeliveryFee()) return;
     if (_selectedCustomerData == null) {
       _showErrorSnackBar('Veuillez sélectionner un client');
@@ -1610,20 +1581,23 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         mimeType: 'application/pdf',
       );
 
-      await SharePlus.instance.share(
+      final result = await SharePlus.instance.share(
         ShareParams(
           files: [tempFile],
+          fileNameOverrides: ['$_invoiceNumber.pdf'],
           subject: 'Facture $_invoiceNumber',
           text:
               'Veuillez trouver ci-joint la facture $_invoiceNumber pour un montant de ${_formatCurrency(_calculateTotal())} $_currency.',
         ),
       );
 
-      _showSuccessSnackBar('Facture partagée avec succès');
+      if (mounted && result.status == ShareResultStatus.success) {
+        _showSuccessSnackBar('PDF partagé avec succès');
+      }
     } catch (e) {
-      _showErrorSnackBar('Erreur lors du partage de la facture');
+      if (mounted) _showErrorSnackBar('Erreur lors du partage de la facture');
     } finally {
-      setState(() => _isProcessing = false);
+      if (mounted) setState(() => _isProcessing = false);
     }
   }
 
@@ -1658,6 +1632,23 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     );
   }
 
+  void _openConverter() {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+              16, 0, 16, 12 + MediaQuery.viewInsetsOf(sheet).bottom),
+          child: const QuickCurrencyConverterWidget(),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1665,142 +1656,136 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         title: 'Nouvelle facture',
         showBackButton: true,
         variant: CustomAppBarVariant.standard,
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: FadeTransition(
-              opacity: _formOpacity,
-              child: SingleChildScrollView(
-                padding: EdgeInsets.all(4.w),
-                child: Column(
-                  children: [
-                    InvoiceHeaderWidget(
-                      invoiceNumber: _invoiceNumber,
-                      selectedCustomer:
-                          _selectedCustomerData?['name'] as String?,
-                      onCustomerTap: _selectCustomer,
-                    ),
-                    SizedBox(height: 2.h),
-                    DropdownButtonFormField<String>(
-                      initialValue: _paymentCondition ?? 'Délai convenu',
-                      decoration: const InputDecoration(
-                          labelText: 'Conditions de paiement'),
-                      items: [
-                        for (final condition in [
-                          'Délai convenu',
-                          'Comptant',
-                          'Cash à la livraison'
-                        ])
-                          DropdownMenuItem(
-                              value: condition, child: Text(condition))
-                      ],
-                      onChanged: _isProcessing
-                          ? null
-                          : (condition) {
-                              setState(() {
-                                _paymentCondition = condition == 'Délai convenu'
-                                    ? null
-                                    : condition;
-                                _dueDate = _immediate
-                                    ? _issueDate
-                                    : _issueDate
-                                        .add(Duration(days: _paymentDays));
-                                _termsController.text = _paymentCondition ??
-                                    'Paiement à effectuer dans les $_paymentDays jours suivant la facturation.';
-                              });
-                            },
-                    ),
-                    InvoiceDetailsWidget(
-                      issueDate: _issueDate,
-                      dueDate: _dueDate,
-                      currency: _currency,
-                      paymentMethod: _paymentMethod,
-                      onIssueDateTap: () => _selectDate(true),
-                      onDueDateTap: () {
-                        if (!_immediate) _selectDate(false);
-                      },
-                      onCurrencyTap: _selectCurrency,
-                      onPaymentMethodTap: _selectPaymentMethod,
-                    ),
-                    SizedBox(height: 2.h),
-                    LineItemsWidget(
-                      lineItems: _lineItems,
-                      onAddProduct: _addProduct,
-                      onEditItem: _editLineItem,
-                      onRemoveItem: _removeLineItem,
-                    ),
-                    SizedBox(height: 2.h),
-                    PaymentTermsWidget(
-                      termsController: _termsController,
-                      paymentDays: _paymentDays,
-                      onPaymentDaysTap: _selectPaymentDays,
-                    ),
-                    SizedBox(height: 2.h),
-                    NotesWidget(notesController: _notesController),
-                    SwitchListTile(
-                      title: const Text('Livraison à domicile'),
-                      value: _homeDelivery,
-                      onChanged: _isProcessing
-                          ? null
-                          : (value) => setState(() => _homeDelivery = value),
-                    ),
-                    if (_homeDelivery)
-                      TextField(
-                        controller: _deliveryFeeController,
-                        enabled: !_isProcessing,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration: InputDecoration(
-                          labelText: 'Frais de livraison facultatifs',
-                          suffixText: _currency,
-                          errorText: _readDeliveryFee() == null
-                              ? 'Montant invalide'
-                              : null,
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    if (_canIssueInvoice || _canCreditDeliveryFee) ...[
-                      const SizedBox(height: AppTheme.spaceSmall),
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: InvoiceActionsMenu(
-                          enabled: !_isProcessing,
-                          onIssueFromOrder: _canIssueInvoice
-                              ? () => _runInvoiceAction(_issueFromOrder)
-                              : null,
-                          onRecordPayment: _canIssueInvoice
-                              ? () => _runInvoiceAction(_recordInvoicePayment)
-                              : null,
-                          onCreditReturnedItem: _canCreditDeliveryFee
-                              ? () => _runInvoiceAction(_creditReturnedItem)
-                              : null,
-                          onCreditDeliveryFee: _canCreditDeliveryFee
-                              ? () => _runInvoiceAction(_creditDeliveryFee)
-                              : null,
-                        ),
-                      ),
-                    ],
-                    SizedBox(height: 2.h),
-                    const QuickCurrencyConverterWidget(),
-                    SizedBox(height: 20.h),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          InvoiceSummaryWidget(
-            subtotal: _calculateSubtotal(),
-            discount: 0.0,
-            tax: _calculateTax(),
-            total: _calculateTotal(),
-            currency: _currency,
-            onSaveDraft: _saveDraft,
-            onGeneratePDF: _generatePDF,
-            onSendInvoice: _sendInvoice,
-            isProcessing: _isProcessing,
+        actions: [
+          IconButton(
+            tooltip: 'Convertisseur rapide',
+            icon: const Icon(Icons.calculate_outlined),
+            onPressed: _isProcessing ? null : _openConverter,
           ),
         ],
+      ),
+      bottomNavigationBar: InvoiceSummaryWidget(
+        total: _calculateTotal(),
+        currency: _currency,
+        onSaveDraft: _saveDraft,
+        onSharePdf: _shareInvoicePdf,
+        isProcessing: _isProcessing,
+      ),
+      body: FadeTransition(
+        opacity: _formOpacity,
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(4.w),
+          child: Column(
+            children: [
+              if (_canIssueInvoice || _canCreditDeliveryFee) ...[
+                InvoiceActionsMenu(
+                  enabled: !_isProcessing,
+                  onIssueFromOrder: _canIssueInvoice
+                      ? () => _runInvoiceAction(_issueFromOrder)
+                      : null,
+                  onRecordPayment: _canIssueInvoice
+                      ? () => _runInvoiceAction(_recordInvoicePayment)
+                      : null,
+                  onCreditReturnedItem: _canCreditDeliveryFee
+                      ? () => _runInvoiceAction(_creditReturnedItem)
+                      : null,
+                  onCreditDeliveryFee: _canCreditDeliveryFee
+                      ? () => _runInvoiceAction(_creditDeliveryFee)
+                      : null,
+                ),
+                const SizedBox(height: AppTheme.spaceLarge),
+              ],
+              InvoiceHeaderWidget(
+                invoiceNumber: _invoiceNumber,
+                selectedCustomer: _selectedCustomerData?['name'] as String?,
+                onCustomerTap: _selectCustomer,
+              ),
+              SizedBox(height: 2.h),
+              DropdownButtonFormField<String>(
+                initialValue: _paymentCondition ?? 'Délai convenu',
+                decoration:
+                    const InputDecoration(labelText: 'Conditions de paiement'),
+                items: [
+                  for (final condition in [
+                    'Délai convenu',
+                    'Comptant',
+                    'Cash à la livraison'
+                  ])
+                    DropdownMenuItem(value: condition, child: Text(condition))
+                ],
+                onChanged: _isProcessing
+                    ? null
+                    : (condition) {
+                        setState(() {
+                          _paymentCondition =
+                              condition == 'Délai convenu' ? null : condition;
+                          _dueDate = _immediate
+                              ? _issueDate
+                              : _issueDate.add(Duration(days: _paymentDays));
+                          _termsController.text = _paymentCondition ??
+                              'Paiement à effectuer dans les $_paymentDays jours suivant la facturation.';
+                        });
+                      },
+              ),
+              InvoiceDetailsWidget(
+                issueDate: _issueDate,
+                dueDate: _dueDate,
+                currency: _currency,
+                paymentMethod: _paymentMethod,
+                onIssueDateTap: () => _selectDate(true),
+                onDueDateTap: () {
+                  if (!_immediate) _selectDate(false);
+                },
+                onCurrencyTap: _selectCurrency,
+                onPaymentMethodTap: _selectPaymentMethod,
+              ),
+              SizedBox(height: 2.h),
+              LineItemsWidget(
+                lineItems: _lineItems,
+                onAddProduct: _addProduct,
+                onEditItem: _editLineItem,
+                onRemoveItem: _removeLineItem,
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Text(
+                  'Sous-total : ${_formatCurrency(_calculateSubtotal())} $_currency'
+                  ' · TVA : ${_formatCurrency(_calculateTax())} $_currency',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              SizedBox(height: 2.h),
+              PaymentTermsWidget(
+                termsController: _termsController,
+                paymentDays: _paymentDays,
+                onPaymentDaysTap: _selectPaymentDays,
+              ),
+              SizedBox(height: 2.h),
+              NotesWidget(notesController: _notesController),
+              SwitchListTile(
+                title: const Text('Livraison à domicile'),
+                value: _homeDelivery,
+                onChanged: _isProcessing
+                    ? null
+                    : (value) => setState(() => _homeDelivery = value),
+              ),
+              if (_homeDelivery)
+                TextField(
+                  controller: _deliveryFeeController,
+                  enabled: !_isProcessing,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: 'Frais de livraison facultatifs',
+                    suffixText: _currency,
+                    errorText:
+                        _readDeliveryFee() == null ? 'Montant invalide' : null,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

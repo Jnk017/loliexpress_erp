@@ -4,7 +4,8 @@ import 'package:loliexpress_erp/presentation/invoice_generation/widgets/invoice_
 import 'package:loliexpress_erp/theme/app_theme.dart';
 
 void main() {
-  testWidgets('one trigger opens four actions and dispatches after closing',
+  testWidgets(
+      'emission and collection are direct; credits dispatch after closing',
       (tester) async {
     final calls = <String>[];
     Future<void> record(String action) async => calls.add(action);
@@ -21,43 +22,39 @@ void main() {
       ),
     ));
 
-    final trigger = find.text('Créer depuis…');
-    final actions = {
-      'Émettre depuis une commande': 'order',
-      'Encaisser une facture': 'payment',
-      'Créditer un article retourné': 'return',
-      'Créditer des frais de livraison': 'delivery',
-    };
-    expect(trigger, findsOneWidget);
+    await tester.tap(find.text('Émettre depuis une commande'));
+    await tester.tap(find.text('Encaisser une facture'));
+    expect(calls, ['order', 'payment']);
     expect(find.byType(ListTile), findsNothing);
-    for (final entry in actions.entries) {
-      await tester.tap(trigger);
+
+    for (final (label, result) in [
+      ('Créditer un article retourné', 'return'),
+      ('Créditer des frais de livraison', 'delivery'),
+    ]) {
+      await tester.tap(find.text('Avoirs'));
       await tester.pumpAndSettle();
-      expect(find.byType(ListTile), findsNWidgets(4));
-      await tester.tap(find.text(entry.key));
+      expect(find.byType(ListTile), findsNWidgets(2));
+      await tester.tap(find.text(label));
       await tester.pump();
-      expect(calls, isNot(contains(entry.value)));
+      expect(calls, isNot(contains(result)));
       await tester.pumpAndSettle();
-      expect(calls.last, entry.value);
-      expect(find.byType(ListTile), findsNothing);
+      expect(calls.last, result);
     }
-    expect(calls, actions.values.toList());
   });
 
-  testWidgets('the sheet only exposes supplied actions', (tester) async {
+  testWidgets('only authorized shortcuts appear and busy ones cannot be tapped',
+      (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: InvoiceActionsMenu(
-          onIssueFromOrder: () async {},
+          enabled: false,
           onRecordPayment: () async {},
         ),
       ),
     ));
-    await tester.tap(find.text('Créer depuis…'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(ListTile), findsNWidgets(2));
-    expect(find.text('Créditer un article retourné'), findsNothing);
-    expect(find.text('Créditer des frais de livraison'), findsNothing);
+    expect(find.text('Émettre depuis une commande'), findsNothing);
+    expect(find.text('Avoirs'), findsNothing);
+    final payment = find.bySubtype<OutlinedButton>();
+    expect(tester.widget<OutlinedButton>(payment).onPressed, isNull);
   });
 }

@@ -22,20 +22,6 @@ class InvoiceActionsMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actions = [
-      if (onIssueFromOrder case final action?)
-        (
-          Icons.shopping_cart_outlined,
-          'Émettre depuis une commande',
-          'Générer la facture à partir d’une commande existante.',
-          action,
-        ),
-      if (onRecordPayment case final action?)
-        (
-          Icons.payments_outlined,
-          'Encaisser une facture',
-          'Enregistrer un paiement sur une facture émise.',
-          action,
-        ),
       if (onCreditReturnedItem case final action?)
         (
           Icons.assignment_return_outlined,
@@ -51,11 +37,10 @@ class InvoiceActionsMenu extends StatelessWidget {
           action,
         ),
     ];
-    if (actions.isEmpty) return const SizedBox.shrink();
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return TextButton(
+    final credits = TextButton(
       onPressed: enabled
           ? () async {
               final navigator = Navigator.of(context);
@@ -89,7 +74,7 @@ class InvoiceActionsMenu extends StatelessWidget {
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                             child: Text(
-                              'Actions de facturation',
+                              'Créer un avoir',
                               style: theme.textTheme.titleLarge,
                             ),
                           ),
@@ -143,11 +128,64 @@ class InvoiceActionsMenu extends StatelessWidget {
       child: const Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Flexible(child: Text('Créer depuis…')),
+          Flexible(child: Text('Avoirs')),
           SizedBox(width: AppTheme.spaceSmall),
           Icon(Icons.keyboard_arrow_down, size: 20),
         ],
       ),
     );
+    if (onIssueFromOrder == null &&
+        onRecordPayment == null &&
+        actions.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (onIssueFromOrder != null || onRecordPayment != null)
+          LayoutBuilder(builder: (context, constraints) {
+            final sideBySide = constraints.maxWidth >= 560 &&
+                onIssueFromOrder != null &&
+                onRecordPayment != null;
+            final width = sideBySide
+                ? (constraints.maxWidth - AppTheme.spaceSmall) / 2
+                : constraints.maxWidth;
+            return Wrap(
+              spacing: AppTheme.spaceSmall,
+              runSpacing: AppTheme.spaceSmall,
+              children: [
+                if (onIssueFromOrder case final issue?)
+                  _shortcut(colors, width, Icons.shopping_cart_outlined,
+                      'Émettre depuis une commande', issue),
+                if (onRecordPayment case final payment?)
+                  _shortcut(colors, width, Icons.payments_outlined,
+                      'Encaisser une facture', payment),
+              ],
+            );
+          }),
+        if (actions.isNotEmpty) ...[
+          const SizedBox(height: AppTheme.spaceSmall),
+          credits,
+        ],
+      ],
+    );
   }
+
+  Widget _shortcut(ColorScheme colors, double width, IconData icon,
+          String label, AsyncCallback action) =>
+      SizedBox(
+        width: width,
+        child: OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            alignment: AlignmentDirectional.centerStart,
+            backgroundColor: colors.surface,
+            foregroundColor: colors.onSurface,
+            minimumSize: const Size(0, 52),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          ),
+          onPressed: enabled ? action : null,
+          icon: Icon(icon, size: 22),
+          label: Text(label),
+        ),
+      );
 }
