@@ -210,6 +210,12 @@ class AppTheme {
     ),
 
     // Elevated Button Theme
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: loliexpressRed,
+        foregroundColor: loliexpressWhite,
+      ),
+    ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         foregroundColor: onPrimaryLight,
@@ -595,10 +601,16 @@ class AppTheme {
         borderRadius: BorderRadius.circular(16.0),
       ),
     ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: loliexpressRed,
+        foregroundColor: loliexpressWhite,
+      ),
+    ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        foregroundColor: onPrimaryDark,
-        backgroundColor: primaryDark,
+        foregroundColor: loliexpressWhite,
+        backgroundColor: loliexpressRed,
         disabledForegroundColor: textDisabledDark,
         disabledBackgroundColor: borderDark,
         elevation: 2.0,

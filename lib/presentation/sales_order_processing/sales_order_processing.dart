@@ -777,8 +777,54 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     }
   }
 
+  bool _exitPromptOpen = false;
+
+  Future<void> _leaveOrder() async {
+    if (_isProcessing || _exitPromptOpen) return;
+    if (_orderItems.isNotEmpty) {
+      _exitPromptOpen = true;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Quitter la commande ?'),
+          content:
+              const Text('Vos modifications non enregistrées seront perdues.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Quitter'),
+            ),
+          ],
+        ),
+      );
+      _exitPromptOpen = false;
+      if (confirmed != true || !mounted) return;
+    }
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else {
+      final home = RoleService.instance.getHomeRoute();
+      navigator.pushReplacementNamed(
+          home == '/sales-order-processing' ? '/main-dashboard' : home);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _leaveOrder();
+        },
+        child: _buildOrderScreen(context),
+      );
+
+  Widget _buildOrderScreen(BuildContext context) {
     final theme = Theme.of(context);
 
     if (_isLoadingData) {
@@ -787,6 +833,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
           title: 'Nouvelle commande',
           variant: CustomAppBarVariant.detail,
           showBackButton: true,
+          onBackPressed: _leaveOrder,
         ),
         body: const Center(
           child: CircularProgressIndicator(),
@@ -800,6 +847,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
           title: 'Nouvelle commande',
           variant: CustomAppBarVariant.detail,
           showBackButton: true,
+          onBackPressed: _leaveOrder,
         ),
         body: ScreenStateView.error(
           message: 'Impossible de charger les données de la commande.',
@@ -830,6 +878,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
         title: 'Nouvelle commande',
         variant: CustomAppBarVariant.detail,
         showBackButton: true,
+        onBackPressed: _leaveOrder,
         actions: [
           if (RoleService.instance.canViewAllOrders)
             IconButton(

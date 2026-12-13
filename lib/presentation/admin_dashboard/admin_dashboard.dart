@@ -1,3 +1,6 @@
+import '../personnel/personnel_screen.dart';
+import '../restaurant/restaurant_screen.dart';
+import '../../widgets/workspace_action_card.dart';
 import 'widgets/b2b_support_inbox.dart';
 import '../../widgets/master_change_workflow.dart';
 import '../../widgets/session_account_action.dart';
@@ -14,8 +17,6 @@ import '../../theme/app_theme.dart';
 import '../../widgets/role_workspace_panel.dart';
 import '../../widgets/screen_state_view.dart';
 import '../supplier_rebates/supplier_rebates_screen.dart';
-import '../personnel/personnel_screen.dart';
-import '../restaurant/restaurant_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -189,42 +190,39 @@ class _AdminDashboardState extends State<AdminDashboard> {
               const MasterChangeReviewTile(),
               const B2bSupportInboxAction(),
               _rateCard(),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    await Navigator.of(context).push<void>(MaterialPageRoute(
-                      builder: (_) => const SupplierRebatesScreen(),
-                    ));
-                    if (mounted) await _refresh();
-                  },
-                  icon: const Icon(Icons.payments_outlined),
-                  label: const Text('Ristournes fournisseurs'),
-                ),
+              RoleWorkspacePanel(
+                additionalCards: [
+                  if (RoleService.instance.hasPermission('rebates.read') ||
+                      RoleService.instance.currentRole == UserRole.admin)
+                    WorkspaceActionCard(
+                      icon: const Icon(Icons.payments_outlined),
+                      label: 'Ristournes fournisseurs',
+                      onPressed: () async {
+                        await Navigator.of(context)
+                            .push<void>(MaterialPageRoute(
+                          builder: (_) => const SupplierRebatesScreen(),
+                        ));
+                        if (mounted) await _refresh();
+                      },
+                    ),
+                  if (RoleService.instance.canAccess('/personnel'))
+                    WorkspaceActionCard(
+                      icon: const Icon(Icons.badge_outlined),
+                      label: 'Personnel',
+                      onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                              builder: (_) => const PersonnelScreen())),
+                    ),
+                  if (RoleService.instance.canAccess('/restaurant-management'))
+                    WorkspaceActionCard(
+                      icon: const Icon(Icons.restaurant_outlined),
+                      label: 'Restaurant',
+                      onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                              builder: (_) => const RestaurantScreen())),
+                    ),
+                ],
               ),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: OutlinedButton.icon(
-                  onPressed: () =>
-                      Navigator.of(context).push<void>(MaterialPageRoute(
-                    builder: (_) => const PersonnelScreen(),
-                  )),
-                  icon: const Icon(Icons.badge_outlined),
-                  label: const Text('Personnel'),
-                ),
-              ),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: OutlinedButton.icon(
-                  onPressed: () =>
-                      Navigator.of(context).push<void>(MaterialPageRoute(
-                    builder: (_) => const RestaurantScreen(),
-                  )),
-                  icon: const Icon(Icons.restaurant_outlined),
-                  label: const Text('Restaurant'),
-                ),
-              ),
-              const RoleWorkspacePanel(),
               const SizedBox(height: 12),
               _section(
                 'Rapport de gestion',
@@ -329,7 +327,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       );
 
   Widget _insightCard() => _section(
-        'Analyses IA',
+        'Mariel',
         FutureBuilder<List<Map<String, dynamic>>>(
           future: _insights,
           builder: (context, snapshot) {

@@ -212,14 +212,12 @@ class _SettingsConfigurationScreenState
             ],
           ),
           SizedBox(height: 2.h),
-          ElevatedButton.icon(
-            onPressed: () => _showLogoutDialog(),
-            icon: Icon(Icons.logout),
-            label: Text('Se déconnecter'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.grey[800],
-              foregroundColor: Colors.white,
-              padding: EdgeInsets.symmetric(vertical: 2.h),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: _showLogoutDialog,
+              icon: const Icon(Icons.logout),
+              label: const Text('Se déconnecter'),
             ),
           ),
           SizedBox(height: 2.h),

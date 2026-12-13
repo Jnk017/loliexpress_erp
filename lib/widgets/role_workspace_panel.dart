@@ -10,9 +10,11 @@ typedef _WorkspaceAction = ({String title, String route, IconData icon});
 typedef _SetupTask = ({String key, String title, String route});
 
 class RoleWorkspacePanel extends StatefulWidget {
-  const RoleWorkspacePanel({super.key, this.onNewPurchase});
+  const RoleWorkspacePanel(
+      {super.key, this.onNewPurchase, this.additionalCards = const []});
 
   final Future<void> Function()? onNewPurchase;
+  final List<Widget> additionalCards;
 
   @override
   State<RoleWorkspacePanel> createState() => _RoleWorkspacePanelState();
@@ -125,11 +127,7 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
               route: '/user-role-management',
               icon: Icons.manage_accounts_outlined
             ),
-            (
-              title: 'Audit',
-              route: '/audit-log',
-              icon: Icons.history_outlined
-            ),
+            (title: 'Audit', route: '/audit-log', icon: Icons.history_outlined),
             (
               title: 'Sécurité',
               route: '/security-dashboard',
@@ -232,7 +230,8 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
   Widget build(BuildContext context) {
     final actions =
         _actions.where((item) => RoleService.instance.canAccess(item.route));
-    if (actions.isEmpty) return const SizedBox.shrink();
+    if (actions.isEmpty && widget.additionalCards.isEmpty)
+      return const SizedBox.shrink();
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Card(
@@ -274,6 +273,7 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
                     label: action.title,
                     onPressed: () => _open(action.route),
                   ),
+                ...widget.additionalCards,
               ],
             ),
             const SizedBox(height: AppTheme.spaceMedium),

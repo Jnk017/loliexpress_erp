@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
+import '../../../theme/app_theme.dart';
 
 class SettingsItemWidget extends StatelessWidget {
   final IconData icon;
@@ -22,24 +22,30 @@ class SettingsItemWidget extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return ListTile(
       leading: Container(
-        padding: EdgeInsets.all(2.w),
+        padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: colors.primaryContainer,
+          color: AppTheme.loliexpressRed.withValues(alpha: 0.10),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(icon, color: colors.onPrimaryContainer, size: 20.sp),
+        child: Icon(icon, color: colors.onSurface, size: 20),
       ),
       title: Text(
         title,
-        style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.w600),
+        style: Theme.of(context).textTheme.titleSmall,
       ),
       subtitle: Text(
         subtitle,
-        style: TextStyle(fontSize: 11.sp, color: colors.onSurfaceVariant),
+        style: Theme.of(context)
+            .textTheme
+            .bodySmall
+            ?.copyWith(color: colors.onSurfaceVariant),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: trailing,
+      trailing: trailing ??
+          (onTap == null
+              ? null
+              : Icon(Icons.chevron_right, color: colors.onSurfaceVariant)),
       onTap: onTap,
     );
   }
