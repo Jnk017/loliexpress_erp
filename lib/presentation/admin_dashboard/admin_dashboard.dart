@@ -192,7 +192,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
               _rateCard(),
               RoleWorkspacePanel(
                 additionalCards: [
-                  if (RoleService.instance.hasPermission('rebates.read') ||
+                  if (RoleService.instance.hasPermission('finance.rebates') ||
                       RoleService.instance.currentRole == UserRole.admin)
                     WorkspaceActionCard(
                       icon: const Icon(Icons.payments_outlined),
