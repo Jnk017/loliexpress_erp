@@ -2,14 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:loliexpress_erp/models/report_format.dart';
+import 'package:loliexpress_erp/models/report_period.dart';
+import 'package:loliexpress_erp/presentation/reports_analytics/reports_analytics.dart';
 import 'package:loliexpress_erp/presentation/reports_analytics/widgets/decision_report.dart';
-import 'package:loliexpress_erp/presentation/reports_analytics/widgets/kpi_widget.dart';
+import 'package:loliexpress_erp/services/reports_analytics_service.dart';
 import 'package:loliexpress_erp/theme/app_theme.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   final data = <String, dynamic>{
@@ -66,15 +69,13 @@ void main() {
   };
 
   Future<void> show(
-      WidgetTester tester, List<Widget> Function(BuildContext) widgets,
-      {Key? captureKey}) async {
+      WidgetTester tester, List<Widget> Function(BuildContext) widgets) async {
     tester.view.physicalSize = Size(700, 1250) * tester.view.devicePixelRatio;
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.lightTheme,
       home: Scaffold(
         body: RepaintBoundary(
-          key: captureKey,
           child: Builder(
               builder: (context) => ColoredBox(
                   color: Theme.of(context).scaffoldBackgroundColor,
@@ -92,7 +93,8 @@ void main() {
       (tester) async {
     await show(tester, DecisionReport(data, 'CDF').sales);
     expect(find.text('2\u202f000 CDF'), findsWidgets);
-    final category = find.text('Sans catégorie').first;
+    expect(find.text('Sans catégorie'), findsOneWidget);
+    final category = find.text('Voir les opérations').last;
     await tester.ensureVisible(category);
     await tester.tap(category);
     await tester.pumpAndSettle();
@@ -112,13 +114,53 @@ void main() {
     expect(find.text('Relancer le client'), findsOneWidget);
   });
 
+  testWidgets('supplier report compares purchases and retains drill-down',
+      (tester) async {
+    final current = {
+      ...data,
+      'purchases': [
+        {
+          'supplier': 'Fournisseur pilote',
+          'supplier_id': 's',
+          'reference': 'ACH-01',
+          'amount': 1120,
+          'lead_days': 1
+        },
+      ]
+    };
+    final previous = {
+      ...data,
+      'purchases': [
+        {
+          'supplier': 'Fournisseur pilote',
+          'supplier_id': 's',
+          'amount': 1000,
+          'lead_days': 2
+        },
+      ]
+    };
+    final report = DecisionReport(current, 'CDF', previous: previous);
+    await show(tester, report.purchases);
+    expect(find.byType(PieChart), findsNothing);
+    expect(find.byType(DataTable), findsOneWidget);
+    expect(find.text('+12,00 %'), findsOneWidget);
+    expect(
+        find.text('−50,00 %').evaluate().isNotEmpty ||
+            find.text('-50,00 %').evaluate().isNotEmpty,
+        isTrue);
+    await tester.tap(find.text('Fournisseur pilote'));
+    await tester.pumpAndSettle();
+    expect(find.text('ACH-01'), findsOneWidget);
+    expect(report.exportRows('Achats').last.$1, 'Fournisseur pilote');
+    expect(report.exportRows('Créances').last.$1, contains('FAC-001'));
+    expect(report.exportRows('Clients').last.$1, 'Client pilote');
+  });
+
   final capturePath = Platform.environment['DECISION_CAPTURE_DATA'];
   if (capturePath != null) {
     testWidgets('render Gate decision sections for visual review',
         (tester) async {
       final input = jsonDecode(File(capturePath).readAsStringSync()) as Map;
-      final report = DecisionReport(
-          Map<String, dynamic>.from(input['decision'] as Map), 'CDF');
       final font = FontLoader('Inter')
         ..addFont(rootBundle.load('assets/fonts/Inter-Regular.ttf'));
       await tester.runAsync(() async {
@@ -134,41 +176,27 @@ void main() {
       final out = Platform.environment['DECISION_CAPTURE_DIR']!;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetDevicePixelRatio);
-      for (final (name, title, build)
-          in <(String, String, List<Widget> Function(BuildContext))>[
-        ('ventes', 'Ventes', report.sales),
-        ('clients', 'Clients', report.clients),
-        ('achats', 'Achats', report.purchases),
-        ('inventaire', 'Inventaire', report.inventory),
-        ('creances', 'Créances', report.aging),
-        (
-          'financier',
-          'Financier',
-          (context) => [
-                for (final (key, label) in [
-                  ('totalRevenue', 'Revenu net des marchandises'),
-                  ('cogs', 'Coût des ventes'),
-                  ('netProfit', 'Profit net')
-                ])
-                  KPIWidget(
-                      title: label,
-                      value: ReportFormat.money(
-                          input['profit'][key] as num?, 'CDF'),
-                      icon: Icons.account_balance_outlined,
-                      isPositive: true),
-                ...report.expenses(context),
-              ]
+      tester.view.physicalSize = const Size(730, 1180);
+      addTearDown(tester.view.resetPhysicalSize);
+      final key = GlobalKey();
+      await tester.pumpWidget(RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          home: ReportsAnalyticsScreen(service: _CapturedReports(input)),
         ),
+      ));
+      await tester.pumpAndSettle();
+      for (final (name, title) in [
+        ('achats', 'Achats'),
+        ('financier', 'Financier')
       ]) {
-        final key = GlobalKey();
-        await show(
-            tester,
-            (context) => [
-                  Text('Rapports · $title · Décembre 2026 · CDF',
-                      style: Theme.of(context).textTheme.headlineSmall),
-                  ...build(context)
-                ],
-            captureKey: key);
+        final tab = find.widgetWithText(Tab, title);
+        await tester.ensureVisible(tab);
+        await tester.tap(tab);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Exporter l’onglet actif'), findsOneWidget);
         final boundary =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
         await tester.runAsync(() async {
@@ -177,7 +205,42 @@ void main() {
           File('$out/$name.png').writeAsBytesSync(png.buffer.asUint8List());
           image.dispose();
         });
+        await tester.tap(find.byTooltip('Exporter l’onglet actif'));
+        await tester.pumpAndSettle();
+        expect(find.text('Rapport · $title'), findsOneWidget);
+        expect(find.text('Exporter CSV pour Excel'), findsOneWidget);
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
       }
     });
+  }
+}
+
+class _CapturedReports extends ReportsAnalyticsService {
+  _CapturedReports(this.input)
+      : super(
+          client: SupabaseClient('https://example.test', 'test-key',
+              authOptions: const AuthClientOptions(autoRefreshToken: false)),
+        );
+
+  final Map input;
+
+  @override
+  void initializeRealtimeSubscriptions(VoidCallback onChange) {}
+
+  @override
+  Future<Map<String, dynamic>> getDecisionReport(
+      ReportPeriod period, String currency) async {
+    if (period.start.month != DateTime.now().month) {
+      throw StateError('Archive de la période précédente indisponible');
+    }
+    return Map<String, dynamic>.from(input['decision'] as Map);
+  }
+
+  @override
+  Future<Map<String, dynamic>> getFinancialMetrics(ReportPeriod period,
+      {String currency = 'CDF'}) async {
+    if (period.start.month != DateTime.now().month) return {};
+    return Map<String, dynamic>.from(input['profit'] as Map);
   }
 }

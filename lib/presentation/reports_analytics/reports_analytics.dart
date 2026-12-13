@@ -21,9 +21,11 @@ import 'widgets/decision_report.dart';
 import 'widgets/report_card_widget.dart';
 
 class ReportsAnalyticsScreen extends StatefulWidget {
-  const ReportsAnalyticsScreen({super.key, this.openExport = false});
+  const ReportsAnalyticsScreen(
+      {super.key, this.openExport = false, this.service});
 
   final bool openExport;
+  final ReportsAnalyticsService? service;
 
   @override
   State<ReportsAnalyticsScreen> createState() => _ReportsAnalyticsScreenState();
@@ -40,7 +42,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
     'Créances',
     'Achats'
   ];
-  final _service = ReportsAnalyticsService();
+  late final _service = widget.service ?? ReportsAnalyticsService();
   final _pdf = const AnalyticsPdfService();
   late final TabController _tabsController;
   Timer? _clock;
@@ -56,8 +58,10 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
   Map<String, dynamic> _profit = {};
   Map<String, dynamic> _previous = {};
   Map<String, dynamic> _decisionData = {};
+  Map<String, dynamic>? _previousDecision;
 
-  DecisionReport get _decision => DecisionReport(_decisionData, _currency);
+  DecisionReport get _decision =>
+      DecisionReport(_decisionData, _currency, previous: _previousDecision);
 
   @override
   void initState() {
@@ -95,16 +99,24 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
       });
     }
     try {
-      final (profit, previousProfit, decision) = await (
+      final (profit, previousProfit, decision, previousDecision) = await (
         _service.getFinancialMetrics(period, currency: currency),
-        _service.getFinancialMetrics(previous, currency: currency),
+        _service
+            .getFinancialMetrics(previous, currency: currency)
+            .then<Map<String, dynamic>>((data) => data,
+                onError: (Object error) => <String, dynamic>{}),
         _service.getDecisionReport(period, currency),
+        _service
+            .getDecisionReport(previous, currency)
+            .then<Map<String, dynamic>?>((data) => data,
+                onError: (Object error) => null),
       ).wait;
       if (!mounted || generation != _generation) return;
       setState(() {
         _profit = profit;
         _previous = previousProfit;
         _decisionData = decision;
+        _previousDecision = previousDecision;
         _updatedAt = DateTime.now();
         _loading = false;
         _failed = false;
@@ -180,7 +192,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
             icon: const Icon(Icons.date_range_outlined),
           ),
           IconButton(
-            tooltip: 'Exporter le compte de résultat',
+            tooltip: 'Exporter l’onglet actif',
             onPressed: _loading || _failed ? null : _showExportOptions,
             icon: const Icon(Icons.file_download_outlined),
           ),
@@ -413,7 +425,12 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
   }
 
   void _showExportOptions() {
-    final rows = _statement();
+    final tab = _tabs[_tabsController.index];
+    final title = tab == 'Rapports' ? 'Compte de résultat' : 'Rapport · $tab';
+    final rows = [
+      if (tab == 'Rapports' || tab == 'Financier') ..._statement(),
+      ..._decision.exportRows(tab),
+    ];
     final period = _period;
     final currency = _currency;
     showModalBottomSheet<void>(
@@ -426,10 +443,12 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Text(title, style: Theme.of(sheet).textTheme.titleMedium),
+              const SizedBox(height: 12),
               FilledButton.icon(
                 onPressed: () {
                   Navigator.pop(sheet);
-                  _exportPdf('Compte de résultat', rows, period, currency);
+                  _exportPdf(title, rows, period, currency);
                 },
                 icon: const Icon(Icons.picture_as_pdf_outlined),
                 label: const Text('Exporter PDF'),
@@ -437,10 +456,10 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
               TextButton.icon(
                 onPressed: () {
                   Navigator.pop(sheet);
-                  _exportCsv(rows);
+                  _exportCsv(title, rows, period, currency);
                 },
                 icon: const Icon(Icons.table_chart_outlined),
-                label: const Text('Exporter CSV'),
+                label: const Text('Exporter CSV pour Excel'),
               ),
             ],
           ),
@@ -465,18 +484,38 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
     }
   }
 
-  Future<void> _exportCsv(List<(String, String)> rows) async {
-    String escape(String value) => '"${value.replaceAll('"', '""')}"';
+  Future<void> _exportCsv(String title, List<(String, String)> rows,
+      ReportPeriod period, String currency) async {
+    String escape(String value) {
+      final safe = RegExp(r'^\s*[=+@-]').hasMatch(value) ? "'$value" : value;
+      return '"${safe.replaceAll('"', '""')}"';
+    }
+
     final csv = [
-      'Indicateur,Valeur',
-      for (final row in rows) '${escape(row.$1)},${escape(row.$2)}',
-    ].join('\r\n');
-    await SharePlus.instance.share(ShareParams(files: [
-      XFile.fromData(utf8.encode(csv),
-          mimeType: 'text/csv', name: 'rapport_loliexpress.csv'),
-    ], fileNameOverrides: const [
-      'rapport_loliexpress.csv'
-    ]));
+      (title, currency),
+      (
+        'Période',
+        '${ReportFormat.date(period.accountingStartTimestamp)} au '
+            '${ReportFormat.date(DateTime.parse(period.accountingEndTimestamp).subtract(const Duration(seconds: 1)))}'
+      ),
+      ('Indicateur', 'Valeur'),
+      ...rows,
+    ].map((row) => '${escape(row.$1)};${escape(row.$2)}').join('\r\n');
+    try {
+      await SharePlus.instance.share(ShareParams(files: [
+        XFile.fromData(utf8.encode('\uFEFF$csv'),
+            mimeType: 'text/csv', name: 'rapport_loliexpress.csv'),
+      ], fileNameOverrides: const [
+        'rapport_loliexpress.csv'
+      ]));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Le fichier CSV est indisponible. Réessayez.')),
+        );
+      }
+    }
   }
 }
 

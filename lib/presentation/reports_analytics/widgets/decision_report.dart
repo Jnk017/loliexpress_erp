@@ -10,10 +10,28 @@ typedef _Row = Map<String, dynamic>;
 typedef _Detail = ({String title, String detail, String value, _Row? contact});
 
 class DecisionReport {
-  DecisionReport(this.data, this.currency);
+  DecisionReport(this.data, this.currency, {this.previous});
 
   final Map<String, dynamic> data;
   final String currency;
+  final Map<String, dynamic>? previous;
+
+  List<_Row>? _prior(String key) => (previous?[key] as List?)?.cast<_Row>();
+
+  num? _average(List<_Row>? rows) =>
+      rows == null || rows.isEmpty ? null : _sum(rows) / rows.length;
+
+  num? _repeatRate(List<_Row>? rows) {
+    if (rows == null) return null;
+    final customers = _group(
+        rows.where((r) => r['customer_id'] != null).toList(),
+        (r) => r['customer_id'].toString());
+    return customers.isEmpty
+        ? null
+        : 100 *
+            customers.values.where((orders) => orders.length >= 2).length /
+            customers.length;
+  }
 
   List<_Row> _rows(String key) => (data[key] as List).cast<_Row>();
   String _money(num? value) => ReportFormat.money(value, currency);
@@ -45,8 +63,17 @@ class DecisionReport {
         contact: null
       );
 
-  Widget _kpi(String title, String value, IconData icon) =>
-      KPIWidget(title: title, value: value, icon: icon, isPositive: true);
+  Widget _kpi(String title, String value, IconData icon,
+          {num? current, num? baseline, bool lowerIsBetter = false}) =>
+      KPIWidget(
+        title: title,
+        value: value,
+        icon: icon,
+        change: ReportFormat.change(current, baseline),
+        isPositive: current != null &&
+            baseline != null &&
+            (lowerIsBetter ? current <= baseline : current >= baseline),
+      );
 
   Widget _panel(String title, String subtitle, List<Widget> children) => Card(
         child: Padding(
@@ -72,6 +99,7 @@ class DecisionReport {
     required num Function(List<_Row>) measure,
     required _Detail Function(_Row) detail,
     bool monetary = true,
+    String emptyMessage = 'Aucune donnée pour cette période.',
     Widget Function(String, List<_Row>)? breakdown,
   }) {
     final ranked = groups.entries.where((e) => measure(e.value) > 0).toList()
@@ -92,6 +120,7 @@ class DecisionReport {
     return ChartWidget(
       title: title,
       currency: monetary ? currency : null,
+      emptyMessage: emptyMessage,
       data: [
         for (final entry in grouped.entries)
           {'label': entry.key, 'amount': measure(entry.value)},
@@ -223,6 +252,71 @@ class DecisionReport {
         ]),
       );
 
+  List<(String, String)> exportRows(String tab) => switch (tab) {
+        'Achats' => [
+            ('Montant des achats', _money(_sum(_rows('purchases')))),
+            ('Nombre d’achats', _number(_rows('purchases').length)),
+            ('Délai moyen', _leadTime(_meanLead(_rows('purchases')))),
+            for (final entry in _suppliers)
+              (
+                entry.value.first['supplier'].toString(),
+                '${_money(_sum(entry.value))} · ${entry.value.length} achats · ${_leadTime(_meanLead(entry.value))}'
+              ),
+          ],
+        'Clients' => _exportClients(),
+        'Créances' => [
+            (
+              'Total à recevoir',
+              _money(_sum(_rows('receivables'), 'outstanding_amount'))
+            ),
+            for (final row in _rows('receivables'))
+              (
+                _invoice(row).title,
+                '${_invoice(row).value} · ${_invoice(row).detail}'
+              ),
+          ],
+        'Ventes' => [
+            ('Montant des commandes', _money(_sum(_rows('orders')))),
+            for (final row in _rows('orders'))
+              (
+                '${row['reference']} · ${row['customer']}',
+                '${ReportFormat.date(row['date'])} · ${_money(row['amount'] as num)}'
+              ),
+          ],
+        'Financier' => [
+            for (final row in _rows('expenses'))
+              (
+                '${row['reference']} · ${row['category']}',
+                '${row['warehouse']} · ${ReportFormat.date(row['date'])} · ${_money(row['amount'] as num)}'
+              ),
+          ],
+        'Inventaire' => [
+            for (final row in _rows('stock'))
+              (
+                '${row['product']} · ${row['warehouse']}',
+                '${row['quantity']} unités · ${ReportFormat.money(row['value_cdf'] as num?, 'CDF')}'
+              ),
+          ],
+        _ => const [],
+      };
+
+  List<(String, String)> _exportClients() {
+    final orders =
+        _rows('orders').where((r) => r['customer_id'] != null).toList();
+    final groups = _rank(_group(orders, (r) => r['customer_id'].toString()));
+    return [
+      ('Clients rattachés au périmètre', _number(data['customers'] as num)),
+      ('Valeur vie moyenne observée', _money(_average(_rows('lifetime')))),
+      ('Panier moyen', _money(_average(orders))),
+      ('Taux de réachat', ReportFormat.percent(_repeatRate(orders))),
+      for (final entry in groups)
+        (
+          entry.value.first['customer'].toString(),
+          '${entry.value.length} commandes · ${_money(_sum(entry.value))}'
+        ),
+    ];
+  }
+
   List<Widget> sales(BuildContext context) {
     final orders = _rows('orders');
     final lines = _rows('lines');
@@ -233,7 +327,8 @@ class DecisionReport {
     final months = _group(history, (r) => r['month'].toString());
     return [
       _kpi('Total des commandes hors annulations', _money(_sum(orders)),
-          Icons.receipt_long_outlined),
+          Icons.receipt_long_outlined,
+          current: _sum(orders), baseline: _totalPrior('orders')),
       _groups(context, 'Commandes par jour',
           _group(orders, (r) => ReportFormat.date(r['date'])),
           measure: _sum, detail: _transaction),
@@ -310,6 +405,8 @@ class DecisionReport {
     final customers = _rank(_group(orders, (r) => r['customer_id'].toString()));
     final repeat = customers.where((entry) => entry.value.length >= 2).toList();
     final lifetime = _rows('lifetime');
+    final priorOrders =
+        _prior('orders')?.where((r) => r['customer_id'] != null).toList();
     final average = customers.isEmpty ? null : _sum(orders) / customers.length;
     final groups = <String, List<_Row>>{};
     for (final entry in customers) {
@@ -343,18 +440,21 @@ class DecisionReport {
         if (lifetime.isEmpty)
           _empty('Aucun historique client pour calculer la valeur vie.')
         else
-          _kpi(
-              'Valeur vie moyenne observée',
-              _money(_sum(lifetime) / lifetime.length),
-              Icons.timeline_outlined),
+          _kpi('Valeur vie moyenne observée',
+              _money(_sum(lifetime) / lifetime.length), Icons.timeline_outlined,
+              current: _average(lifetime),
+              baseline: _average(_prior('lifetime'))),
         if (orders.isNotEmpty)
           _kpi('Panier moyen', _money(_sum(orders) / orders.length),
-              Icons.shopping_cart_outlined),
+              Icons.shopping_cart_outlined,
+              current: _average(orders), baseline: _average(priorOrders)),
         if (customers.isNotEmpty)
           _kpi(
               'Taux de réachat',
               ReportFormat.percent(100 * repeat.length / customers.length),
-              Icons.repeat_outlined),
+              Icons.repeat_outlined,
+              current: _repeatRate(orders),
+              baseline: _repeatRate(priorOrders)),
         Text(
             '${repeat.length} clients ont commandé au moins deux fois dans la période.'),
         if (repeat.isNotEmpty)
@@ -374,66 +474,103 @@ class DecisionReport {
   List<Widget> expenses(BuildContext context) {
     final expenses = _rows('expenses');
     return [
+      _kpi('Total des dépenses payées', _money(_sum(expenses)),
+          Icons.payments_outlined,
+          current: _sum(expenses),
+          baseline: _totalPrior('expenses'),
+          lowerIsBetter: true),
       _groups(context, 'Dépenses payées par catégorie',
           _group(expenses, (r) => r['category'].toString()),
-          measure: _sum, detail: _transaction),
+          measure: _sum,
+          detail: _transaction,
+          emptyMessage:
+              'Aucune dépense réglée dans cette devise sur la période. Les règlements apparaîtront ici par catégorie.'),
       _groups(context, 'Dépenses payées par entrepôt',
           _group(expenses, (r) => r['warehouse'].toString()),
-          measure: _sum, detail: _transaction),
+          measure: _sum,
+          detail: _transaction,
+          emptyMessage:
+              'Aucun site n’a enregistré de règlement dans cette devise sur la période.'),
     ];
   }
 
-  String _leadTime(num days) {
+  num? _totalPrior(String key) {
+    final rows = _prior(key);
+    return rows == null ? null : _sum(rows);
+  }
+
+  String _leadTime(num? days) {
+    if (days == null) return 'Aucune réception';
     final minutes = (days * 1440).round();
     if (minutes < 60) return '$minutes min';
     if (minutes < 1440) return '${minutes ~/ 60} h ${minutes % 60} min';
     return '${days.toStringAsFixed(1).replaceAll('.', ',')} j';
   }
 
+  num? _meanLead(Iterable<_Row>? rows) {
+    final received = rows?.where((r) => r['lead_days'] is num).toList();
+    return received == null || received.isEmpty
+        ? null
+        : received.fold<num>(0, (sum, r) => sum + (r['lead_days'] as num)) /
+            received.length;
+  }
+
+  List<MapEntry<String, List<_Row>>> get _suppliers => _rank(_group(
+      _rows('purchases'),
+      (r) => (r['supplier_id'] ?? r['supplier']).toString()));
+
   List<Widget> purchases(BuildContext context) {
     final purchases = _rows('purchases');
-    final received = purchases.where((r) => r['lead_days'] is num);
-    final suppliers = _group(purchases, (r) => r['supplier'].toString());
+    final suppliers = _suppliers;
+    final lead = _meanLead(purchases);
     final total = _sum(purchases);
     return [
-      _kpi('Montant des achats', _money(total), Icons.shopping_bag_outlined),
+      _kpi('Montant des achats', _money(total), Icons.shopping_bag_outlined,
+          current: total, baseline: _totalPrior('purchases')),
+      _kpi('Nombre d’achats', _number(purchases.length),
+          Icons.receipt_long_outlined,
+          current: purchases.length, baseline: _prior('purchases')?.length),
+      _kpi('Délai moyen de première réception', _leadTime(lead),
+          Icons.schedule_outlined,
+          current: lead,
+          baseline: _meanLead(_prior('purchases')),
+          lowerIsBetter: true),
       _panel(
-          'Délai de réapprovisionnement',
-          'Entre la date d’achat et la première réception enregistrée avant la fin de période.',
+          'Achats par fournisseur',
+          'Délai mesuré entre l’achat et sa première réception enregistrée avant la fin de la période.',
           [
-            if (received.isEmpty)
-              _empty(
-                  'Aucune réception rapprochée pour les achats de cette période.')
-            else ...[
-              _kpi(
-                  'Délai moyen · ${received.length}/${purchases.length} achats',
-                  _leadTime(received.fold<num>(
-                          0, (sum, r) => sum + (r['lead_days'] as num)) /
-                      received.length),
-                  Icons.schedule_outlined),
-              _openButton(context, 'Voir les achats rapprochés', [
-                for (final row in received)
-                  (
-                    title: '${row['reference']} · ${row['supplier']}',
-                    detail: ReportFormat.date(row['date']),
-                    value: _leadTime(row['lead_days'] as num),
-                    contact: null
-                  ),
-              ]),
-            ],
+            if (suppliers.isEmpty)
+              _empty('Aucun achat dans cette devise sur la période.')
+            else
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  columns: const [
+                    DataColumn(label: Text('Fournisseur')),
+                    DataColumn(label: Text('Montant'), numeric: true),
+                    DataColumn(label: Text('Achats'), numeric: true),
+                    DataColumn(label: Text('Délai moyen')),
+                  ],
+                  rows: [
+                    for (final entry in suppliers)
+                      DataRow(
+                        onSelectChanged: (_) => _open(
+                            context,
+                            entry.value.first['supplier'].toString(),
+                            entry.value.map(_transaction).toList()),
+                        cells: [
+                          DataCell(
+                              Text(entry.value.first['supplier'].toString())),
+                          DataCell(Text(_money(_sum(entry.value)))),
+                          DataCell(Text(_number(entry.value.length))),
+                          DataCell(Text(_leadTime(_meanLead(entry.value)))),
+                        ],
+                      )
+                  ],
+                  showCheckboxColumn: false,
+                ),
+              ),
           ]),
-      _groups(context, 'Achats par fournisseur', suppliers,
-          measure: _sum, detail: _transaction),
-      _panel('Top 5 fournisseurs',
-          'Part du montant total des achats dans la devise sélectionnée.', [
-        if (suppliers.isEmpty) _empty(),
-        for (final entry in _rank(suppliers).take(5))
-          InkWell(
-            onTap: () => _open(
-                context, entry.key, entry.value.map(_transaction).toList()),
-            child: _shareRow(entry.key, _sum(entry.value), total),
-          ),
-      ]),
     ];
   }
 

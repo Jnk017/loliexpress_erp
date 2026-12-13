@@ -11,12 +11,14 @@ class ChartWidget extends StatefulWidget {
       required this.title,
       this.data = const [],
       this.currency,
-      this.onDrillDown});
+      this.onDrillDown,
+      this.emptyMessage = 'Aucune donnée pour cette période.'});
 
   final String title;
   final List<dynamic> data;
   final String? currency;
   final ValueChanged<String>? onDrillDown;
+  final String emptyMessage;
 
   @override
   State<ChartWidget> createState() => _ChartWidgetState();
@@ -69,9 +71,37 @@ class _ChartWidgetState extends State<ChartWidget> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(widget.title, style: Theme.of(context).textTheme.titleMedium),
         if (slices.isEmpty)
-          const Padding(
-              padding: EdgeInsets.symmetric(vertical: 28),
-              child: Center(child: Text('Aucune donnée pour cette période')))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Column(children: [
+              CircleAvatar(
+                radius: 24,
+                backgroundColor:
+                    Theme.of(context).colorScheme.surfaceContainerHighest,
+                foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+                child: const Icon(Icons.insert_chart_outlined),
+              ),
+              const SizedBox(height: 12),
+              Text(widget.emptyMessage, textAlign: TextAlign.center),
+            ]),
+          )
+        else if (slices.length == 1)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(children: [
+              Text(slices.single.key,
+                  style: Theme.of(context).textTheme.titleMedium),
+              Text(details(slices.single),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineSmall),
+              if (widget.onDrillDown != null)
+                TextButton.icon(
+                  icon: const Icon(Icons.list_alt_outlined),
+                  label: const Text('Voir les opérations'),
+                  onPressed: () => widget.onDrillDown!(slices.single.key),
+                ),
+            ]),
+          )
         else ...[
           SizedBox(
               height: 180,
