@@ -1,3 +1,4 @@
+import '../../../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/app_export.dart';
@@ -21,8 +22,8 @@ class QuickActionButtonWidget extends StatelessWidget {
 
     return FloatingActionButton.extended(
       onPressed: onPressed,
-      backgroundColor: theme.colorScheme.primary,
-      foregroundColor: theme.colorScheme.onPrimary,
+      backgroundColor: AppTheme.loliexpressRed,
+      foregroundColor: AppTheme.loliexpressWhite,
       elevation: 4,
       icon: CustomIconWidget(
         iconName: icon,

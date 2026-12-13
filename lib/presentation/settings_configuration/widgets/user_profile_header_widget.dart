@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
+import '../../../theme/app_theme.dart';
 
 class UserProfileHeaderWidget extends StatelessWidget {
   final String name;
@@ -17,56 +17,59 @@ class UserProfileHeaderWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final initials = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .take(2)
+        .map((part) => part.characters.first.toUpperCase())
+        .join();
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
-        padding: EdgeInsets.all(4.w),
+        padding: const EdgeInsets.all(16),
         child: Row(
           children: [
             CircleAvatar(
-              radius: 30.sp,
-              backgroundColor: colors.primaryContainer,
-              foregroundColor: colors.onPrimaryContainer,
-              child: const Icon(Icons.person_outline),
+              radius: 24,
+              backgroundColor: AppTheme.textPrimaryLight,
+              foregroundColor: Colors.white,
+              child: initials.isEmpty
+                  ? const Icon(Icons.person_outline)
+                  : Text(initials),
             ),
-            SizedBox(width: 4.w),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     name,
-                    style: TextStyle(
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: theme.textTheme.titleMedium,
                   ),
-                  SizedBox(height: 0.5.h),
+                  const SizedBox(height: 4),
                   Text(
                     email,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.sp, color: colors.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: colors.onSurfaceVariant),
                   ),
-                  SizedBox(height: 0.5.h),
+                  const SizedBox(height: 4),
                   Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 2.w,
-                      vertical: 0.5.h,
-                    ),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: colors.primaryContainer,
+                      color: colors.surfaceContainerHigh,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       role,
-                      style: TextStyle(
-                        fontSize: 11.sp,
-                        color: colors.onPrimaryContainer,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: theme.textTheme.labelSmall
+                          ?.copyWith(color: colors.onSurfaceVariant),
                     ),
                   ),
                 ],

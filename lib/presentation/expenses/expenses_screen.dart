@@ -525,9 +525,9 @@ class _ExpensesScreenState extends State<ExpensesScreen>
     if (!mounted) return;
     String? categoryId;
     bool submitting = false;
-    final descriptionController = TextEditingController();
-    final amountController = TextEditingController();
-    final beneficiaryController = TextEditingController();
+    var descriptionInput = '';
+    var amountInput = '';
+    var beneficiaryInput = '';
     String currency = 'CDF';
     String urgency = 'normal';
 
@@ -640,7 +640,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                 ),
                 SizedBox(height: 1.5.h),
                 TextField(
-                  controller: descriptionController,
+                  onChanged: (value) => descriptionInput = value,
                   decoration: const InputDecoration(
                     labelText: 'Description',
                     border: OutlineInputBorder(),
@@ -654,7 +654,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                     Expanded(
                       flex: 2,
                       child: TextField(
-                        controller: amountController,
+                        onChanged: (value) => amountInput = value,
                         keyboardType: TextInputType.number,
                         decoration: const InputDecoration(
                           labelText: 'Montant',
@@ -683,7 +683,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                 ),
                 SizedBox(height: 1.5.h),
                 TextField(
-                  controller: beneficiaryController,
+                  onChanged: (value) => beneficiaryInput = value,
                   decoration: const InputDecoration(
                     labelText: 'Bénéficiaire (optionnel)',
                     border: OutlineInputBorder(),
@@ -712,11 +712,10 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                   onPressed: submitting
                       ? null
                       : () async {
-                          final amount = double.tryParse(amountController.text
-                              .trim()
-                              .replaceAll(',', '.'));
+                          final amount = double.tryParse(
+                              amountInput.trim().replaceAll(',', '.'));
                           if (categoryId == null ||
-                              descriptionController.text.trim().isEmpty ||
+                              descriptionInput.trim().isEmpty ||
                               amount == null ||
                               !amount.isFinite ||
                               amount <= 0) {
@@ -732,10 +731,10 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                           try {
                             await _expenseService.createExpenseRequest(
                               categoryId: categoryId!,
-                              description: descriptionController.text,
+                              description: descriptionInput,
                               amount: amount,
                               currency: currency,
-                              beneficiary: beneficiaryController.text,
+                              beneficiary: beneficiaryInput,
                               urgency: urgency,
                             );
                             if (!context.mounted) return;
@@ -762,8 +761,5 @@ class _ExpensesScreenState extends State<ExpensesScreen>
         ),
       ),
     );
-    descriptionController.dispose();
-    amountController.dispose();
-    beneficiaryController.dispose();
   }
 }

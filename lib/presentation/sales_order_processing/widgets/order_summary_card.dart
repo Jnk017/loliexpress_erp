@@ -1,3 +1,4 @@
+import '../../../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
@@ -90,8 +91,8 @@ class OrderSummaryCard extends StatelessWidget {
                 child: ElevatedButton(
                   onPressed: isProcessing ? null : onCreateOrder,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: theme.colorScheme.primary,
-                    foregroundColor: theme.colorScheme.onPrimary,
+                    backgroundColor: AppTheme.loliexpressRed,
+                    foregroundColor: AppTheme.loliexpressWhite,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
                     ),

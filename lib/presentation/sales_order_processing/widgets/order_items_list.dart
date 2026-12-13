@@ -1,3 +1,4 @@
+import '../../../theme/app_theme.dart';
 import '../../../widgets/editable_quantity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -113,8 +114,8 @@ class OrderItemsList extends StatelessWidget {
         children: [
           SlidableAction(
             onPressed: (_) => onEdit(index),
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: theme.colorScheme.onPrimary,
+            backgroundColor: AppTheme.loliexpressRed,
+            foregroundColor: AppTheme.loliexpressWhite,
             icon: Icons.edit,
             label: 'Modifier',
           ),

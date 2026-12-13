@@ -1,3 +1,4 @@
+import '../../theme/app_theme.dart';
 import '../../widgets/master_change_workflow.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
@@ -366,8 +367,8 @@ class _ProductCatalogState extends State<ProductCatalog> {
               elevation: 2,
               highlightElevation: 3,
               onPressed: _openAddProductDialog,
-              backgroundColor: colorScheme.primary,
-              foregroundColor: colorScheme.onPrimary,
+              backgroundColor: AppTheme.loliexpressRed,
+              foregroundColor: AppTheme.loliexpressWhite,
               icon: const Icon(Icons.add),
               label: const Text('Ajouter un produit'),
             )

@@ -186,8 +186,8 @@ class _UserListWidgetState extends State<UserListWidget> {
                   alignment: AlignmentDirectional.centerEnd,
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: colors.primary,
-                      foregroundColor: colors.onPrimary,
+                      backgroundColor: AppTheme.loliexpressRed,
+                      foregroundColor: AppTheme.loliexpressWhite,
                       shape: const StadiumBorder(),
                     ),
                     onPressed: _createUser,

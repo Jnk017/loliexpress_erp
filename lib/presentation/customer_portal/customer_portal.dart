@@ -57,7 +57,7 @@ class _CustomerPortalState extends State<CustomerPortal>
       backgroundColor: theme.scaffoldBackgroundColor,
       bottomNavigationBar: const CustomBottomBar(currentIndex: 1),
       appBar: AppBar(
-        backgroundColor: theme.colorScheme.primary,
+        backgroundColor: theme.colorScheme.surface,
         elevation: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -65,14 +65,14 @@ class _CustomerPortalState extends State<CustomerPortal>
             Text(
               'Portail Client',
               style: theme.textTheme.titleLarge?.copyWith(
-                color: theme.colorScheme.onPrimary,
+                color: theme.colorScheme.onSurface,
                 fontWeight: FontWeight.w600,
               ),
             ),
             Text(
               'Loliexpress Distribution',
               style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onPrimary.withValues(alpha: 0.8),
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.8),
               ),
             ),
           ],
@@ -82,7 +82,7 @@ class _CustomerPortalState extends State<CustomerPortal>
           IconButton(
             icon: CustomIconWidget(
               iconName: 'notifications',
-              color: theme.colorScheme.onPrimary,
+              color: theme.colorScheme.onSurface,
               size: 24,
             ),
             onPressed: () =>
@@ -97,11 +97,11 @@ class _CustomerPortalState extends State<CustomerPortal>
             color: theme.colorScheme.primary,
             child: TabBar(
               controller: _tabController,
-              indicatorColor: theme.colorScheme.onPrimary,
+              indicatorColor: theme.colorScheme.onSurface,
               indicatorWeight: 3,
-              labelColor: theme.colorScheme.onPrimary,
+              labelColor: theme.colorScheme.onSurface,
               unselectedLabelColor:
-                  theme.colorScheme.onPrimary.withValues(alpha: 0.6),
+                  theme.colorScheme.onSurface.withValues(alpha: 0.6),
               labelStyle: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
@@ -111,8 +111,8 @@ class _CustomerPortalState extends State<CustomerPortal>
                   icon: CustomIconWidget(
                     iconName: tab['icon'],
                     color: _currentTabIndex == _tabs.indexOf(tab)
-                        ? theme.colorScheme.onPrimary
-                        : theme.colorScheme.onPrimary.withValues(alpha: 0.6),
+                        ? theme.colorScheme.onSurface
+                        : theme.colorScheme.onSurface.withValues(alpha: 0.6),
                     size: 20,
                   ),
                   text: tab['label'],

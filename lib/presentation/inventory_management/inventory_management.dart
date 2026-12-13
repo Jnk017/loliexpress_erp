@@ -1,3 +1,4 @@
+import '../../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
@@ -456,7 +457,7 @@ class _InventoryManagementState extends State<InventoryManagement>
                 color: theme.colorScheme.primary,
                 borderRadius: BorderRadius.circular(10),
               ),
-              labelColor: theme.colorScheme.onPrimary,
+              labelColor: AppTheme.loliexpressWhite,
               unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
               labelStyle: theme.textTheme.labelLarge,
               unselectedLabelStyle: theme.textTheme.labelLarge,
@@ -499,16 +500,16 @@ class _InventoryManagementState extends State<InventoryManagement>
               onPressed: _operationPending ? null : _showQuickActions,
               icon: CustomIconWidget(
                 iconName: 'add',
-                color: theme.colorScheme.onPrimary,
+                color: AppTheme.loliexpressWhite,
                 size: 24,
               ),
               label: Text(
                 'Actions',
                 style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.onPrimary,
+                  color: AppTheme.loliexpressWhite,
                 ),
               ),
-              backgroundColor: theme.colorScheme.primary,
+              backgroundColor: AppTheme.loliexpressRed,
             ),
       bottomNavigationBar: const CustomBottomBar(currentIndex: 1),
     );

@@ -1,3 +1,4 @@
+import '../../../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
@@ -101,13 +102,13 @@ class _QuickActionFabWidgetState extends State<QuickActionFabWidget>
         ],
         FloatingActionButton(
           onPressed: _toggleExpanded,
-          backgroundColor: theme.colorScheme.primary,
+          backgroundColor: AppTheme.loliexpressRed,
           child: AnimatedRotation(
             turns: _isExpanded ? 0.125 : 0,
             duration: const Duration(milliseconds: 250),
             child: CustomIconWidget(
               iconName: _isExpanded ? 'close' : 'add',
-              color: theme.colorScheme.onPrimary,
+              color: AppTheme.loliexpressWhite,
               size: 28,
             ),
           ),

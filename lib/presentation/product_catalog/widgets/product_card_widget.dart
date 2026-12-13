@@ -1,3 +1,4 @@
+import '../../../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:intl/intl.dart';
@@ -59,8 +60,8 @@ class ProductCardWidget extends StatelessWidget {
         children: [
           SlidableAction(
             onPressed: (_) => onEdit(),
-            backgroundColor: colorScheme.primary,
-            foregroundColor: colorScheme.onPrimary,
+            backgroundColor: AppTheme.loliexpressRed,
+            foregroundColor: AppTheme.loliexpressWhite,
             icon: Icons.edit_outlined,
             label: 'Modifier',
           ),

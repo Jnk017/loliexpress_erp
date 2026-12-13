@@ -43,9 +43,18 @@ class KpiCardWidget extends StatelessWidget {
               CustomIconWidget(
                   iconName: icon, color: colors.onSurfaceVariant, size: 21),
               const SizedBox(height: AppTheme.spaceMedium),
-              Text(
-                currency == null ? value : '$value $currency',
-                style: theme.textTheme.titleLarge?.copyWith(height: 1.2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  currency == null ? value : '$value $currency',
+                  maxLines: 1,
+                  softWrap: false,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    height: 1.2,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
               ),
               const SizedBox(height: AppTheme.spaceSmall),
               Text(title, style: theme.textTheme.titleSmall),

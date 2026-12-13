@@ -1,3 +1,4 @@
+import '../../../theme/app_theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -59,8 +60,8 @@ class DeliveryListItemWidget extends StatelessWidget {
         children: [
           SlidableAction(
             onPressed: (_) => onNavigate(),
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: theme.colorScheme.onPrimary,
+            backgroundColor: AppTheme.loliexpressRed,
+            foregroundColor: AppTheme.loliexpressWhite,
             icon: Icons.navigation,
             label: 'Naviguer',
           ),

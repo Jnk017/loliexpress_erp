@@ -1,3 +1,4 @@
+import '../../../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:sizer/sizer.dart';
@@ -84,8 +85,8 @@ class AccountsReceivableListWidget extends StatelessWidget {
         children: [
           SlidableAction(
             onPressed: (_) => onSendReminder(receivable),
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: theme.colorScheme.onPrimary,
+            backgroundColor: AppTheme.loliexpressRed,
+            foregroundColor: AppTheme.loliexpressWhite,
             icon: Icons.notifications_outlined,
             label: 'Rappel',
           ),
