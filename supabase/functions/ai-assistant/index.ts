@@ -6,7 +6,7 @@ const allowedProviders = new Set([
   "https://generativelanguage.googleapis.com/v1beta/openai",
   "https://openrouter.ai/api/v1",
 ]);
-const topics = ["open_orders", "receivables", "stock"] as const;
+const topics = ["open_orders", "receivables", "stock", "deliveries"] as const;
 type Topic = typeof topics[number];
 
 const reply = (body: Record<string, unknown>, status = 200) =>
@@ -14,19 +14,25 @@ const reply = (body: Record<string, unknown>, status = 200) =>
 
 export function recognize(question: string): Topic | undefined {
   const normalized = question.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  if (/colis|tournee|mission|livrais|livrer/.test(normalized)) return "deliveries";
   if (/factur|creanc|impay|encaisse|doit|devoir|regler|a payer/.test(normalized)) return "receivables";
   if (/command|livrai|expedi/.test(normalized)) return "open_orders";
   if (/inventair|stock|disponib/.test(normalized)) return "stock";
 }
 
-async function classify(question: string, customer: boolean): Promise<Topic | undefined> {
+async function classify(question: string, tools: readonly Topic[]): Promise<Topic | undefined> {
+  const fallback = () => {
+    const topic = recognize(question);
+    if (topic && tools.includes(topic)) return topic;
+    if (topic === "deliveries" && tools.includes("open_orders")) return "open_orders";
+    return undefined;
+  };
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!key) return recognize(question);
+  if (!key || !tools.length) return fallback();
   try {
     const cfg = createClient(Deno.env.get("SUPABASE_URL")!, key);
     const { data } = await cfg.rpc("get_assistant_runtime_configuration");
-    if (!data?.api_key || !allowedProviders.has(data.base_url)) return recognize(question);
-    const tools = customer ? topics.slice(0, 2) : topics;
+    if (!data?.api_key || !allowedProviders.has(data.base_url)) return fallback();
     const result = await fetch(data.base_url + "/chat/completions", {
       method: "POST",
       redirect: "error",
@@ -36,9 +42,7 @@ async function classify(question: string, customer: boolean): Promise<Topic | un
         model: data.model,
         messages: [{
           role: "system",
-          content: customer
-            ? "Tu es Mariel, support B2B. Classe poliment les questions sur les commandes et factures de la société. Pour un litige, n'appelle aucun outil."
-            : "Tu es Mariel. Choisis uniquement l'outil de lecture correspondant à la question. Aucun outil si la question est hors périmètre.",
+          content: "Tu es Mariel. Les outils proposés correspondent aux habilitations du compte et à son métier. Pour une question sur ses colis ou sa tournée, un livreur utilise deliveries. Aucun outil hors périmètre.",
         }, { role: "user", content: question }],
         tools: tools.map((name) => ({
           type: "function",
@@ -46,15 +50,16 @@ async function classify(question: string, customer: boolean): Promise<Topic | un
             open_orders: "Compter les commandes en cours",
             receivables: "Totaliser les factures impayées par devise",
             stock: "Compter les lignes de stock non vides",
+            deliveries: "Compter les missions de livraison en cours affectées au livreur connecté",
           }[name], parameters: { type: "object", properties: {}, additionalProperties: false } },
         })),
       }),
     });
-    if (!result.ok) return recognize(question);
+    if (!result.ok) return fallback();
     const decision = (await result.json()).choices?.[0]?.message?.tool_calls?.[0]?.function?.name;
-    return tools.includes(decision) ? decision : recognize(question);
+    return tools.includes(decision) ? decision : fallback();
   } catch {
-    return recognize(question);
+    return fallback();
   }
 }
 
@@ -78,7 +83,13 @@ Deno.serve(async (request) => {
     if (error || !Array.isArray(grants) || !grants.length) return reply({ error: "forbidden" }, 403);
     const has = (...permissions: string[]) => permissions.some((permission) => grants.includes(permission));
     const customer = has("customer.portal");
-    const topic = await classify(question, customer);
+    const tools: Topic[] = customer ? ["open_orders", "receivables"] : [
+      ...(has("orders.assigned", "sales.pos", "sales.backoffice", "orders.fulfill", "invoices.accounting.read") ? ["open_orders" as const] : []),
+      ...(has("invoices.accounting.read", "finance.reports") ? ["receivables" as const] : []),
+      ...(has("stock.read") ? ["stock" as const] : []),
+      ...(has("deliveries.assigned") ? ["deliveries" as const] : []),
+    ];
+    const topic = await classify(question, tools);
     const formatter = new Intl.NumberFormat("fr", { maximumFractionDigits: 2 });
     const amount = (totals: Record<string, number>) =>
       Object.entries(totals).map(([currency, value]) => `${formatter.format(value)} ${currency}`).join(" et ");
@@ -93,6 +104,12 @@ Deno.serve(async (request) => {
       return reply({ answer: topic === "open_orders"
         ? `Commandes en cours de votre entreprise : ${formatter.format(Number(data))}.`
         : `Factures impayées de votre entreprise : ${amount(data) || "aucune"}.` });
+    }
+    if (topic === "deliveries") {
+      const { data, error } = await user.rpc("get_my_delivery_summary");
+      if (error) return reply({ error: "unavailable" }, 503);
+      if (!data) return denied();
+      return reply({ answer: `Missions en cours qui vous sont affectées : ${formatter.format(Number(data.missions))}.` });
     }
     if (topic === "open_orders") {
       if (!has("orders.assigned", "sales.pos", "sales.backoffice", "orders.fulfill", "invoices.accounting.read")) return denied();
@@ -122,7 +139,13 @@ Deno.serve(async (request) => {
       }
       return reply({ answer: "Consultez le rapport des créances pour obtenir le total complet." });
     }
-    return reply({ answer: "Les sujets pris en charge sont les commandes en cours, les créances et le stock disponible." });
+    const suggestions = {
+      open_orders: "les commandes en cours", receivables: "les factures impayées",
+      stock: "le stock disponible", deliveries: "vos missions et colis à livrer",
+    };
+    return reply({ answer: tools.length
+      ? `Je peux consulter ${new Intl.ListFormat("fr").format(tools.map((tool) => suggestions[tool]))} pour votre compte. Sur quel sujet souhaitez-vous des informations ?`
+      : "Votre profil ne dispose pas de données consultables dans Mariel." });
   } catch {
     return reply({ error: "unavailable" }, 503);
   }
