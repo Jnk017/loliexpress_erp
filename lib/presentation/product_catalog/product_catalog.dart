@@ -1,4 +1,3 @@
-import '../../theme/app_theme.dart';
 import '../../widgets/master_change_workflow.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
@@ -8,7 +7,6 @@ import '../../services/product_service.dart';
 import '../../services/role_service.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../../widgets/custom_bottom_bar.dart';
-import '../../widgets/custom_icon_widget.dart';
 import './widgets/add_product_dialog_widget.dart';
 import './widgets/empty_state_widget.dart';
 import './widgets/filter_bottom_sheet_widget.dart';

@@ -1,8 +1,6 @@
-import '../../../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/app_export.dart';
-import '../../../widgets/custom_icon_widget.dart';
 
 class QuickActionButtonWidget extends StatelessWidget {
   final String icon;
