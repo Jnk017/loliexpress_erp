@@ -1,12 +1,14 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { corsHeaders } from "../_shared/cors.ts";
 
+import { openRouterMetadata, openRouterUrl, selectOpenRouterModels } from "./openrouter.ts";
+
 const allowedProviders = new Set([
   "https://api.openai.com/v1",
   "https://generativelanguage.googleapis.com/v1beta/openai",
-  "https://openrouter.ai/api/v1",
+  openRouterUrl,
 ]);
-const topics = ["open_orders", "receivables", "stock", "deliveries"] as const;
+const topics = ["open_orders", "receivables", "stock", "deliveries", "expenses"] as const;
 type Topic = typeof topics[number];
 
 const reply = (body: Record<string, unknown>, status = 200) =>
@@ -17,6 +19,7 @@ export function recognize(question: string): Topic | undefined {
   if (/colis|tournee|mission|livrais|livrer/.test(normalized)) return "deliveries";
   if (/factur|creanc|impay|encaisse|doit|devoir|regler|a payer/.test(normalized)) return "receivables";
   if (/command|livrai|expedi/.test(normalized)) return "open_orders";
+  if (/depens|charges payees|frais payes/.test(normalized)) return "expenses";
   if (/inventair|stock|disponib/.test(normalized)) return "stock";
 }
 
@@ -37,12 +40,16 @@ async function classify(question: string, tools: readonly Topic[]): Promise<Topi
       method: "POST",
       redirect: "error",
       signal: AbortSignal.timeout(6500),
-      headers: { Authorization: "Bearer " + data.api_key, "Content-Type": "application/json" },
+      headers: {
+        Authorization: "Bearer " + data.api_key,
+        "Content-Type": "application/json",
+        ...(data.base_url === openRouterUrl ? openRouterMetadata : {}),
+      },
       body: JSON.stringify({
         model: data.model,
         messages: [{
           role: "system",
-          content: "Tu es Mariel. Les outils proposés correspondent aux habilitations du compte et à son métier. Pour une question sur ses colis ou sa tournée, un livreur utilise deliveries. Aucun outil hors périmètre.",
+          content: "Tu es Mariel, assistant de gestion de LoliExpress ERP. Tu peux consulter les ventes, stocks, créances et dépenses selon les droits et le site de l’utilisateur connecté. Sois professionnel, concis et ne divulgue jamais de données confidentielles. Sélectionne seulement un outil proposé. Pour les colis ou la tournée du livreur, utilise deliveries.",
         }, { role: "user", content: question }],
         tools: tools.map((name) => ({
           type: "function",
@@ -50,6 +57,7 @@ async function classify(question: string, tools: readonly Topic[]): Promise<Topi
             open_orders: "Compter les commandes en cours",
             receivables: "Totaliser les factures impayées par devise",
             stock: "Compter les lignes de stock non vides",
+            expenses: "Totaliser les dépenses payées du mois en cours par devise",
             deliveries: "Compter les missions de livraison en cours affectées au livreur connecté",
           }[name], parameters: { type: "object", properties: {}, additionalProperties: false } },
         })),
@@ -60,6 +68,46 @@ async function classify(question: string, tools: readonly Topic[]): Promise<Topi
     return tools.includes(decision) ? decision : fallback();
   } catch {
     return fallback();
+  }
+}
+
+async function openRouterSettings(action: "models" | "test", submittedKey: unknown) {
+  if (submittedKey != null &&
+      (typeof submittedKey !== "string" || !/^sk-or-[A-Za-z0-9_-]{4,2042}$/.test(submittedKey))) {
+    return reply({ error: "invalid_key" }, 400);
+  }
+  try {
+    let key = submittedKey;
+    if (!key) {
+      const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      if (!serviceKey) return reply({ error: "unavailable" }, 503);
+      const service = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey, {
+        auth: { persistSession: false },
+      });
+      const { data, error } = await service.rpc("get_assistant_runtime_configuration");
+      if (error) return reply({ error: "unavailable" }, 503);
+      if (data?.base_url !== openRouterUrl || !data.api_key) {
+        return reply({ error: "key_required" }, 400);
+      }
+      key = data.api_key;
+    }
+    const response = await fetch(openRouterUrl + (action === "models" ? "/models" : "/key"), {
+      headers: { ...openRouterMetadata, Authorization: "Bearer " + key },
+      redirect: "error",
+      signal: AbortSignal.timeout(6500),
+    });
+    if ([401, 403].includes(response.status)) return reply({ error: "invalid_key" }, 422);
+    if (!response.ok) return reply({ error: "unavailable" }, 503);
+    const payload = await response.json();
+    if (action === "test") {
+      return payload?.data && typeof payload.data === "object"
+        ? reply({ verified: true })
+        : reply({ error: "unavailable" }, 503);
+    }
+    const models = Array.isArray(payload?.data) ? selectOpenRouterModels(payload.data) : [];
+    return models.length ? reply({ models }) : reply({ error: "unavailable" }, 503);
+  } catch {
+    return reply({ error: "unavailable" }, 503);
   }
 }
 
@@ -76,16 +124,25 @@ Deno.serve(async (request) => {
   if (!identity.data.user) return reply({ error: "unauthorized" }, 401);
   const input = await request.json().catch(() => null);
   const question = typeof input?.question === "string" ? input.question.trim() : "";
-  if (!question || question.length > 2000) return reply({ error: "question" }, 400);
+  const action = input?.action;
+  if (action !== undefined && action !== "models" && action !== "test") {
+    return reply({ error: "invalid_action" }, 400);
+  }
+  if (!action && (!question || question.length > 2000)) return reply({ error: "question" }, 400);
 
   try {
     const { data: grants, error } = await user.rpc("get_my_permissions");
     if (error || !Array.isArray(grants) || !grants.length) return reply({ error: "forbidden" }, 403);
     const has = (...permissions: string[]) => permissions.some((permission) => grants.includes(permission));
+    if (action === "models" || action === "test") {
+      if (!has("users.manage_roles")) return reply({ error: "forbidden" }, 403);
+      return await openRouterSettings(action, input.api_key);
+    }
     const customer = has("customer.portal");
     const tools: Topic[] = customer ? ["open_orders", "receivables"] : [
       ...(has("orders.assigned", "sales.pos", "sales.backoffice", "orders.fulfill", "invoices.accounting.read") ? ["open_orders" as const] : []),
       ...(has("invoices.accounting.read", "finance.reports") ? ["receivables" as const] : []),
+      ...(has("finance.reports") ? ["expenses" as const] : []),
       ...(has("stock.read") ? ["stock" as const] : []),
       ...(has("deliveries.assigned") ? ["deliveries" as const] : []),
     ];
@@ -139,9 +196,26 @@ Deno.serve(async (request) => {
       }
       return reply({ answer: "Consultez le rapport des créances pour obtenir le total complet." });
     }
+    if (topic === "expenses") {
+      if (!has("finance.reports")) return denied();
+      const local = new Date(Date.now() + 3600000);
+      const monthStart = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - 3600000;
+      const following = Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + 1, 1) - 3600000;
+      const currencies = ["CDF", "USD"];
+      const reports = await Promise.all(currencies.map((currency) => user.rpc("get_report_profit", {
+        p_start: new Date(monthStart).toISOString(),
+        p_end: new Date(following).toISOString(),
+        p_currency: currency,
+      })));
+      if (reports.some(({ data, error }) => error || typeof data?.totalExpenses !== "number")) {
+        return reply({ error: "unavailable" }, 503);
+      }
+      const totals = Object.fromEntries(reports.map(({ data }, index) => [currencies[index], data.totalExpenses]));
+      return reply({ answer: `Dépenses payées du mois sur votre périmètre : ${amount(totals)}.` });
+    }
     const suggestions = {
       open_orders: "les commandes en cours", receivables: "les factures impayées",
-      stock: "le stock disponible", deliveries: "vos missions et colis à livrer",
+      expenses: "les dépenses payées du mois", stock: "le stock disponible", deliveries: "vos missions et colis à livrer",
     };
     return reply({ answer: tools.length
       ? `Je peux consulter ${new Intl.ListFormat("fr").format(tools.map((tool) => suggestions[tool]))} pour votre compte. Sur quel sujet souhaitez-vous des informations ?`
