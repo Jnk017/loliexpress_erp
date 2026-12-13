@@ -8,11 +8,13 @@ class WorkspaceActionCard extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onPressed,
+    this.accent,
   });
 
   final String label;
   final Widget icon;
   final VoidCallback onPressed;
+  final Color? accent;
 
   @override
   Widget build(BuildContext context) {
@@ -27,10 +29,20 @@ class WorkspaceActionCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              IconTheme.merge(
-                data: IconThemeData(
-                    size: 22, color: theme.colorScheme.onSurfaceVariant),
-                child: ExcludeSemantics(child: icon),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: accent?.withValues(alpha: 0.13) ??
+                      theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(AppTheme.fieldRadius),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(9),
+                  child: IconTheme.merge(
+                    data: IconThemeData(
+                        size: 20, color: theme.colorScheme.onSurface),
+                    child: ExcludeSemantics(child: icon),
+                  ),
+                ),
               ),
               const SizedBox(height: AppTheme.spaceSmall),
               Text(label, style: theme.textTheme.titleSmall),

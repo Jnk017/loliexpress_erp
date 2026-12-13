@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../services/role_service.dart';
+import '../../../widgets/workspace_action_card.dart';
 
 class B2bSupportInboxAction extends StatelessWidget {
   const B2bSupportInboxAction({super.key});
@@ -11,11 +12,11 @@ class B2bSupportInboxAction extends StatelessWidget {
     if (!RoleService.instance.hasPermission('documents.admin')) {
       return const SizedBox.shrink();
     }
-    return ListTile(
-      leading: const Icon(Icons.support_agent_outlined),
-      title: const Text('Demandes de support B2B'),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => Navigator.of(context).push<void>(
+    return WorkspaceActionCard(
+      icon: const Icon(Icons.support_agent_outlined),
+      label: 'Support B2B',
+      accent: const Color(0xff4176ba),
+      onPressed: () => Navigator.of(context).push<void>(
         MaterialPageRoute(builder: (_) => const _B2bSupportInbox()),
       ),
     );

@@ -327,6 +327,13 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
                 for (final action in actions.values)
                   WorkspaceActionCard(
                     icon: Icon(action.icon),
+                    accent: switch (action.route) {
+                      '/sales-order-processing' => const Color(0xff319267),
+                      '/inventory-management' => const Color(0xff4176ba),
+                      '/expenses' => const Color(0xffc17528),
+                      '/purchases' => const Color(0xff8c67b5),
+                      _ => null,
+                    },
                     label: action.title,
                     onPressed: () => _open(action.route),
                   ),

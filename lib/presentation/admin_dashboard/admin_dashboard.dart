@@ -8,6 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../services/admin_report_service.dart';
+import '../../models/report_format.dart';
+import '../../models/report_period.dart';
+import '../../widgets/forex_action.dart';
 import '../../services/currency_service.dart';
 import '../../services/role_service.dart';
 import '../../widgets/custom_bottom_bar.dart';
@@ -29,7 +32,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
   final _numbers = NumberFormat.decimalPattern('fr')..maximumFractionDigits = 6;
   late DateTimeRange _period;
   late Future<Map<String, dynamic>> _report;
-  late Future<List<Map<String, dynamic>>> _insights;
   late Future<({double buyer, double seller})?> _rate;
   bool _editingRate = false;
   bool _exporting = false;
@@ -46,23 +48,17 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }
 
   void _load() {
-    final end = _period.end;
-    final tomorrow = DateTime(end.year, end.month, end.day + 1);
-    _report = _reports.getTotalReport(
-      start: _period.start,
-      end: tomorrow.subtract(const Duration(microseconds: 1)),
-    );
-    _insights = _reports.getAiInsights();
+    _report = _reports.getDashboardReport(ReportPeriod.fromSelection(
+        'Personnalisé', _period.start,
+        customRange: _period));
     _rate = _currency.loadExchangeQuote();
-    // The insights card can mount after its request finishes when it is off-screen.
     _report.then<void>((_) {}, onError: (Object _) {});
-    _insights.then<void>((_) {}, onError: (Object _) {});
   }
 
   Future<void> _refresh() async {
     setState(_load);
     try {
-      await Future.wait<Object?>([_report, _insights, _rate]);
+      await Future.wait<Object?>([_report, _rate]);
     } catch (_) {
       // Each card displays its own error.
     }
@@ -185,11 +181,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
-              const MasterChangeReviewTile(),
-              const B2bSupportInboxAction(),
               _rateCard(),
               RoleWorkspacePanel(
                 additionalCards: [
+                  if (MasterChanges.canReview)
+                    const MasterChangeReviewTile(workspace: true),
+                  if (RoleService.instance.hasPermission('documents.admin'))
+                    const B2bSupportInboxAction(),
                   if (RoleService.instance.canAccess('/restaurant-management'))
                     WorkspaceActionCard(
                       icon: const Icon(Icons.restaurant_outlined),
@@ -200,6 +198,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     ),
                 ],
               ),
+              const SizedBox(height: 12),
+              _insightCard(),
               const SizedBox(height: 12),
               _section(
                 'Rapport de gestion',
@@ -230,7 +230,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                   '${_date(_period.start)} – ${_date(_period.end)}'),
                             ),
                             if (report != null)
-                              TextButton.icon(
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppTheme.loliexpressRed,
+                                  foregroundColor: Colors.white,
+                                ),
                                 onPressed:
                                     _exporting ? null : () => _export(report),
                                 icon: const Icon(Icons.picture_as_pdf_outlined),
@@ -255,8 +259,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 ),
                 asCard: false,
               ),
-              const SizedBox(height: AppTheme.spaceSection),
-              _insightCard(),
             ],
           ),
         ),
@@ -282,20 +284,43 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       height: 22,
                       child: CircularProgressIndicator(strokeWidth: 2))
                 else
-                  Text(
-                    snapshot.hasError
-                        ? 'Taux indisponible'
-                        : rate == null
-                            ? 'Taux USD/CDF non défini'
-                            : 'Acheteur · ${_numbers.format(rate.buyer)} CDF    Vendeur · ${_numbers.format(rate.seller)} CDF',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                if (RoleService.instance.currentRole == UserRole.admin)
+                  FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        snapshot.hasError
+                            ? 'Taux indisponible'
+                            : rate == null
+                                ? 'Taux USD/CDF non défini'
+                                : 'Acheteur · ${_numbers.format(rate.buyer)} CDF    Vendeur · ${_numbers.format(rate.seller)} CDF',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                        maxLines: 1,
+                      )),
+                if (RoleService.instance.hasPermission('fx.rates.manage'))
                   OutlinedButton.icon(
                     onPressed:
                         busy || _editingRate ? null : () => _editRate(rate),
                     icon: const Icon(Icons.currency_exchange),
                     label: const Text('Fixer le taux'),
+                  ),
+                if (RoleService.instance.hasPermission('fx.rates.manage'))
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.loliexpressRed,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.swap_horiz),
+                    label: const Text('Convertir'),
+                    onPressed: busy || rate == null
+                        ? null
+                        : () async {
+                            if (await showCashExchangeDialog(context,
+                                        execute: true) ==
+                                    true &&
+                                mounted) {
+                              await _refresh();
+                            }
+                          },
                   ),
               ],
             );
@@ -303,10 +328,31 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ),
       );
 
+  static num? _kpi(Map report, String section, String key) =>
+      (report[section] as Map?)?[key] as num?;
+
+  String _insight(Map<String, dynamic>? report) {
+    if (report == null) return 'Les chiffres de la période sont indisponibles.';
+    final margin = _kpi(report, 'gross_margin', 'net_goods_revenue_cdf');
+    final previous = _kpi((report['previous'] as Map?) ?? {}, 'gross_margin',
+        'net_goods_revenue_cdf');
+    final net = _kpi(report, 'finance', 'net_profit_cdf');
+    final change = ReportFormat.change(margin, previous);
+    final trend = change == null || change == '0,00 %'
+        ? null
+        : 'Les ventes livrées évoluent de $change par rapport à la période précédente.';
+    final detail = net == null
+        ? 'Rapprochez les coûts de sortie pour connaître votre résultat net.'
+        : net < 0
+            ? 'Le résultat net est de ${ReportFormat.money(net, 'CDF')}. Vérifiez les charges et le coût des marchandises vendues.'
+            : 'Le résultat net de la période atteint ${ReportFormat.money(net, 'CDF')}.';
+    return [if (trend != null) trend, detail].join(' ');
+  }
+
   Widget _insightCard() => _section(
         'Mariel',
-        FutureBuilder<List<Map<String, dynamic>>>(
-          future: _insights,
+        FutureBuilder<Map<String, dynamic>>(
+          future: _report,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const LinearProgressIndicator();
@@ -314,20 +360,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (snapshot.hasError)
-                  const Text('Analyses indisponibles.')
-                else if (snapshot.data?.isEmpty ?? true)
-                  const Text('Aucune analyse publiée.')
-                else
-                  for (final item in snapshot.data!)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.auto_awesome),
-                      title: Text(item['title'] as String? ?? 'Analyse'),
-                      subtitle: Text(item['description'] as String? ?? ''),
-                    ),
+                Text(_insight(snapshot.data)),
                 const SizedBox(height: AppTheme.spaceMedium),
-                FilledButton.tonalIcon(
+                OutlinedButton.icon(
                   onPressed: () =>
                       Navigator.pushNamed(context, '/ai-assistant'),
                   icon: const Icon(Icons.auto_awesome),
@@ -343,6 +378,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
   List<Widget> _reportCards(Map<String, dynamic> report) {
     final sales = report['sales'] as Map? ?? {};
     final finance = report['finance'] as Map? ?? {};
+    final previous = report['previous'] as Map? ?? {};
+    final priorFinance = previous['finance'] as Map? ?? {};
+    final priorMargin = previous['gross_margin'] as Map? ?? {};
     final operations = report['operations'] as Map? ?? {};
     final margin = report['gross_margin'] as Map?;
     final marginIncomplete = margin != null &&
@@ -353,7 +391,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
         List<Map<String, dynamic>>.from(sales['daily'] as List? ?? []);
     return [
       _metrics('Sur la période sélectionnée', [
-        ('Ventes', sales['revenue_cdf'], Icons.sell_outlined),
+        (
+          'Ventes livrées HT',
+          margin?['net_goods_revenue_cdf'],
+          Icons.sell_outlined
+        ),
         ('Résultat net', finance['net_profit_cdf'], Icons.trending_up),
         ('Dépenses', finance['expenses_cdf'], Icons.receipt_long_outlined),
         ('Achats', finance['purchase_cost_cdf'], Icons.shopping_bag_outlined),
@@ -363,7 +405,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
             finance['supplier_rebates_received_cdf'],
             Icons.payments_outlined
           ),
-      ]),
+      ], previous: {
+        'Ventes livrées HT': priorMargin['net_goods_revenue_cdf'],
+        'Résultat net': priorFinance['net_profit_cdf'],
+        'Dépenses': priorFinance['expenses_cdf'],
+        'Achats': priorFinance['purchase_cost_cdf'],
+        'Ristournes encaissées': priorFinance['supplier_rebates_received_cdf'],
+      }),
       const SizedBox(height: 16),
       if (margin != null) ...[
         _metrics('Marge brute sur marchandises', [
@@ -378,7 +426,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
             Icons.inventory_2_outlined
           ),
           ('Marge brute', margin['gross_margin_cdf'], Icons.trending_up),
-        ]),
+        ], previous: {
+          'Ventes livrées nettes HT': priorMargin['net_goods_revenue_cdf'],
+          'Coût des marchandises vendues':
+              priorMargin['net_cost_of_goods_sold_cdf'],
+          'Marge brute': priorMargin['gross_margin_cdf'],
+        }),
         if (marginIncomplete)
           const Padding(
             padding: EdgeInsets.only(top: AppTheme.spaceSmall),
@@ -409,9 +462,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ),
       const SizedBox(height: 16),
       _section(
-        'Évolution des ventes',
+        'Activité commerciale',
         daily.isEmpty
-            ? const Text('Aucune vente sur cette période.')
+            ? const Text('Aucune commande sur cette période.')
             : _salesChart(daily),
       ),
     ];
@@ -467,9 +520,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
     );
   }
 
-  Widget _metrics(String title, List<(String, Object?, IconData)> entries) {
+  Widget _metrics(String title, List<(String, Object?, IconData)> entries,
+      {Map<String, Object?> previous = const {}}) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -479,47 +532,73 @@ class _AdminDashboardState extends State<AdminDashboard> {
           maxColumns: 4,
           children: [
             for (final (label, amount, icon) in entries)
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(AppTheme.spaceLarge),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(icon, color: colors.onSurfaceVariant, size: 20),
-                      const SizedBox(height: AppTheme.spaceMedium),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Text(
-                          amount is num
-                              ? '${_numbers.format(amount)} CDF'
-                              : '—',
-                          maxLines: 1,
-                          softWrap: false,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            height: 1.2,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppTheme.spaceSmall),
-                      Text(label,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          )),
-                    ],
-                  ),
-                ),
-              ),
+              _metricCard(label, amount as num?, icon, previous[label] as num?),
           ],
         ),
       ],
     );
   }
 
+  Widget _metricCard(String label, num? amount, IconData icon, num? previous) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final net = label == 'Résultat net';
+    final negative = amount != null && amount < 0;
+    final tone = net && amount != null && amount != 0
+        ? (negative ? const Color(0xffe3323f) : AppTheme.positive(context))
+        : colors.onSurface;
+    final change = ReportFormat.change(amount, previous);
+    final changeColor = amount == previous
+        ? colors.onSurfaceVariant
+        : change?.startsWith('-') == true
+            ? colors.error
+            : AppTheme.positive(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(AppTheme.spaceLarge),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(net && negative ? Icons.warning_amber_rounded : icon,
+                color: tone, size: 20),
+            const SizedBox(height: AppTheme.spaceMedium),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(ReportFormat.money(amount, 'CDF'),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                      color: tone,
+                      fontFeatures: const [FontFeature.tabularFigures()])),
+            ),
+            Text(label, style: theme.textTheme.bodySmall),
+            if (change != null)
+              Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Tooltip(
+                    message: 'Par rapport à la période précédente',
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                          color: changeColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8)),
+                      child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          child: Text(change,
+                              style: theme.textTheme.labelSmall
+                                  ?.copyWith(color: changeColor))),
+                    ),
+                  )),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _salesChart(List<Map<String, dynamic>> daily) => ChartWidget(
-        title: 'Répartition des ventes par jour (CDF)',
+        title: 'Commandes par jour (équivalent CDF)',
         data: [
           for (final row in daily)
             {'date': row['day'], 'amount': row['revenue_cdf']}

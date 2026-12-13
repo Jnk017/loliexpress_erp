@@ -6,6 +6,7 @@ import 'package:printing/printing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'company_settings_service.dart';
+import '../models/report_period.dart';
 
 class AdminReportService {
   static AdminReportService? _instance;
@@ -29,13 +30,18 @@ class AdminReportService {
     return Map<String, dynamic>.from(response as Map);
   }
 
-  Future<List<Map<String, dynamic>>> getAiInsights() async {
-    final response = await _client
-        .from('ai_insights')
-        .select('*')
-        .order('generated_at', ascending: false)
-        .limit(20);
-    return List<Map<String, dynamic>>.from(response);
+  Future<Map<String, dynamic>> getDashboardReport(ReportPeriod period) async {
+    Future<Map<String, dynamic>> load(ReportPeriod value) => getTotalReport(
+          start: DateTime.parse(value.accountingStartTimestamp),
+          end: DateTime.parse(value.accountingEndTimestamp)
+              .subtract(const Duration(microseconds: 1)),
+        );
+    final current = load(period);
+    final previous = load(period.previous('Personnalisé'))
+        .then<Map<String, dynamic>?>((report) => report,
+            onError: (Object _) => null);
+    final (report, comparison) = await (current, previous).wait;
+    return {...report, if (comparison != null) 'previous': comparison};
   }
 
   Future<void> exportReportPdf(Map<String, dynamic> report) async {
@@ -71,7 +77,6 @@ class AdminReportService {
       title: 'Rapport de gestion',
     );
     final companyName = _text(company, 'company_name') ?? 'LoliExpress';
-    final sales = report['sales'] as Map? ?? {};
     final finance = report['finance'] as Map? ?? {};
     final operations = report['operations'] as Map? ?? {};
     final margin = report['gross_margin'] as Map?;
@@ -98,7 +103,7 @@ class AdminReportService {
               style: _style(11, color: _muted)),
         pw.SizedBox(height: 18),
         _metricSection('Résultats de la période', [
-          ('Chiffre d’affaires', sales['revenue_cdf']),
+          ('Ventes livrées nettes HT', margin?['net_goods_revenue_cdf']),
           ('Résultat net', finance['net_profit_cdf']),
           ('Dépenses', finance['expenses_cdf']),
           ('Achats', finance['purchase_cost_cdf']),

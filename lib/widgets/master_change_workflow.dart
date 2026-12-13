@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/role_service.dart';
+import 'workspace_action_card.dart';
 
 class MasterChanges {
   static SupabaseClient get _client => Supabase.instance.client;
@@ -167,18 +168,29 @@ Future<bool> showMasterRecordEditor(
 }
 
 class MasterChangeReviewTile extends StatelessWidget {
-  const MasterChangeReviewTile({super.key});
+  const MasterChangeReviewTile({super.key, this.workspace = false});
+
+  final bool workspace;
 
   @override
   Widget build(BuildContext context) {
     if (!MasterChanges.canReview) return const SizedBox.shrink();
+    void open() => Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => const _ReviewPage()));
+    if (workspace) {
+      return WorkspaceActionCard(
+        label: 'Demandes de modification',
+        icon: const Icon(Icons.fact_check_outlined),
+        accent: const Color(0xffa78442),
+        onPressed: open,
+      );
+    }
     return Card(
         child: ListTile(
       leading: const Icon(Icons.fact_check_outlined),
       title: const Text('Demandes de modification'),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => Navigator.of(context)
-          .push<void>(MaterialPageRoute(builder: (_) => const _ReviewPage())),
+      onTap: open,
     ));
   }
 }
