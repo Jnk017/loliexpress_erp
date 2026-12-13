@@ -63,11 +63,10 @@ void main() {
             ];
           case '/rest/v1/rpc/get_company_settings':
             body = {'default_currency': 'CDF'};
-          case '/rest/v1/rpc/has_global_warehouse_access':
-            body = true;
           case '/rest/v1/rpc/assigned_warehouse':
             body = warehouse;
           case '/rest/v1/warehouse_locations':
+          case '/rest/v1/rpc/list_accessible_warehouses':
             body = [
               {'id': warehouse, 'name': 'ISPT KIN'}
             ];

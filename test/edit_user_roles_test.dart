@@ -6,6 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:loliexpress_erp/presentation/user_role_management/widgets/edit_user_dialog.dart';
+import 'package:loliexpress_erp/presentation/user_role_management/widgets/create_user_dialog.dart';
+import 'package:sizer/sizer.dart';
 import 'package:loliexpress_erp/presentation/user_role_management/widgets/user_card_widget.dart';
 import 'package:loliexpress_erp/services/user_management_service.dart';
 import 'package:loliexpress_erp/theme/app_theme.dart';
@@ -165,9 +167,48 @@ void main() {
     expect(service.warehouseIds, isEmpty);
   });
 
+  testWidgets('invitation creation sends the chosen multi-site scope',
+      (tester) async {
+    final service = _EditorService();
+    await tester.binding.setSurfaceSize(const Size(460, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(Sizer(
+        builder: (_, __, ___) => MaterialApp(
+              home: Scaffold(
+                  body: Builder(
+                      builder: (context) => TextButton(
+                            onPressed: () => showDialog<bool>(
+                                context: context,
+                                builder: (_) =>
+                                    CreateUserDialog(service: service)),
+                            child: const Text('Invitation'),
+                          ))),
+            )));
+    await tester.tap(find.text('Invitation'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Commercial UAT');
+    await tester.enterText(fields.at(1), 'commercial@example.test');
+    final role = find.widgetWithText(CheckboxListTile, 'Délégué commercial');
+    await tester.ensureVisible(role);
+    await tester.tap(role);
+    await tester.pumpAndSettle();
+    for (final site in ['ISPT KIN', 'UCCM']) {
+      final option = find.widgetWithText(CheckboxListTile, site);
+      await tester.ensureVisible(option);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+    }
+    await tester.ensureVisible(find.text('Créer'));
+    await tester.tap(find.text('Créer'));
+    await tester.pumpAndSettle();
+    expect(service.savedRoles, ['sales_rep']);
+    expect(service.warehouseIds, ['site', 'second']);
+  });
+
   final capture = Platform.environment['USER_ROLES_CAPTURE'];
   if (capture != null) {
-    testWidgets('render the edit dialog with two roles selected',
+    testWidgets('render site manager, commercial and global assignments',
         (tester) async {
       await tester.runAsync(() async {
         await (FontLoader('Inter')
@@ -180,10 +221,19 @@ void main() {
             .load();
       });
       final key = GlobalKey();
-      await open(tester, noLegacyRole, _EditorService(), capture: key);
-      await tester.tap(find.widgetWithText(CheckboxListTile, 'Magasinier'));
-      await tester.pumpAndSettle();
-      expect(find.text('2 rôles sélectionnés'), findsOneWidget);
+      await open(
+          tester,
+          {
+            ...noLegacyRole,
+            'user_roles': [
+              {'role_code': 'site_manager'},
+              {'role_code': 'cashier'},
+              {'role_code': 'warehouse_staff'},
+            ],
+          },
+          _EditorService(),
+          capture: key);
+      expect(find.text('3 rôles sélectionnés'), findsOneWidget);
       Future<void> saveCapture(String path, GlobalKey boundaryKey) async {
         final boundary = boundaryKey.currentContext!.findRenderObject()!
             as RenderRepaintBoundary;
@@ -230,6 +280,11 @@ class _EditorService implements UserManagementService {
       getUserEditorOptions() async => (
             roles: [
               {'code': 'cashier', 'label': 'Caissier', 'legacy_role': null},
+              {
+                'code': 'site_manager',
+                'label': 'Gérant de site',
+                'legacy_role': null
+              },
               {
                 'code': 'warehouse_staff',
                 'label': 'Magasinier',
@@ -284,6 +339,19 @@ class _EditorService implements UserManagementService {
   }) async {
     savedRoles = roles;
     this.primaryRole = primaryRole;
+    this.warehouseIds = warehouseIds;
+  }
+
+  @override
+  Future<void> createUser(
+      {required String email,
+      required String fullName,
+      required List<String> roles,
+      required List<String> warehouseIds,
+      String? phone,
+      String? companyName,
+      String? temporaryPassword}) async {
+    savedRoles = roles;
     this.warehouseIds = warehouseIds;
   }
 
