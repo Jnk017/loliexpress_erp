@@ -47,71 +47,45 @@ class ExpenseService {
     }
   }
 
-  Future<Map<String, dynamic>> createExpenseRequest({
-    required String category,
+  Future<List<Map<String, dynamic>>> getCategories() async => await _client
+      .from('expense_categories')
+      .select('id,label')
+      .order('label');
+
+  Future<String> createCategory(String label) async =>
+      await _client.rpc('create_expense_category', params: {'p_label': label})
+          as String;
+
+  Future<void> createExpenseRequest({
+    required String categoryId,
     required String description,
     required double amount,
     required String currency,
     String? beneficiary,
     String urgency = 'normal',
   }) async {
-    try {
-      final userId = _client.auth.currentUser?.id;
-      final response = await _client
-          .from('expenses')
-          .insert({
-            'category': category,
-            'description': description,
-            'amount': amount,
-            'currency': currency,
-            'status': 'pending_approval',
-            'requested_by': userId,
-            'created_by': userId,
-            'expense_date': DateTime.now().toIso8601String().substring(0, 10),
-            if (beneficiary != null) 'beneficiary': beneficiary,
-            'urgency': urgency,
-          })
-          .select()
-          .single();
-
-      await _addHistory(response['id'], 'submitted', null);
-      return response;
-    } catch (e) {
-      throw Exception('Erreur création demande: $e');
-    }
+    await _client.rpc('submit_expense_request', params: {
+      'p_category_id': categoryId,
+      'p_description': description,
+      'p_amount': amount,
+      'p_currency': currency,
+      'p_beneficiary': beneficiary,
+      'p_urgency': urgency,
+    });
   }
 
-  Future<void> approveExpense(String expenseId, {String? comment}) async {
-    try {
-      final userId = _client.auth.currentUser?.id;
-      await _client.from('expenses').update({
-        'status': 'pending_payment',
-        'approved_by': userId,
-        'approved_at': DateTime.now().toIso8601String(),
-        'updated_at': DateTime.now().toIso8601String(),
-      }).eq('id', expenseId);
+  Future<void> approveExpense(String expenseId, {String? comment}) =>
+      _review(expenseId, true, comment);
 
-      await _addHistory(expenseId, 'approved', comment);
-    } catch (e) {
-      throw Exception('Erreur approbation: $e');
-    }
-  }
+  Future<void> rejectExpense(String expenseId, {required String reason}) =>
+      _review(expenseId, false, reason);
 
-  Future<void> rejectExpense(String expenseId, {required String reason}) async {
-    try {
-      final userId = _client.auth.currentUser?.id;
-      await _client.from('expenses').update({
-        'status': 'rejected',
-        'approved_by': userId,
-        'approved_at': DateTime.now().toIso8601String(),
-        'rejection_reason': reason,
-        'updated_at': DateTime.now().toIso8601String(),
-      }).eq('id', expenseId);
-
-      await _addHistory(expenseId, 'rejected', reason);
-    } catch (e) {
-      throw Exception('Erreur rejet: $e');
-    }
+  Future<void> _review(String expenseId, bool approve, String? comment) async {
+    await _client.rpc('review_expense_request', params: {
+      'p_expense_id': expenseId,
+      'p_approve': approve,
+      'p_comment': comment,
+    });
   }
 
   Future<void> markAsPaid(
@@ -124,35 +98,6 @@ class ExpenseService {
       'p_kind': accountKind,
       'p_account_id': accountId,
     });
-  }
-
-  Future<void> markAsExecuted(String expenseId, {String? receiptUrl}) async {
-    try {
-      await _client.from('expenses').update({
-        'status': 'executed',
-        'executed_at': DateTime.now().toIso8601String(),
-        if (receiptUrl != null) 'receipt_url': receiptUrl,
-        'updated_at': DateTime.now().toIso8601String(),
-      }).eq('id', expenseId);
-
-      await _addHistory(expenseId, 'executed', null);
-    } catch (e) {
-      throw Exception('Erreur exécution: $e');
-    }
-  }
-
-  Future<void> _addHistory(
-      String expenseId, String action, String? comment) async {
-    try {
-      await _client.from('expense_approval_history').insert({
-        'expense_id': expenseId,
-        'action': action,
-        'performed_by': _client.auth.currentUser?.id,
-        if (comment != null) 'comment': comment,
-      });
-    } catch (e) {
-      // Non-critical
-    }
   }
 
   Future<List<Map<String, dynamic>>> getExpenseHistory(String expenseId) async {
