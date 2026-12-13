@@ -368,7 +368,9 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
           query:
               'subject=${Uri.encodeComponent("Rappel de paiement · ${row['invoiceNumber']}")}'
               '&body=${Uri.encodeComponent("Bonjour, le solde de votre facture est de ${_money(row['amount'] as num?)}.")}',
-        ))) return;
+        ))) {
+          return;
+        }
       } catch (_) {
         // The device may not have a mail application.
       }
@@ -406,8 +408,9 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                   TextButton(
                       onPressed: () async {
                         Navigator.pop(dialog);
-                        if (await showTreasuryAccountForm(context) && mounted)
+                        if (await showTreasuryAccountForm(context) && mounted) {
                           await _refresh();
+                        }
                       },
                       child: const Text('Ouvrir un compte')),
                 TextButton(
@@ -427,13 +430,15 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
               content: FutureBuilder(
                 future: data,
                 builder: (context, snapshot) {
-                  if (snapshot.hasError)
+                  if (snapshot.hasError) {
                     return const Text('Rapprochement indisponible.');
+                  }
                   final rows = snapshot.data;
                   if (rows == null) return const LinearProgressIndicator();
-                  if (rows.isEmpty)
+                  if (rows.isEmpty) {
                     return const Text(
                         'Aucune caisse active dans votre périmètre.');
+                  }
                   return Column(mainAxisSize: MainAxisSize.min, children: [
                     for (final row in rows)
                       ListTile(
@@ -548,13 +553,15 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                   child: FutureBuilder(
                     future: data,
                     builder: (context, snapshot) {
-                      if (snapshot.hasError)
+                      if (snapshot.hasError) {
                         return const Text('Le journal est indisponible.');
+                      }
                       final rows = snapshot.data;
                       if (rows == null) return const LinearProgressIndicator();
-                      if (rows.isEmpty)
+                      if (rows.isEmpty) {
                         return const Text(
                             'Aucune écriture dans cette devise sur la période.');
+                      }
                       return Column(mainAxisSize: MainAxisSize.min, children: [
                         for (final row in rows.take(30))
                           ListTile(
@@ -586,8 +593,9 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
     setState(() => _exporting = true);
     String cell(Object? value) {
       var text = value?.toString() ?? '';
-      if (value is String && RegExp(r'^\s*[=+@-]').hasMatch(text))
+      if (value is String && RegExp(r'^\s*[=+@-]').hasMatch(text)) {
         text = "'$text";
+      }
       if (value is num) text = text.replaceAll('.', ',');
       return '"${text.replaceAll('"', '""')}"';
     }
