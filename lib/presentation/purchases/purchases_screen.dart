@@ -39,12 +39,14 @@ class _PurchasesScreenState extends State<PurchasesScreen>
   bool _isLoading = false;
   List<Map<String, dynamic>> _purchases = [];
   String? _errorMessage;
-  bool get _canCreatePurchase => const [UserRole.admin, UserRole.acheteur]
-      .contains(RoleService.instance.currentRole);
+  bool get _canCreatePurchase =>
+      RoleService.instance.hasPermission('purchases.manage');
 
   bool get _showReceiptsOnly =>
       widget.receiptsOnly ||
-      RoleService.instance.currentRole == UserRole.warehouseStaff;
+      (RoleService.instance.hasPermission('purchases.receive') &&
+          !RoleService.instance.hasPermission('purchases.manage') &&
+          !RoleService.instance.hasPermission('purchases.settle'));
 
   final List<String> _statusTabs = ['Tous', 'En attente', 'Reçus'];
 
@@ -183,7 +185,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
           profile['must_change_password'] != false) {
         return;
       }
-      final role = profile['role'];
+      final roles = RoleService.instance;
       final purchaseId = purchase['id'] as String;
       final detail = await service.getPurchaseById(purchaseId);
       if (!mounted || detail == null) return;
@@ -192,16 +194,16 @@ class _PurchasesScreenState extends State<PurchasesScreen>
       final bills =
           List<Map<String, dynamic>>.from(detail['supplier_bills'] as List);
       final currency = detail['currency'] as String;
-      final canReceive =
-          const ['admin', 'acheteur', 'warehouse_staff'].contains(role) &&
-              const ['pending', 'partial'].contains(detail['status']);
-      final canBill = const ['admin', 'acheteur', 'comptable'].contains(role) &&
+      final canReceive = (roles.hasPermission('purchases.receive') ||
+              roles.hasPermission('purchases.manage')) &&
+          const ['pending', 'partial'].contains(detail['status']);
+      final canBill = roles.hasPermission('purchases.bill') &&
           detail['status'] != 'cancelled';
-      final canPay = const ['admin', 'comptable'].contains(role) &&
+      final canPay = roles.hasPermission('purchases.settle') &&
           detail['status'] != 'cancelled';
-      final canReadProof =
-          const ['admin', 'acheteur', 'comptable'].contains(role);
-      final canAttachProof = const ['admin', 'acheteur'].contains(role);
+      final canReadProof = (roles.hasPermission('purchases.manage') ||
+          roles.hasPermission('purchases.settle'));
+      final canAttachProof = roles.hasPermission('purchases.manage');
       if (!canReceive && !canBill && !canPay && !canReadProof) return;
       final actions = [
         if (canReadProof)

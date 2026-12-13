@@ -358,6 +358,16 @@ class _MissionPage extends StatefulWidget {
 class _MissionPageState extends State<_MissionPage> {
   bool _busy = false;
   bool _delivered = false;
+  bool _mapOpen = false;
+
+  String? _meaningfulAddress(Object? value) {
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ||
+            RegExp(r'^(xyz|n/a|test|[-.]+)$', caseSensitive: false)
+                .hasMatch(text)
+        ? null
+        : text;
+  }
 
   String get _id => widget.mission['id'] as String;
   Map get _order => widget.mission['sales_orders'] as Map;
@@ -387,6 +397,8 @@ class _MissionPageState extends State<_MissionPage> {
             'La commande doit être expédiée avant la remise.',
           'Pending delivery and active assigned warehouse required' =>
             'La mission doit être active et rattachée à un dépôt ouvert.',
+          'Delivery confirmation denied' =>
+            'Cette mission ne relève plus de votre affectation.',
           'Delivery warehouse must match order origin' =>
             'Vérifiez le dépôt de départ de la commande.',
           'Confirm the exact cash collected for this invoice' =>
@@ -472,18 +484,11 @@ class _MissionPageState extends State<_MissionPage> {
     final mission = widget.mission;
     final customer = _order['customers'] as Map;
     final phone = customer['phone'] as String? ?? '';
-    final address = mission['delivery_address'] as String? ?? '';
-    final customerAddress = mission['customer_address'] as String? ?? '';
-    final hasDeliveryAddress = address.trim().isNotEmpty;
+    final address = _meaningfulAddress(mission['delivery_address']);
+    final customerAddress = _meaningfulAddress(mission['customer_address']);
     final paymentDocument = _order['payment_document'] as String?;
     final latitude = mission['latitude'];
     final longitude = mission['longitude'];
-    final destination =
-        latitude is num && longitude is num && (latitude != 0 || longitude != 0)
-            ? '$latitude,$longitude'
-            : hasDeliveryAddress
-                ? address
-                : customerAddress;
     final coordinates = latitude is num &&
             longitude is num &&
             (latitude != 0 || longitude != 0) &&
@@ -491,6 +496,9 @@ class _MissionPageState extends State<_MissionPage> {
             longitude.abs() <= 180
         ? LatLng(latitude.toDouble(), longitude.toDouble())
         : null;
+    final destination = coordinates == null
+        ? address ?? customerAddress
+        : '${coordinates.latitude},${coordinates.longitude}';
     final showMap = !kIsWeb &&
         defaultTargetPlatform == TargetPlatform.android &&
         const bool.fromEnvironment('DELIVERY_IN_APP_MAP');
@@ -509,10 +517,9 @@ class _MissionPageState extends State<_MissionPage> {
         ListTile(
           leading: const Icon(Icons.location_on_outlined),
           title: const Text('Adresse du client'),
-          subtitle: Text(
-              customerAddress.isNotEmpty ? customerAddress : 'Non renseignée'),
+          subtitle: Text(customerAddress ?? 'Non renseignée'),
         ),
-        if (hasDeliveryAddress && address != customerAddress)
+        if (address != null && address != customerAddress)
           ListTile(
               title: const Text('Adresse de livraison'),
               subtitle: Text(address)),
@@ -522,6 +529,13 @@ class _MissionPageState extends State<_MissionPage> {
               title: const Text('Dépôt de départ'),
               subtitle: Text(origin)),
         if (showMap && coordinates != null)
+          TextButton.icon(
+            onPressed: () => setState(() => _mapOpen = !_mapOpen),
+            icon: const Icon(Icons.map_outlined),
+            label: Text(
+                _mapOpen ? 'Masquer la carte' : 'Afficher la carte intégrée'),
+          ),
+        if (_mapOpen && showMap && coordinates != null)
           SizedBox(
             height: 220,
             child: GoogleMap(
@@ -535,7 +549,7 @@ class _MissionPageState extends State<_MissionPage> {
               myLocationButtonEnabled: false,
             ),
           ),
-        if (destination.isNotEmpty)
+        if (destination != null)
           OutlinedButton.icon(
               icon: const Icon(Icons.map_outlined),
               label: const Text('Ouvrir l’itinéraire'),

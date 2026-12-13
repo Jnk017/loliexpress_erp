@@ -1,4 +1,5 @@
 import '../../models/report_period.dart';
+import '../../models/report_format.dart';
 import '../../services/reports_analytics_service.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
@@ -192,6 +193,7 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                   padding: EdgeInsets.symmetric(horizontal: 4.w),
                   child: Row(
                     children: [
+                      if (Navigator.canPop(context)) const BackButton(),
                       Expanded(
                         child: Text(
                           'Tableau financier',
@@ -523,13 +525,22 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                             : row['account_channel'] == 'mobile_money'
                                 ? 'Mobile Money'
                                 : 'Banque'),
-                        trailing: Text(
-                            "${row['current_balance']} ${row['currency']}"),
+                        trailing: Text(ReportFormat.money(
+                            row['current_balance'] as num?,
+                            row['currency'] as String)),
                       ),
                 ],
               );
             },
           ),
+          if (RoleService.instance.hasPermission('finance.treasury'))
+            SimpleDialogOption(
+              onPressed: () {
+                Navigator.pop(context);
+                _showCashReconciliation();
+              },
+              child: const Text('Rapprochement des caisses'),
+            ),
           if (RoleService.instance.canManageUsers)
             SimpleDialogOption(
               onPressed: () {
@@ -542,6 +553,54 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
             onPressed: () => Navigator.pop(context),
             child: const Text('Fermer'),
           ),
+        ],
+      ),
+    );
+  }
+
+  void _showCashReconciliation() {
+    final data = _financialService.getCashReconciliation();
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Rapprochement des caisses'),
+        scrollable: true,
+        content: SizedBox(
+            width: 420,
+            child: FutureBuilder(
+              future: data,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Text('Rapprochement indisponible.');
+                }
+                final rows = snapshot.data;
+                if (rows == null) return const LinearProgressIndicator();
+                if (rows.isEmpty) {
+                  return const Text(
+                      'Aucune caisse active dans votre périmètre.');
+                }
+                return Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text(
+                      'Solde comptable comparé au solde d’ouverture ajusté des mouvements de caisse.'),
+                  for (final row in rows)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(row['name'].toString()),
+                      subtitle: Text(
+                          'Comptable : ${ReportFormat.money(row['recorded_balance'] as num?, row['currency'] as String)}\n'
+                          'Journal : ${ReportFormat.money(row['ledger_balance'] as num?, row['currency'] as String)}'),
+                      trailing: Text(row['difference'] == 0
+                          ? 'Rapproché'
+                          : ReportFormat.money(row['difference'] as num?,
+                              row['currency'] as String)),
+                    ),
+                ]);
+              },
+            )),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Fermer'))
         ],
       ),
     );

@@ -113,3 +113,47 @@ class CashCountGrid extends StatelessWidget {
         ],
       );
 }
+
+class CashChangePreview extends StatefulWidget {
+  const CashChangePreview(
+      {super.key, required this.currency, required this.due});
+
+  final String currency;
+  final num due;
+
+  @override
+  State<CashChangePreview> createState() => _CashChangePreviewState();
+}
+
+class _CashChangePreviewState extends State<CashChangePreview> {
+  final _notes = <int, int>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final received = CashCountGrid.total(_notes);
+    final difference = received - (widget.due * 100).round();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: ExpansionTile(
+          title: const Text('Calculer la monnaie'),
+          subtitle: Text(received == 0
+              ? 'Billetage de préparation'
+              : difference >= 0
+                  ? 'Monnaie à rendre : ${CashCountGrid.money(difference / 100, widget.currency)}'
+                  : 'Reste à recevoir : ${CashCountGrid.money(-difference / 100, widget.currency)}'),
+          tilePadding: EdgeInsets.zero,
+          children: [
+            const Text('L’encaissement se valide depuis la facture.'),
+            CashCountGrid(
+                currency: widget.currency,
+                counts: _notes,
+                title: 'Billets et pièces remis',
+                onChanged: (denomination, count) =>
+                    setState(() => _notes[denomination] = count)),
+          ],
+        ),
+      ),
+    );
+  }
+}

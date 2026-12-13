@@ -46,13 +46,11 @@ class DeliveryService {
     }
   }
 
-  Future<List<Map<String, dynamic>>> getActiveDrivers() async {
-    return _client.from('user_profiles')
-        .select('id,full_name')
-        .eq('role', 'delivery_agent')
-        .eq('is_active', true)
-        .eq('must_change_password', false)
-        .order('full_name');
+  Future<List<Map<String, dynamic>>> getActiveDrivers(
+      String warehouseId) async {
+    final rows = await _client
+        .rpc('list_delivery_drivers', params: {'p_warehouse_id': warehouseId});
+    return List<Map<String, dynamic>>.from(rows as List);
   }
 
   Future<void> planOrderDelivery({
@@ -71,7 +69,8 @@ class DeliveryService {
     });
   }
 
-  Future<void> assignDeliveryWarehouse(String deliveryId, String warehouseId) async {
+  Future<void> assignDeliveryWarehouse(
+      String deliveryId, String warehouseId) async {
     await _client.rpc('assign_delivery_warehouse', params: {
       'p_delivery_id': deliveryId,
       'p_warehouse_id': warehouseId,
@@ -86,11 +85,13 @@ class DeliveryService {
   Future<String?> getActiveRole() async {
     final id = _client.auth.currentUser?.id;
     if (id == null) return null;
-    final profile = await _client.from('user_profiles')
+    final profile = await _client
+        .from('user_profiles')
         .select('role,is_active,must_change_password')
         .eq('id', id)
         .maybeSingle();
-    if (profile == null || profile['is_active'] != true ||
+    if (profile == null ||
+        profile['is_active'] != true ||
         profile['must_change_password'] != false) {
       return null;
     }
@@ -100,9 +101,13 @@ class DeliveryService {
   Future<List<Map<String, dynamic>>> getActiveWarehouses({
     String stockPurpose = 'resale',
   }) async {
-    return await _client.from('warehouse_locations')
+    final accessible = await _client.rpc('list_accessible_warehouses') as List;
+    final ids = [for (final row in accessible) row['id'] as String];
+    if (ids.isEmpty) return [];
+    return _client
+        .from('warehouse_locations')
         .select('id,name')
-        .eq('is_active', true)
+        .inFilter('id', ids)
         .eq('stock_purpose', stockPurpose)
         .order('name');
   }
@@ -130,7 +135,8 @@ class DeliveryService {
     });
   }
 
-  Future<void> updateDeliveryStatus(String deliveryId, String status, {num? collected}) async {
+  Future<void> updateDeliveryStatus(String deliveryId, String status,
+      {num? collected}) async {
     if (status != 'delivered') {
       throw ArgumentError.value(
         status,

@@ -6,23 +6,9 @@ import '../../../core/app_export.dart';
 
 class ProductCardWidget extends StatelessWidget {
   final Map<String, dynamic> product;
-  final VoidCallback onTap;
-  final VoidCallback onEdit;
-  final VoidCallback onDuplicate;
-  final VoidCallback onViewHistory;
-  final VoidCallback onToggleLowStockAlert;
-  final bool isSelected;
+  final VoidCallback? onEdit;
 
-  const ProductCardWidget({
-    super.key,
-    required this.product,
-    required this.onTap,
-    required this.onEdit,
-    required this.onDuplicate,
-    required this.onViewHistory,
-    required this.onToggleLowStockAlert,
-    this.isSelected = false,
-  });
+  const ProductCardWidget({super.key, required this.product, this.onEdit});
 
   @override
   Widget build(BuildContext context) {
@@ -32,8 +18,10 @@ class ProductCardWidget extends StatelessWidget {
     final int currentStock = product['currentStock'] as int;
     final int minStock = product['minStock'] as int;
     final int criticalStock = product['criticalStock'] as int;
-    final critical = currentStock <= criticalStock;
-    final low = currentStock <= minStock;
+    final b2b = product.containsKey('b2bAvailability');
+    final available = product['b2bAvailability'];
+    final critical = b2b ? available == false : currentStock <= criticalStock;
+    final low = !b2b && currentStock <= minStock;
     final stockColor = critical
         ? colorScheme.onErrorContainer
         : low
@@ -43,10 +31,16 @@ class ProductCardWidget extends StatelessWidget {
         ? colorScheme.errorContainer
         : Color.alphaBlend(
             stockColor.withValues(alpha: 0.10), colorScheme.surface);
-    final stockLabel = currentStock == 0
-        ? 'Rupture · 0 unité'
-        : '$currentStock ${currentStock == 1 ? 'unité' : 'unités'}'
-            '${critical ? ' · Critique' : low ? ' · Stock faible' : ''}';
+    final stockLabel = b2b
+        ? switch (available) {
+            true => 'Disponible',
+            false => 'Rupture · précommande',
+            _ => 'Disponibilité à confirmer',
+          }
+        : currentStock == 0
+            ? 'Rupture · 0 unité'
+            : '$currentStock ${currentStock == 1 ? 'unité' : 'unités'}'
+                '${critical ? ' · Critique' : low ? ' · Stock faible' : ''}';
     final price = product['price'];
     final formattedPrice = price is num
         ? NumberFormat.decimalPattern('fr').format(price)
@@ -54,57 +48,28 @@ class ProductCardWidget extends StatelessWidget {
 
     return Slidable(
       key: ValueKey(product['id']),
-      startActionPane: ActionPane(
-        motion: const ScrollMotion(),
-        children: [
-          SlidableAction(
-            onPressed: (_) => onEdit(),
-            backgroundColor: AppTheme.loliexpressRed,
-            foregroundColor: AppTheme.loliexpressWhite,
-            icon: Icons.edit_outlined,
-            label: 'Modifier',
-          ),
-          SlidableAction(
-            onPressed: (_) => onDuplicate(),
-            backgroundColor: colorScheme.secondary,
-            foregroundColor: colorScheme.onSecondary,
-            icon: Icons.content_copy,
-            label: 'Dupliquer',
-          ),
-          SlidableAction(
-            onPressed: (_) => onViewHistory(),
-            backgroundColor: colorScheme.tertiary,
-            foregroundColor: colorScheme.onTertiary,
-            icon: Icons.history,
-            label: 'Historique',
-          ),
-        ],
-      ),
-      endActionPane: ActionPane(
-        motion: const ScrollMotion(),
-        children: [
-          SlidableAction(
-            onPressed: (_) => onToggleLowStockAlert(),
-            backgroundColor: colorScheme.surfaceContainerHighest,
-            foregroundColor: colorScheme.onSurface,
-            icon: product['lowStockAlertEnabled'] == true
-                ? Icons.notifications_off_outlined
-                : Icons.notifications_active_outlined,
-            label: product['lowStockAlertEnabled'] == true
-                ? 'Désactiver'
-                : 'Activer',
-          ),
-        ],
-      ),
+      startActionPane: onEdit == null
+          ? null
+          : ActionPane(
+              motion: const ScrollMotion(),
+              children: [
+                SlidableAction(
+                  onPressed: (_) => onEdit?.call(),
+                  backgroundColor: AppTheme.loliexpressRed,
+                  foregroundColor: AppTheme.loliexpressWhite,
+                  icon: Icons.edit_outlined,
+                  label: 'Modifier',
+                ),
+              ],
+            ),
       child: Card(
         margin: const EdgeInsets.symmetric(
           horizontal: AppTheme.spaceLarge,
           vertical: AppTheme.spaceSmall,
         ),
-        color: isSelected ? colorScheme.surfaceContainerHighest : null,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onTap,
+          onTap: onEdit,
           child: Padding(
             padding: const EdgeInsets.all(AppTheme.spaceLarge),
             child: Row(
@@ -137,7 +102,7 @@ class ProductCardWidget extends StatelessWidget {
                       ),
                       const SizedBox(height: AppTheme.spaceSmall),
                       Text(
-                        '$formattedPrice ${product['currency'] ?? 'CDF'}',
+                        '$formattedPrice ${product['currency'] ?? 'CDF'}${product['negotiated'] == true ? ' · Tarif négocié' : ''}',
                         style: theme.textTheme.titleSmall,
                       ),
                       const SizedBox(height: AppTheme.spaceSmall),
@@ -160,9 +125,6 @@ class ProductCardWidget extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (isSelected)
-                  Icon(Icons.check_circle_outline,
-                      color: colorScheme.primary, size: 20),
               ],
             ),
           ),

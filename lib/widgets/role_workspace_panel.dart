@@ -223,17 +223,69 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
     } else {
       await Navigator.pushNamed(context, route);
     }
-    if (mounted) setState(() => _progress = _load());
+    if (mounted && _tasks.isNotEmpty) setState(() => _progress = _load());
   }
 
   @override
   Widget build(BuildContext context) {
-    final actions = [
-      ..._actions.where((item) => RoleService.instance.canAccess(item.route)),
-      if (!_actions.any((item) => item.route == '/expenses') &&
-          RoleService.instance.canAccess('/expenses'))
-        (title: 'Dépenses', route: '/expenses', icon: Icons.payments_outlined),
-    ];
+    final actions = <String, _WorkspaceAction>{
+      for (final item in _actions)
+        if (RoleService.instance.canAccess(item.route)) item.route: item,
+    };
+    for (final item in const <_WorkspaceAction>[
+      (
+        title: 'Nouvelle commande',
+        route: '/sales-order-processing',
+        icon: Icons.shopping_cart_outlined
+      ),
+      (
+        title: 'Factures et encaissements',
+        route: '/invoice-generation',
+        icon: Icons.receipt_long_outlined
+      ),
+      (
+        title: 'Achats et réceptions',
+        route: '/purchases',
+        icon: Icons.inventory_2_outlined
+      ),
+      (
+        title: 'Stock',
+        route: '/inventory-management',
+        icon: Icons.warehouse_outlined
+      ),
+      (
+        title: 'Clients',
+        route: '/customer-management',
+        icon: Icons.people_outline
+      ),
+      (title: 'Catalogue', route: '/product-catalog', icon: Icons.list_alt),
+      (title: 'Dépenses', route: '/expenses', icon: Icons.payments_outlined),
+      (
+        title: 'Trésorerie',
+        route: '/financial-dashboard',
+        icon: Icons.account_balance_wallet_outlined
+      ),
+      (
+        title: 'Ristournes fournisseurs',
+        route: '/supplier-rebates',
+        icon: Icons.percent
+      ),
+      (
+        title: 'Rapports',
+        route: '/reports-analytics',
+        icon: Icons.bar_chart_outlined
+      ),
+      (title: 'Personnel', route: '/personnel', icon: Icons.badge_outlined),
+      (
+        title: 'Livraisons',
+        route: '/delivery-tracking',
+        icon: Icons.local_shipping_outlined
+      ),
+    ]) {
+      if (RoleService.instance.canAccess(item.route)) {
+        actions.putIfAbsent(item.route, () => item);
+      }
+    }
     if (actions.isEmpty && widget.additionalCards.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -257,7 +309,7 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
                     icon: const Icon(Icons.menu),
                     onSelected: _open,
                     itemBuilder: (_) => [
-                      for (final action in actions)
+                      for (final action in actions.values)
                         PopupMenuItem(
                             value: action.route, child: Text(action.title)),
                       if (RoleService.instance
@@ -272,7 +324,7 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
             const SizedBox(height: AppTheme.spaceMedium),
             ResponsiveCardGrid(
               children: [
-                for (final action in actions)
+                for (final action in actions.values)
                   WorkspaceActionCard(
                     icon: Icon(action.icon),
                     label: action.title,
@@ -282,48 +334,50 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
               ],
             ),
             const SizedBox(height: AppTheme.spaceMedium),
-            FutureBuilder<Map<String, dynamic>>(
-              future: _progress,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return TextButton.icon(
-                    onPressed: () => setState(() => _progress = _load()),
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Réessayer de charger la mise en route'),
-                  );
-                }
-                if (!snapshot.hasData) return const LinearProgressIndicator();
-                final progress = snapshot.data!;
-                final tasks = _tasks;
-                final done =
-                    tasks.where((task) => progress[task.key] == true).length;
-                return ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text('Mise en route · $done/${tasks.length}'),
-                  initiallyExpanded: done < tasks.length,
-                  children: [
-                    for (final task in tasks)
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          progress[task.key] == true
-                              ? Icons.check_circle_outline
-                              : Icons.radio_button_unchecked,
-                          color: progress[task.key] == true
-                              ? AppTheme.positive(context)
-                              : colors.outline,
+            if (_tasks.isNotEmpty)
+              FutureBuilder<Map<String, dynamic>>(
+                future: _progress,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return TextButton.icon(
+                      onPressed: () => setState(() => _progress = _load()),
+                      icon: const Icon(Icons.refresh),
+                      label:
+                          const Text('Réessayer de charger la mise en route'),
+                    );
+                  }
+                  if (!snapshot.hasData) return const LinearProgressIndicator();
+                  final progress = snapshot.data!;
+                  final tasks = _tasks;
+                  final done =
+                      tasks.where((task) => progress[task.key] == true).length;
+                  return ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: Text('Mise en route · $done/${tasks.length}'),
+                    initiallyExpanded: done < tasks.length,
+                    children: [
+                      for (final task in tasks)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            progress[task.key] == true
+                                ? Icons.check_circle_outline
+                                : Icons.radio_button_unchecked,
+                            color: progress[task.key] == true
+                                ? AppTheme.positive(context)
+                                : colors.outline,
+                          ),
+                          title: Text(task.title),
+                          onTap: task.route.isNotEmpty &&
+                                  RoleService.instance.canAccess(task.route)
+                              ? () => _open(task.route)
+                              : null,
                         ),
-                        title: Text(task.title),
-                        onTap: task.route.isNotEmpty &&
-                                RoleService.instance.canAccess(task.route)
-                            ? () => _open(task.route)
-                            : null,
-                      ),
-                  ],
-                );
-              },
-            ),
+                    ],
+                  );
+                },
+              ),
           ],
         ),
       ),

@@ -9,18 +9,16 @@ import 'package:sizer/sizer.dart';
 
 import '../../core/app_export.dart';
 import '../../services/auth_service.dart';
-import '../../services/customer_service.dart';
+import '../../models/report_format.dart';
 import '../../services/expense_service.dart';
 import '../../services/inventory_service.dart';
 import '../../services/order_service.dart';
-import '../../services/product_service.dart';
 import '../../services/purchase_service.dart';
 import '../../services/role_service.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../../widgets/custom_bottom_bar.dart';
 import './widgets/kpi_card_widget.dart';
 import '../../widgets/role_workspace_panel.dart';
-import './widgets/revenue_chart_widget.dart';
 import './widgets/sync_status_widget.dart';
 
 class MainDashboard extends StatefulWidget {
@@ -40,25 +38,17 @@ class _MainDashboardState extends State<MainDashboard>
   final ScrollController _scrollController = ScrollController();
 
   List<Map<String, dynamic>> _kpiData = [];
-  List<Map<String, dynamic>> _weeklyRevenue = [];
 
-  List<_TabInfo> get _visibleTabs {
-    final role = RoleService.instance.currentRole;
-    if (role == UserRole.salesRep) {
-      return const [
-        _TabInfo(label: 'Tableau de Bord', route: '/main-dashboard'),
-        _TabInfo(label: 'Ventes', route: '/sales-order-processing'),
-        _TabInfo(label: 'Clients', route: '/customer-management'),
+  List<_TabInfo> get _visibleTabs => [
+        const _TabInfo(label: 'Tableau de bord', route: '/main-dashboard'),
+        for (final tab in const [
+          _TabInfo(label: 'Inventaire', route: '/inventory-management'),
+          _TabInfo(label: 'Ventes', route: '/sales-order-processing'),
+          _TabInfo(label: 'Clients', route: '/customer-management'),
+          _TabInfo(label: 'Rapports', route: '/reports-analytics'),
+        ])
+          if (RoleService.instance.canAccess(tab.route)) tab,
       ];
-    }
-    return const [
-      _TabInfo(label: 'Tableau de Bord', route: '/main-dashboard'),
-      _TabInfo(label: 'Inventaire', route: '/inventory-management'),
-      _TabInfo(label: 'Ventes', route: '/sales-order-processing'),
-      _TabInfo(label: 'Clients', route: '/customer-management'),
-      _TabInfo(label: 'Rapports', route: '/reports-analytics'),
-    ];
-  }
 
   @override
   void initState() {
@@ -94,150 +84,76 @@ class _MainDashboardState extends State<MainDashboard>
     });
 
     try {
-      final role = RoleService.instance.currentRole;
-      final futures = <Future>[
-        OrderService.instance.getOrderStats(),
-        ProductService.instance.getProducts(limit: 1000),
-        CustomerService.instance.getCustomerStats(),
-        InventoryService.instance.getStockSummary(),
-      ];
-
-      final bool isFinanceRole =
-          role == UserRole.comptable || role == UserRole.admin;
-      if (isFinanceRole) {
-        futures.add(ExpenseService.instance.getExpenseStats());
-        futures.add(PurchaseService.instance.getPurchaseStats());
-      }
-
-      final results = await Future.wait(futures);
-
-      final orderStats = results[0] as Map<String, dynamic>;
-      final products = results[1] as List<Map<String, dynamic>>;
-      final customerStats = results[2] as Map<String, dynamic>;
-      final stockSummary = results[3] as Map<String, dynamic>;
-
-      Map<String, dynamic>? expenseStats;
-      Map<String, dynamic>? purchaseStats;
-      if (isFinanceRole) {
-        expenseStats = results[4] as Map<String, dynamic>;
-        purchaseStats = results[5] as Map<String, dynamic>;
-      }
-
-      final totalRevenue = orderStats['total_revenue'] as double? ?? 0;
-      final pendingOrders = orderStats['pending'] as int? ?? 0;
-      final lowStockCount = stockSummary['low_stock_count'] as int? ?? 0;
-      final totalCustomers = customerStats['total_customers'] as int? ?? 0;
-      final totalProducts = products.length;
-      final inventoryValue = stockSummary['total_value'] as double? ?? 0;
-
-      final kpis = <Map<String, dynamic>>[
-        {
-          "title": "Chiffre d'Affaires",
-          "value": _formatNumber(totalRevenue),
-          "currency": "CDF",
-          "change": "${orderStats['delivered'] ?? 0} livrées",
-          "isPositive": true,
-          "icon": "trending_up",
-          "route": "/sales-order-processing",
-        },
-        {
-          "title": "Commandes en Attente",
-          "value": "$pendingOrders",
-          "subtitle": "commandes",
-          "change": "${orderStats['total'] ?? 0} total",
-          "isPositive": pendingOrders == 0,
-          "icon": "pending_actions",
-          "route": "/sales-order-processing",
-        },
-      ];
-
-      if (role != UserRole.salesRep) {
-        kpis.add({
-          "title": "Stock Faible",
-          "value": "$lowStockCount",
-          "subtitle": "produits",
-          "change": "$totalProducts total",
-          "isPositive": lowStockCount == 0,
-          "icon": "inventory_2",
-          "route": "/inventory-management",
-        });
-        kpis.add({
-          "title": "Valeur Inventaire",
-          "value": _formatNumber(inventoryValue),
-          "currency": "CDF",
-          "change": "$totalCustomers clients",
-          "isPositive": true,
-          "icon": "payment",
-          "route": "/financial-dashboard",
-        });
-      } else {
-        kpis.add({
-          "title": "Clients",
-          "value": "$totalCustomers",
-          "subtitle": "clients",
-          "change": "",
-          "isPositive": true,
-          "icon": "people",
-          "route": "/customer-management",
-        });
-      }
-
-      if (isFinanceRole && expenseStats != null && purchaseStats != null) {
-        final pendingPayments = expenseStats['approved'] as int? ?? 0;
-        final unpaidPurchases = purchaseStats['unpaid'] as int? ?? 0;
-        kpis.add({
-          "title": "Dépenses à payer",
-          "value": "$pendingPayments",
-          "subtitle": "en attente",
-          "change": "${expenseStats['pending'] ?? 0} à approuver",
-          "isPositive": pendingPayments == 0,
-          "icon": "receipt_long",
-          "route": "/expense-management",
-        });
-        kpis.add({
-          "title": "Achats impayés",
-          "value": "$unpaidPurchases",
-          "subtitle": "achats",
-          "change": "${purchaseStats['total_purchases'] ?? 0} total",
-          "isPositive": unpaidPurchases == 0,
-          "icon": "shopping_cart_checkout",
-          "route": "/purchase-management",
-        });
-      }
-
+      final roles = RoleService.instance;
+      final ordersAllowed = roles.canAccess('/sales-order-processing');
+      final stockAllowed = roles.canAccess('/inventory-management');
+      final (orders, stock, expenses, purchases) = await (
+        ordersAllowed
+            ? OrderService.instance.getOrderStats()
+            : Future.value(<String, dynamic>{}),
+        stockAllowed
+            ? InventoryService.instance.getStockSummary()
+            : Future.value(<String, dynamic>{}),
+        roles.canApproveExpenses || roles.canPayExpenses
+            ? ExpenseService.instance.getExpenseStats()
+            : Future.value(<String, dynamic>{}),
+        roles.hasPermission('purchases.manage') ||
+                roles.hasPermission('purchases.settle')
+            ? PurchaseService.instance.getPurchaseStats()
+            : Future.value(<String, dynamic>{}),
+      ).wait;
+      if (!mounted) return;
+      final totals = orders['totals_by_currency'] as Map<String, num>? ?? {};
       setState(() {
-        _kpiData = kpis;
-
-        _weeklyRevenue = [
-          {"day": "Lun", "amount": (totalRevenue * 0.12).round()},
-          {"day": "Mar", "amount": (totalRevenue * 0.14).round()},
-          {"day": "Mer", "amount": (totalRevenue * 0.13).round()},
-          {"day": "Jeu", "amount": (totalRevenue * 0.16).round()},
-          {"day": "Ven", "amount": (totalRevenue * 0.18).round()},
-          {"day": "Sam", "amount": (totalRevenue * 0.15).round()},
-          {"day": "Dim", "amount": (totalRevenue * 0.12).round()},
+        _kpiData = [
+          for (final total in totals.entries)
+            {
+              'title': 'Commandes · ${total.key}',
+              'value': ReportFormat.money(total.value, total.key),
+              'icon': 'trending_up',
+              'route': '/sales-order-processing'
+            },
+          if (ordersAllowed)
+            {
+              'title': 'Commandes en attente',
+              'value': '${orders['pending']}',
+              'icon': 'pending_actions',
+              'route': '/sales-order-processing'
+            },
+          if (stockAllowed)
+            {
+              'title': 'Stock faible',
+              'value': '${stock['low_stock_count'] ?? 0}',
+              'icon': 'inventory_2',
+              'route': '/inventory-management'
+            },
+          if (expenses.isNotEmpty)
+            {
+              'title': 'Dépenses à approuver',
+              'value': '${expenses['pending'] ?? 0}',
+              'icon': 'receipt_long',
+              'route': '/expenses'
+            },
+          if (purchases.isNotEmpty && roles.canAccess('/purchases'))
+            {
+              'title': 'Achats impayés',
+              'value': '${purchases['unpaid'] ?? 0}',
+              'icon': 'shopping_cart_checkout',
+              'route': '/purchases'
+            },
         ];
-
         _isLoading = false;
         _isSyncing = false;
         _lastSyncTime = DateTime.now();
       });
-    } catch (e) {
+    } catch (_) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
         _isSyncing = false;
-        _error = e.toString();
+        _error = 'Le tableau de bord n’a pas pu être chargé.';
       });
     }
-  }
-
-  String _formatNumber(double value) {
-    if (value >= 1000000) {
-      return '${(value / 1000000).toStringAsFixed(1)}M';
-    } else if (value >= 1000) {
-      return '${(value / 1000).toStringAsFixed(0)} ${(value % 1000).toInt().toString().padLeft(3, '0')}';
-    }
-    return value.toStringAsFixed(0);
   }
 
   Future<void> _refreshData() async {
@@ -289,69 +205,6 @@ class _MainDashboardState extends State<MainDashboard>
     }
   }
 
-  void _showContextMenu(BuildContext context, Map<String, dynamic> kpi) {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (context) {
-        final theme = Theme.of(context);
-        return Container(
-          padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 3.h),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: CustomIconWidget(
-                  iconName: 'visibility',
-                  color: theme.colorScheme.primary,
-                  size: 24,
-                ),
-                title:
-                    Text('Voir les Détails', style: theme.textTheme.bodyLarge),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.pushNamed(context, kpi["route"]);
-                },
-              ),
-              ListTile(
-                leading: CustomIconWidget(
-                  iconName: 'file_download',
-                  color: theme.colorScheme.primary,
-                  size: 24,
-                ),
-                title: Text('Exporter les Données',
-                    style: theme.textTheme.bodyLarge),
-                onTap: () {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Exportation en cours...')),
-                  );
-                },
-              ),
-              ListTile(
-                leading: CustomIconWidget(
-                  iconName: 'notifications_active',
-                  color: theme.colorScheme.primary,
-                  size: 24,
-                ),
-                title: Text('Définir une Alerte',
-                    style: theme.textTheme.bodyLarge),
-                onTap: () {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Alerte configurée')),
-                  );
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -366,7 +219,7 @@ class _MainDashboardState extends State<MainDashboard>
         isSyncing: _isSyncing,
         lastSyncTime: _lastSyncTime,
         actions: [
-          if (MasterChanges.reviewer)
+          if (MasterChanges.canReview)
             IconButton(
                 icon: const Icon(Icons.fact_check_outlined),
                 tooltip: 'Demandes de modification',
@@ -475,30 +328,20 @@ class _MainDashboardState extends State<MainDashboard>
                 minColumnWidth: 154,
                 children: [
                   for (final kpi in _kpiData)
-                    GestureDetector(
-                      onLongPress: () => _showContextMenu(context, kpi),
-                      child: KpiCardWidget(
-                        title: kpi['title'],
-                        value: kpi['value'],
-                        currency: kpi['currency'],
-                        subtitle: kpi['subtitle'],
-                        change: kpi['change'],
-                        isPositive: kpi['isPositive'],
-                        icon: kpi['icon'],
-                        onTap: () => Navigator.pushNamed(context, kpi['route']),
-                      ),
+                    KpiCardWidget(
+                      title: kpi['title'],
+                      value: kpi['value'],
+                      currency: kpi['currency'],
+                      subtitle: kpi['subtitle'],
+                      change: '',
+                      isPositive: true,
+                      icon: kpi['icon'],
+                      onTap: () => Navigator.pushNamed(context, kpi['route']),
                     ),
                 ],
               ),
             ),
           ),
-          if (_weeklyRevenue.isNotEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
-                child: RevenueChartWidget(weeklyData: _weeklyRevenue),
-              ),
-            ),
           SliverToBoxAdapter(
             child: SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom),
           ),

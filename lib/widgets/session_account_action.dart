@@ -48,26 +48,30 @@ class SessionAccountAction extends StatelessWidget {
                           leading: Icon(Icons.badge_outlined),
                           title: Text('Livreur'),
                           subtitle: Text('Rôle')),
-                      ListTile(
-                          leading: const Icon(Icons.assignment_ind_outlined),
-                          title: const Text('Matricule'),
-                          subtitle: Text(
-                              snapshot.data?['employee_code']?.toString() ??
-                                  'Non renseigné')),
                     ],
                   ),
                 ),
                 FutureBuilder<dynamic>(
                   future: delivery,
-                  builder: (_, snapshot) => ListTile(
-                    leading: const Icon(Icons.warehouse_outlined),
-                    title: const Text('Entrepôt'),
-                    subtitle: Text((snapshot.data as Map?)?['warehouse_name']
-                            ?.toString() ??
-                        (snapshot.connectionState == ConnectionState.waiting
+                  builder: (_, snapshot) {
+                    final data = snapshot.data as Map?;
+                    final missing =
+                        snapshot.connectionState == ConnectionState.waiting
                             ? 'Chargement…'
-                            : 'Non renseigné')),
-                  ),
+                            : 'Non renseigné';
+                    return Column(children: [
+                      ListTile(
+                          leading: const Icon(Icons.warehouse_outlined),
+                          title: const Text('Entrepôt'),
+                          subtitle: Text(
+                              data?['warehouse_name']?.toString() ?? missing)),
+                      ListTile(
+                          leading: const Icon(Icons.assignment_ind_outlined),
+                          title: const Text('Matricule'),
+                          subtitle: Text(
+                              data?['employee_code']?.toString() ?? missing)),
+                    ]);
+                  },
                 ),
                 TextButton.icon(
                   onPressed: () {

@@ -7,6 +7,8 @@ class MasterChanges {
   static SupabaseClient get _client => Supabase.instance.client;
   static bool get reviewer =>
       RoleService.instance.hasPermission('changes.review');
+  static bool get canReview =>
+      reviewer || RoleService.instance.hasPermission('changes.review.site');
 
   static Future<void> submit(
       String entity, String id, Map<String, dynamic> values) async {
@@ -169,7 +171,7 @@ class MasterChangeReviewTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!MasterChanges.reviewer) return const SizedBox.shrink();
+    if (!MasterChanges.canReview) return const SizedBox.shrink();
     return Card(
         child: ListTile(
       leading: const Icon(Icons.fact_check_outlined),

@@ -103,12 +103,24 @@ class FinancialDashboardService {
     }
   }
 
-  Future<List<List<Map<String, dynamic>>>> getTreasuryAccounts() => Future.wait([
-    _supabase.from('cash_registers').select('name,currency,current_balance')
-        .eq('is_active', true).order('name'),
-    _supabase.from('bank_accounts').select('account_name,currency,current_balance,account_channel')
-        .eq('is_active', true).order('account_name'),
-  ]);
+  Future<List<Map<String, dynamic>>> getCashReconciliation() async {
+    final rows = await _supabase.rpc('list_cash_reconciliation');
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  Future<List<List<Map<String, dynamic>>>> getTreasuryAccounts() =>
+      Future.wait([
+        _supabase
+            .from('cash_registers')
+            .select('name,currency,current_balance')
+            .eq('is_active', true)
+            .order('name'),
+        _supabase
+            .from('bank_accounts')
+            .select('account_name,currency,current_balance,account_channel')
+            .eq('is_active', true)
+            .order('account_name'),
+      ]);
 
   /// Read actual treasury balances without mixing currencies.
   Future<Map<String, dynamic>> getCashPosition() async {
@@ -118,14 +130,20 @@ class FinancialDashboardService {
         final sums = <String, num>{'CDF': 0, 'USD': 0};
         for (final row in rows) {
           final currency = row['currency'] as String;
-          sums[currency] = (sums[currency] ?? 0) + (row['current_balance'] as num);
+          sums[currency] =
+              (sums[currency] ?? 0) + (row['current_balance'] as num);
         }
         return sums;
       }
+
       return {
         'cash': totals(response[0]),
-        'bank': totals(response[1].where((row) => row['account_channel'] == 'bank_transfer').toList()),
-        'mobileMoney': totals(response[1].where((row) => row['account_channel'] == 'mobile_money').toList()),
+        'bank': totals(response[1]
+            .where((row) => row['account_channel'] == 'bank_transfer')
+            .toList()),
+        'mobileMoney': totals(response[1]
+            .where((row) => row['account_channel'] == 'mobile_money')
+            .toList()),
       };
     } catch (_) {
       return {'unavailable': true};
@@ -140,7 +158,8 @@ class FinancialDashboardService {
     for (final row in rows) {
       final currency = row['currency'];
       if (sums.containsKey(currency)) {
-        sums[currency as String] = sums[currency]! + (row[amountColumn] as num? ?? 0);
+        sums[currency as String] =
+            sums[currency]! + (row[amountColumn] as num? ?? 0);
       }
     }
     return {
@@ -155,7 +174,8 @@ class FinancialDashboardService {
   Future<Map<String, dynamic>> getDailyRevenue() async {
     final now = DateTime.now();
     final startOfDay = DateTime(now.year, now.month, now.day);
-    final rows = await _supabase.from('sales_orders')
+    final rows = await _supabase
+        .from('sales_orders')
         .select('total_amount,currency')
         .gte('order_date', startOfDay.toIso8601String())
         .eq('order_status', 'delivered');
@@ -163,7 +183,8 @@ class FinancialDashboardService {
   }
 
   Future<Map<String, dynamic>> getOutstandingReceivables() async {
-    final rows = await _supabase.from('invoice_open_balances')
+    final rows = await _supabase
+        .from('invoice_open_balances')
         .select('outstanding_amount,currency');
     return _currencyMetrics(rows, 'outstanding_amount');
   }
@@ -171,7 +192,8 @@ class FinancialDashboardService {
   Future<Map<String, dynamic>> getMonthlyExpenses() async {
     final now = DateTime.now();
     final startOfMonth = DateTime(now.year, now.month, 1);
-    final rows = await _supabase.from('expenses')
+    final rows = await _supabase
+        .from('expenses')
         .select('amount,currency')
         .gte('paid_at', startOfMonth.toIso8601String())
         .inFilter('status', ['paid', 'executed']);
@@ -208,7 +230,8 @@ class FinancialDashboardService {
         final credit = (invoice['item_amount_credited'] as num? ?? 0) +
             (invoice['delivery_fee_credited'] as num? ?? 0);
         final dueDate = DateTime.tryParse(invoice['due_date'] as String? ?? '');
-        final daysOverdue = dueDate == null ? 0 : DateTime.now().difference(dueDate).inDays;
+        final daysOverdue =
+            dueDate == null ? 0 : DateTime.now().difference(dueDate).inDays;
 
         String status = 'current';
         if (daysOverdue > 60) {
@@ -225,7 +248,8 @@ class FinancialDashboardService {
               'https://ui-avatars.com/api/?name=${customer?['company_name']?.replaceAll(' ', '+') ?? 'U'}',
           'semanticLabel':
               'Avatar for ${customer?['company_name'] ?? 'Unknown'}',
-          'amount': (totalAmount - amountPaid - credit).clamp(0, double.infinity),
+          'amount':
+              (totalAmount - amountPaid - credit).clamp(0, double.infinity),
           'currency': invoice['currency'],
           'dueDate': invoice['due_date'],
           'status': status,

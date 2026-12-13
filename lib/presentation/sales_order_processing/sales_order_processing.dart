@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../widgets/screen_state_view.dart';
+import '../../models/report_format.dart';
+import '../../widgets/cash_count_grid.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/company_settings_service.dart';
@@ -494,29 +496,34 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
   }
 
   bool _canPlanDelivery(Map<String, dynamic> order) =>
-      RoleService.instance.currentRole == UserRole.admin &&
+      RoleService.instance.hasPermission('deliveries.manage') &&
       order['order_status'] == 'shipped';
 
   Future<void> _planDelivery(Map<String, dynamic> order) async {
     final service = DeliveryService.instance;
-    final choices = await Future.wait([
-      service.getActiveDrivers(),
-      service.getActiveWarehouses(),
-    ]);
+    final warehouseId = order['warehouse_id'] as String?;
+    final drivers = warehouseId == null
+        ? <Map<String, dynamic>>[]
+        : await service.getActiveDrivers(warehouseId);
     if (!mounted) return;
-    final drivers = choices[0];
-    final warehouses = choices[1];
-    if (drivers.isEmpty || warehouses.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Un livreur et un entrepôt actifs sont requis.')),
-      );
+    if (drivers.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Aucun livreur actif dans le dépôt de la commande.')));
       return;
     }
-
     String? driverId;
-    String? warehouseId;
-    var address = '';
+    final customer = order['customers'] as Map?;
+    var address = [
+      for (final key in [
+        'address',
+        'quartier',
+        'commune',
+        'city',
+        'postal_code'
+      ])
+        if (customer?[key] case final String value when value.trim().isNotEmpty)
+          value.trim(),
+    ].join(', ');
     var routeDate = DateUtils.dateOnly(DateTime.now());
     final planned = await showDialog<bool>(
       context: context,
@@ -540,19 +547,8 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                   ],
                   onChanged: (value) => update(() => driverId = value),
                 ),
-                DropdownButtonFormField<String>(
-                  decoration: const InputDecoration(labelText: 'Entrepôt'),
-                  isExpanded: true,
-                  items: [
-                    for (final warehouse in warehouses)
-                      DropdownMenuItem(
-                        value: warehouse['id'] as String,
-                        child: Text(warehouse['name'] as String),
-                      ),
-                  ],
-                  onChanged: (value) => update(() => warehouseId = value),
-                ),
-                TextField(
+                TextFormField(
+                  initialValue: address,
                   decoration:
                       const InputDecoration(labelText: 'Adresse de livraison'),
                   maxLength: 500,
@@ -565,8 +561,8 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                 ),
                 TextButton.icon(
                   icon: const Icon(Icons.calendar_today),
-                  label: Text(MaterialLocalizations.of(dialogContext)
-                      .formatShortDate(routeDate)),
+                  label: Text(ReportFormat.date(
+                      routeDate.toIso8601String().substring(0, 10))),
                   onPressed: () async {
                     final date = await showDatePicker(
                       context: dialogContext,
@@ -588,10 +584,9 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
               child: const Text('Fermer'),
             ),
             FilledButton(
-              onPressed:
-                  driverId == null || warehouseId == null || address.isEmpty
-                      ? null
-                      : () => Navigator.pop(dialogContext, true),
+              onPressed: driverId == null || address.isEmpty
+                  ? null
+                  : () => Navigator.pop(dialogContext, true),
               child: const Text('Planifier la livraison'),
             ),
           ],
@@ -1065,6 +1060,14 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                             onChanged: (value) =>
                                 setState(() => _discountInput = value),
                           ),
+                        ),
+                      if (RoleService.instance.hasPermission('sales.pos'))
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: CashChangePreview(
+                              key: ValueKey(_orderCurrency),
+                              currency: _orderCurrency,
+                              due: total),
                         ),
                       OrderSummaryCard(
                         subtotal: subtotal,

@@ -23,13 +23,13 @@ class ProductCatalog extends StatefulWidget {
 class _ProductCatalogState extends State<ProductCatalog> {
   final TextEditingController _searchController = TextEditingController();
   final ProductService _productService = ProductService.instance;
-  final Set<String> _selectedProducts = {};
 
-  bool _isMultiSelectMode = false;
+  bool get _b2b => RoleService.instance.hasPermission('customer.portal');
   bool _isLoading = true;
   bool _hasError = false;
   String _errorMessage = '';
   String _searchQuery = '';
+  int _loadGeneration = 0;
 
   List<Map<String, dynamic>> _allProducts = [];
 
@@ -48,6 +48,7 @@ class _ProductCatalogState extends State<ProductCatalog> {
   }
 
   Future<void> _loadProducts() async {
+    final generation = ++_loadGeneration;
     setState(() {
       _isLoading = true;
       _hasError = false;
@@ -58,24 +59,27 @@ class _ProductCatalogState extends State<ProductCatalog> {
           ? _currentFilters['category'] as String?
           : null;
 
-      final products = await _productService.getProducts(
-        search: _searchQuery.isNotEmpty ? _searchQuery : null,
-        categoryId: categoryId is String && categoryId.contains('-')
-            ? categoryId
-            : null,
-      );
+      final products = _b2b
+          ? await _productService.getB2bProducts(
+              search: _searchQuery.isEmpty ? null : _searchQuery)
+          : await _productService.getProducts(
+              search: _searchQuery.isNotEmpty ? _searchQuery : null,
+              categoryId: categoryId is String && categoryId.contains('-')
+                  ? categoryId
+                  : null,
+            );
 
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _allProducts = products;
         _isLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _isLoading = false;
         _hasError = true;
-        _errorMessage = e.toString();
+        _errorMessage = 'Le catalogue n’a pas pu être chargé.';
       });
     }
   }
@@ -108,6 +112,14 @@ class _ProductCatalogState extends State<ProductCatalog> {
 
     if (_currentFilters['stockStatus'] != 'Tous') {
       filtered = filtered.where((product) {
+        if (_b2b) {
+          final available = product['b2b_in_stock'];
+          return switch (_currentFilters['stockStatus']) {
+            'Suffisant' => available == true,
+            'Critique' => available == false,
+            _ => false,
+          };
+        }
         final stock =
             (product['current_stock'] ?? product['currentStock'] ?? 0) as num;
         final minStock =
@@ -171,6 +183,7 @@ class _ProductCatalogState extends State<ProductCatalog> {
 
   void _onSearchChanged(String value) {
     setState(() => _searchQuery = value);
+    if (_b2b) _loadProducts();
   }
 
   void _showFilterBottomSheet() {
@@ -230,38 +243,6 @@ class _ProductCatalogState extends State<ProductCatalog> {
     }
   }
 
-  void _toggleMultiSelectMode() {
-    setState(() {
-      _isMultiSelectMode = !_isMultiSelectMode;
-      if (!_isMultiSelectMode) {
-        _selectedProducts.clear();
-      }
-    });
-  }
-
-  void _toggleProductSelection(String productId) {
-    setState(() {
-      if (_selectedProducts.contains(productId)) {
-        _selectedProducts.remove(productId);
-      } else {
-        _selectedProducts.add(productId);
-      }
-    });
-  }
-
-  void _handleBatchOperation(String operation) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-            '$operation appliqué à ${_selectedProducts.length} produit(s)'),
-      ),
-    );
-    setState(() {
-      _isMultiSelectMode = false;
-      _selectedProducts.clear();
-    });
-  }
-
   Map<String, dynamic> _adaptProductForCard(Map<String, dynamic> product) {
     return {
       'id': product['id'] ?? '',
@@ -271,7 +252,9 @@ class _ProductCatalogState extends State<ProductCatalog> {
       'minStock': product['min_stock_level'] ?? product['minStock'] ?? 0,
       'criticalStock':
           product['critical_stock_level'] ?? product['criticalStock'] ?? 0,
-      'price': (product['unit_price'] ?? product['price'] ?? 0).toString(),
+      'price': product['unit_price'] ?? product['price'] ?? 0,
+      if (_b2b) 'b2bAvailability': product['b2b_in_stock'],
+      'negotiated': product['negotiated'] == true,
       'currency': product['currency'] ?? 'CDF',
       'category': product['product_categories'] is Map
           ? product['product_categories']['name'] ?? 'Non classé'
@@ -302,49 +285,20 @@ class _ProductCatalogState extends State<ProductCatalog> {
     return Scaffold(
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(kToolbarHeight),
-        child: CustomAppBar(
-          title: _isMultiSelectMode
-              ? '${_selectedProducts.length} sélectionné(s)'
-              : 'Catalogue Produits',
-          variant: CustomAppBarVariant.standard,
-          showBackButton: _isMultiSelectMode,
-          onBackPressed: _toggleMultiSelectMode,
-          actions: _isMultiSelectMode
-              ? [
-                  IconButton(
-                    icon: CustomIconWidget(
-                      iconName: 'edit',
-                      color: colorScheme.onSurface,
-                      size: 24,
-                    ),
-                    onPressed: () => _handleBatchOperation('Modification'),
-                    tooltip: 'Modifier',
-                  ),
-                  IconButton(
-                    icon: CustomIconWidget(
-                      iconName: 'file_download',
-                      color: colorScheme.onSurface,
-                      size: 24,
-                    ),
-                    onPressed: () => _handleBatchOperation('Export'),
-                    tooltip: 'Exporter',
-                  ),
-                  IconButton(
-                    icon: CustomIconWidget(
-                      iconName: 'category',
-                      color: colorScheme.onSurface,
-                      size: 24,
-                    ),
-                    onPressed: () =>
-                        _handleBatchOperation('Attribution de catégorie'),
-                    tooltip: 'Catégorie',
-                  ),
-                ]
-              : null,
-        ),
+        child: CustomAppBar(title: 'Catalogue Produits'),
       ),
       body: Column(
         children: [
+          if (_b2b)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: FilledButton.icon(
+                onPressed: () =>
+                    Navigator.pushNamed(context, '/sales-order-processing'),
+                icon: const Icon(Icons.shopping_bag_outlined),
+                label: const Text('Passer une commande'),
+              ),
+            ),
           SearchBarWidget(
             controller: _searchController,
             onChanged: _onSearchChanged,
@@ -355,7 +309,7 @@ class _ProductCatalogState extends State<ProductCatalog> {
           ),
         ],
       ),
-      floatingActionButton: !_isMultiSelectMode &&
+      floatingActionButton: !_b2b &&
               !_isLoading &&
               !_hasError &&
               filteredProducts.isNotEmpty &&
@@ -455,45 +409,11 @@ class _ProductCatalogState extends State<ProductCatalog> {
         itemBuilder: (context, index) {
           final product = filteredProducts[index];
           final adaptedProduct = _adaptProductForCard(product);
-          final productId = (product['id'] ?? '').toString();
-          final isSelected = _selectedProducts.contains(productId);
-
           return ProductCardWidget(
             product: adaptedProduct,
-            isSelected: isSelected,
-            onTap: () {
-              if (_isMultiSelectMode) {
-                _toggleProductSelection(productId);
-              } else if (_canProposeProduct) {
-                _editProduct(product);
-              }
-            },
-            onEdit: _canProposeProduct ? () => _editProduct(product) : () {},
-            onDuplicate: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Dupliquer ${product['name']}'),
-                ),
-              );
-            },
-            onViewHistory: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Historique de ${product['name']}'),
-                ),
-              );
-            },
-            onToggleLowStockAlert: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    adaptedProduct['lowStockAlertEnabled'] == true
-                        ? 'Alerte de stock faible désactivée'
-                        : 'Alerte de stock faible activée',
-                  ),
-                ),
-              );
-            },
+            onEdit: !_b2b && _canProposeProduct
+                ? () => _editProduct(product)
+                : null,
           );
         },
       ),

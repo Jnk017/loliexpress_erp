@@ -94,10 +94,10 @@ class _CustomerPortalState extends State<CustomerPortal>
         bottom: PreferredSize(
           preferredSize: Size.fromHeight(6.h),
           child: Container(
-            color: theme.colorScheme.primary,
+            color: theme.colorScheme.surface,
             child: TabBar(
               controller: _tabController,
-              indicatorColor: theme.colorScheme.onSurface,
+              indicatorColor: AppTheme.loliexpressRed,
               indicatorWeight: 3,
               labelColor: theme.colorScheme.onSurface,
               unselectedLabelColor:

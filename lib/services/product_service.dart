@@ -53,6 +53,37 @@ class ProductService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> getB2bProducts({
+    String? search,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final products = await getProducts(
+      search: search,
+      activeOnly: true,
+      limit: limit,
+      offset: offset,
+    );
+    if (products.isEmpty) return products;
+    final rows = await _client.rpc('get_b2b_catalog_offers', params: {
+      'p_product_ids': [for (final product in products) product['id']],
+    }) as List;
+    final offers = {for (final offer in rows) offer['product_id']: offer};
+    if (offers.length != products.length) {
+      throw StateError('Catalogue client indisponible.');
+    }
+    return [
+      for (final product in products)
+        {
+          ...product,
+          'unit_price': offers[product['id']]['unit_price'],
+          'currency': offers[product['id']]['currency'],
+          'negotiated': offers[product['id']]['negotiated'],
+          'b2b_in_stock': offers[product['id']]['in_stock'],
+        },
+    ];
+  }
+
   Future<Map<String, dynamic>?> getProductById(String id) async {
     try {
       final product = await _client

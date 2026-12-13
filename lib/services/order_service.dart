@@ -15,9 +15,8 @@ class OrderService {
       int limit = 50,
       int offset = 0}) async {
     try {
-      var query = _client
-          .from('sales_orders')
-          .select('*, customers(company_name, contact_person)');
+      var query = _client.from('sales_orders').select(
+          '*, customers(company_name,contact_person,address,quartier,commune,city,postal_code)');
       if (status != null) query = query.eq('order_status', status);
       if (customerId != null) query = query.eq('customer_id', customerId);
       final response = await query
@@ -178,32 +177,38 @@ class OrderService {
 
   Future<Map<String, dynamic>> getOrderStats() async {
     try {
-      final orders = await _client
-          .from('sales_orders')
-          .select('order_status, total_amount');
-      int total = orders.length;
-      int pending = 0, confirmed = 0, delivered = 0;
-      double totalRevenue = 0;
-      for (final o in orders) {
-        switch (o['order_status']) {
-          case 'pending':
-            pending++;
-            break;
-          case 'confirmed':
-            confirmed++;
-            break;
-          case 'delivered':
-            delivered++;
-            break;
+      var total = 0;
+      var pending = 0;
+      var delivered = 0;
+      final totals = <String, int>{};
+      for (var offset = 0;; offset += 500) {
+        final orders = await _client
+            .from('sales_orders')
+            .select('order_status,total_amount,currency')
+            .neq('order_status', 'cancelled')
+            .order('id')
+            .range(offset, offset + 499);
+        total += orders.length;
+        for (final order in orders) {
+          if (order['order_status'] == 'pending') pending++;
+          if (order['order_status'] == 'delivered') delivered++;
+          final currency = order['currency'];
+          final amount = order['total_amount'];
+          if ((currency == 'CDF' || currency == 'USD') && amount is num) {
+            totals.update(
+                currency as String, (value) => value + (amount * 100).round(),
+                ifAbsent: () => (amount * 100).round());
+          }
         }
-        totalRevenue += (o['total_amount'] as num?)?.toDouble() ?? 0;
+        if (orders.length < 500) break;
       }
       return {
         'total': total,
         'pending': pending,
-        'confirmed': confirmed,
         'delivered': delivered,
-        'total_revenue': totalRevenue,
+        'totals_by_currency': {
+          for (final row in totals.entries) row.key: row.value / 100
+        },
       };
     } catch (e) {
       throw Exception('Erreur lors du calcul des statistiques: $e');

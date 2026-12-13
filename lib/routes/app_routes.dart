@@ -24,6 +24,7 @@ import '../presentation/sales_order_processing/sales_order_processing.dart';
 import '../presentation/security_alert_center/security_alert_center.dart';
 import '../presentation/security_dashboard/security_dashboard.dart';
 import '../presentation/settings_configuration/settings_configuration.dart';
+import '../presentation/supplier_rebates/supplier_rebates_screen.dart';
 import '../presentation/splash_screen/splash_screen.dart';
 import '../presentation/purchases/purchases_screen.dart';
 import '../presentation/expenses/expenses_screen.dart';
@@ -70,10 +71,12 @@ class AppRoutes {
         adminDashboard: (context) => const AdminDashboard(),
         aiAssistant: (context) => const AiAssistantScreen(),
         financialDashboard: (context) => const FinancialDashboard(),
+        '/supplier-rebates': (context) => const SupplierRebatesScreen(),
         splash: (context) => const SplashScreen(),
         invoiceGeneration: (context) {
           final argument = ModalRoute.of(context)?.settings.arguments;
-          return InvoiceGeneration(paymentInvoiceId: argument is String ? argument : null);
+          return InvoiceGeneration(
+              paymentInvoiceId: argument is String ? argument : null);
         },
         deliveryTracking: (context) => const DeliveryTracking(),
         customerManagement: (context) => const CustomerManagement(),

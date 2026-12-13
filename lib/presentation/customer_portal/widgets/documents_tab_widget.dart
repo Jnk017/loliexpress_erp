@@ -1,3 +1,4 @@
+import '../../../models/report_format.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -35,11 +36,21 @@ class _DocumentsTabWidgetState extends State<DocumentsTabWidget> {
 
   Future<List<Map<String, dynamic>>> _load() async {
     final rows = await _client.rpc('list_b2b_documents');
-    final attachments = await _client
-        .from('document_attachments')
-        .select('entity_type,entity_id,file_path,file_name')
-        .inFilter('entity_type', ['invoice', 'delivery']).order('uploaded_at',
-            ascending: false);
+    final documents = List<Map<String, dynamic>>.from(rows as List);
+    final ids = [
+      for (final document in documents)
+        if (const ['invoice', 'delivery'].contains(document['kind']))
+          document['id'] as String,
+    ];
+    final attachments = <Map<String, dynamic>>[];
+    for (var offset = 0; offset < ids.length; offset += 50) {
+      attachments.addAll(await _client
+          .from('document_attachments')
+          .select('entity_type,entity_id,file_path,file_name')
+          .inFilter('entity_id', ids.skip(offset).take(50).toList())
+          .inFilter('entity_type', ['invoice', 'delivery']).order('uploaded_at',
+              ascending: false));
+    }
     final files = <(String, String), Map<String, dynamic>>{};
     for (final row in attachments) {
       files.putIfAbsent(
@@ -47,7 +58,7 @@ class _DocumentsTabWidgetState extends State<DocumentsTabWidget> {
           () => row);
     }
     return [
-      for (final r in List<Map<String, dynamic>>.from(rows as List))
+      for (final r in documents)
         {...r, ...?files[(r['kind'] as String, r['id'] as String)]},
     ];
   }
@@ -112,7 +123,7 @@ class _DocumentsTabWidgetState extends State<DocumentsTabWidget> {
                     pdf.Header(
                         level: 1,
                         text:
-                            '${kind == 'receipt' ? 'Montant reçu' : 'Total'} : $amount $currency'),
+                            '${kind == 'receipt' ? 'Montant reçu' : 'Total'} : ${ReportFormat.money(amount, currency)}'),
                   ],
                   if (row['terms'] case final String terms) pdf.Text(terms),
                 ]));

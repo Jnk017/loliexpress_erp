@@ -50,7 +50,7 @@ class RoleService {
       'customer.portal'
     ],
     '/inventory-management': ['stock.read'],
-    '/purchases': ['purchases.manage', 'purchases.receive'],
+    '/purchases': ['purchases.manage', 'purchases.receive', 'purchases.settle'],
     '/personnel': ['personnel.manage'],
     '/restaurant-management': ['restaurant.manage'],
     '/restaurant-pos': ['restaurant.pos'],
@@ -63,6 +63,7 @@ class RoleService {
     ],
     '/reports-analytics': ['finance.reports'],
     '/financial-dashboard': ['finance.reports'],
+    '/supplier-rebates': ['finance.rebates'],
     '/delivery-tracking': ['deliveries.assigned', 'deliveries.manage'],
     '/settings-configuration': ['settings.manage'],
     '/invoice-generation': [
@@ -142,7 +143,9 @@ class RoleService {
     }
   }
 
-  bool get canEditPrices => _currentRole == UserRole.admin;
+  bool get canEditPrices => _permissions.isNotEmpty
+      ? hasPermission('catalog.manage')
+      : _currentRole == UserRole.admin;
   bool get canViewFinancials =>
       _currentRole == UserRole.admin || _currentRole == UserRole.comptable;
   bool get canViewProfitReports =>

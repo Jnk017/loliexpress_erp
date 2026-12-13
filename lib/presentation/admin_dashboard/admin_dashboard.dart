@@ -1,4 +1,3 @@
-import '../personnel/personnel_screen.dart';
 import '../restaurant/restaurant_screen.dart';
 import '../../widgets/workspace_action_card.dart';
 import 'widgets/b2b_support_inbox.dart';
@@ -16,7 +15,6 @@ import '../../widgets/responsive_card_grid.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/role_workspace_panel.dart';
 import '../../widgets/screen_state_view.dart';
-import '../supplier_rebates/supplier_rebates_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -192,27 +190,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
               _rateCard(),
               RoleWorkspacePanel(
                 additionalCards: [
-                  if (RoleService.instance.hasPermission('finance.rebates') ||
-                      RoleService.instance.currentRole == UserRole.admin)
-                    WorkspaceActionCard(
-                      icon: const Icon(Icons.payments_outlined),
-                      label: 'Ristournes fournisseurs',
-                      onPressed: () async {
-                        await Navigator.of(context)
-                            .push<void>(MaterialPageRoute(
-                          builder: (_) => const SupplierRebatesScreen(),
-                        ));
-                        if (mounted) await _refresh();
-                      },
-                    ),
-                  if (RoleService.instance.canAccess('/personnel'))
-                    WorkspaceActionCard(
-                      icon: const Icon(Icons.badge_outlined),
-                      label: 'Personnel',
-                      onPressed: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                              builder: (_) => const PersonnelScreen())),
-                    ),
                   if (RoleService.instance.canAccess('/restaurant-management'))
                     WorkspaceActionCard(
                       icon: const Icon(Icons.restaurant_outlined),
