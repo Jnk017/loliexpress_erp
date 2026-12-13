@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:loliexpress_erp/models/report_period.dart';
 import 'package:loliexpress_erp/presentation/financial_dashboard/financial_dashboard.dart';
 import 'package:loliexpress_erp/services/financial_dashboard_service.dart';
+import 'package:loliexpress_erp/presentation/reports_analytics/widgets/kpi_widget.dart';
 import 'package:loliexpress_erp/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -72,6 +73,23 @@ void main() {
     await tester.scrollUntilVisible(kpis, 220);
     await tester.pumpAndSettle();
     expect(find.text('+17,50 %'), findsWidgets);
+    final cards = tester.widgetList<KPIWidget>(find.byType(KPIWidget));
+    expect(
+        cards
+            .firstWhere((card) => card.title == 'Revenus nets livrés')
+            .isPositive,
+        isTrue);
+    final dso = cards
+        .firstWhere((card) => card.title == 'Délai moyen de paiement (DSO)');
+    expect(dso.change, '-31,11 %');
+    expect(dso.isPositive, isFalse);
+    final definitions = find.byTooltip('Définitions des indicateurs');
+    await tester.tap(definitions);
+    await tester.pumpAndSettle();
+    expect(
+        find.textContaining('charges réglées) ÷ revenu net'), findsOneWidget);
+    await tester.tap(find.text('Fermer'));
+    await tester.pumpAndSettle();
     expect(find.text('387\u202f000 CDF'), findsOneWidget);
     expect(find.text('6\u202f000\u202f000 CDF'), findsWidgets);
     await capture('indicateurs');
@@ -94,6 +112,20 @@ void main() {
     expect(find.textContaining('VIR-011'), findsOneWidget);
     await tester.tap(find.text('Fermer'));
     await tester.pumpAndSettle();
+
+    final overdue = find.text('En retard');
+    await tester.scrollUntilVisible(overdue, 240);
+    await tester.pumpAndSettle();
+    expect(overdue, findsOneWidget);
+    final reminder = find.text('Relancer le client');
+    await tester.ensureVisible(reminder);
+    expect(reminder.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Actions de la facture'), findsOneWidget);
+    await capture('creance-en-retard');
+    await tester.tap(reminder);
+    await tester.pumpAndSettle();
+    expect(find.text('Ce client ne dispose pas d’adresse e-mail.'),
+        findsOneWidget);
 
     final usd = find.text('USD');
     await tester.scrollUntilVisible(usd, -350);
@@ -202,7 +234,8 @@ class _AccountingFixture extends FinancialDashboardService {
           'invoiceNumber': 'FAC-015',
           'customerName': 'Client de recette',
           'amount': 387000,
-          'dueDate': period.startDate
+          'dueDate': period.startDate,
+          'daysOverdue': 12
         },
       ],
     };

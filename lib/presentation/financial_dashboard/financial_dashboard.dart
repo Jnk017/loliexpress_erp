@@ -106,10 +106,7 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
   String _money(num? value) => ReportFormat.money(value, _currency);
 
   Widget _kpi(String title, String key, IconData icon,
-      {bool percentage = false,
-      bool days = false,
-      bool compare = true,
-      bool lowerIsBetter = false}) {
+      {bool percentage = false, bool days = false, bool compare = true}) {
     final value = _data?[key] as num?;
     final prior = _previous?[key] as num?;
     final change =
@@ -125,8 +122,7 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                   : _money(value),
       icon: icon,
       change: change,
-      isPositive:
-          change != null && (lowerIsBetter ? value! < prior! : value! > prior!),
+      isPositive: change?.startsWith('+') ?? false,
     );
   }
 
@@ -222,10 +218,20 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                 CashFlowChartWidget(
                     data: _rows('flow'), period: _period, currency: _currency),
                 const SizedBox(height: 20),
-                Text('Indicateurs · $_currency',
-                    style: theme.textTheme.titleLarge),
-                const Text(
-                    'Variations calculées sur la période précédente de même durée.'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('Indicateurs · $_currency',
+                          style: theme.textTheme.titleLarge),
+                    ),
+                    IconButton(
+                      tooltip: 'Définitions des indicateurs',
+                      onPressed: _showIndicatorDefinitions,
+                      icon: const Icon(Icons.info_outline),
+                    ),
+                  ],
+                ),
+                const Text('Comparaison avec la période précédente.'),
                 const SizedBox(height: 8),
                 ResponsiveCardGrid(children: [
                   _kpi('Revenus nets livrés', 'totalRevenue',
@@ -234,11 +240,9 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                       Icons.schedule_outlined,
                       compare: false),
                   _kpi('Dépenses et achats', 'expensesAndPurchases',
-                      Icons.payments_outlined,
-                      lowerIsBetter: true),
+                      Icons.payments_outlined),
                   _kpi('Achats hors annulations', 'purchases',
-                      Icons.shopping_bag_outlined,
-                      lowerIsBetter: true),
+                      Icons.shopping_bag_outlined),
                   _kpi('Trésorerie nette de la période', 'netCashFlow',
                       Icons.swap_vert),
                   _kpi('Marge brute', 'profitMargin', Icons.trending_up,
@@ -248,22 +252,11 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                       percentage: true),
                   _kpi('Délai moyen de paiement (DSO)', 'paymentDays',
                       Icons.timer_outlined,
-                      days: true, lowerIsBetter: true),
+                      days: true),
                   _kpi('Taux de recouvrement', 'recoveryRate',
                       Icons.check_circle_outline,
                       percentage: true),
                 ]),
-                const SizedBox(height: 8),
-                Text(
-                  'Dépenses et achats : ${_money(_data?['totalExpenses'] as num?)} de charges réglées '
-                  '+ ${_money(_data?['purchases'] as num?)} d’achats. La marge nette suit le compte de résultat et le coût des marchandises vendues.',
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Recouvrement calculé sur les factures émises dans la période, après avoirs. Le DSO mesure le délai des factures intégralement réglées à sa clôture.',
-                  style: theme.textTheme.bodySmall,
-                ),
               ],
               const SizedBox(height: 20),
               Text('Outils comptables', style: theme.textTheme.titleLarge),
@@ -332,31 +325,107 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
     if (mounted) await _refresh();
   }
 
-  Widget _invoiceTile(Map<String, dynamic> row) => Card(
-        child: ListTile(
-          title: Text(
-              '${row['invoiceNumber']} · ${row['customerName'] ?? 'Client'}'),
-          subtitle: Text(
-              '${_money(row['amount'] as num?)} · Échéance ${ReportFormat.date(row['dueDate'])}'),
-          trailing: PopupMenuButton<String>(
-            tooltip: 'Actions de la facture',
-            onSelected: (action) async {
-              if (action == 'payment') {
-                await Navigator.pushNamed(context, AppRoutes.invoiceGeneration,
-                    arguments: row['id']);
-                if (mounted) await _refresh();
-              } else {
-                await _remind(row);
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                  value: 'payment', child: Text('Encaisser la facture')),
-              PopupMenuItem(value: 'remind', child: Text('Relancer le client')),
-            ],
+  void _showIndicatorDefinitions() => showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Définitions des indicateurs'),
+          scrollable: true,
+          content: Text(
+            'Dépenses et achats\n'
+            '${_money(_data?['totalExpenses'] as num?)} de charges réglées et '
+            '${_money(_data?['purchases'] as num?)} d’achats.\n\n'
+            'Marge nette\n'
+            '(Revenu net − coût des marchandises vendues − charges réglées) ÷ revenu net.\n\n'
+            'Recouvrement et DSO\n'
+            'Sur les factures émises dans la période, le recouvrement rapporte les '
+            'encaissements aux montants après avoirs. Le DSO mesure le délai moyen '
+            'des factures intégralement réglées à la clôture.',
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Fermer'),
+            ),
+          ],
         ),
       );
+
+  Widget _invoiceTile(Map<String, dynamic> row) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final overdue = (row['daysOverdue'] as num? ?? 0) > 0;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                    '${row['invoiceNumber']} · ${row['customerName'] ?? 'Client'}',
+                    style: theme.textTheme.titleSmall),
+                if (overdue)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.errorContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      child: Text('En retard',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onErrorContainer,
+                            fontWeight: FontWeight.w600,
+                          )),
+                    ),
+                  ),
+              ],
+            ),
+            Text(
+                '${_money(row['amount'] as num?)} · Échéance ${ReportFormat.date(row['dueDate'])}',
+                style: theme.textTheme.bodySmall),
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (overdue)
+                  TextButton.icon(
+                    onPressed: () => _remind(row),
+                    icon: const Icon(Icons.mail_outline, size: 18),
+                    label: const Text('Relancer le client'),
+                  ),
+                PopupMenuButton<String>(
+                  tooltip: 'Actions de la facture',
+                  onSelected: (action) async {
+                    if (action == 'payment') {
+                      await Navigator.pushNamed(
+                          context, AppRoutes.invoiceGeneration,
+                          arguments: row['id']);
+                      if (mounted) await _refresh();
+                    } else {
+                      await _remind(row);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                        value: 'payment', child: Text('Encaisser la facture')),
+                    if (!overdue)
+                      const PopupMenuItem(
+                          value: 'remind', child: Text('Relancer le client')),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _remind(Map<String, dynamic> row) async {
     final email = (row['customerEmail'] as String?)?.trim();

@@ -193,3 +193,9 @@ La conclusion peut devenir **READY WITH MINOR RISKS** uniquement après :
 # NOT READY FOR PRODUCTION
 
 Les corrections nécessaires sont présentes, mais la validation exécutable exigée n’a pas pu être produite dans l’environnement courant. Le risque principal n’est plus un défaut connu non corrigé ; c’est l’absence de preuve qu’un reset complet, les tests RLS/RPC, Flutter et la recette de staging passent ensemble sur le commit final.
+
+## Comptabilité V1.1
+
+- Ajouter un export FEC à partir du journal général, avec plan de comptes,
+  numérotation des écritures et validation du format réglementaire. La V1 livre
+  le journal de trésorerie en CSV structuré compatible Excel.
