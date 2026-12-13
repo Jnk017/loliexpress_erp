@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../services/user_management_service.dart';
 import '../../../theme/app_theme.dart';
 import 'user_role_visuals.dart';
 
@@ -24,7 +25,7 @@ class UserCardWidget extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isActive = user['is_active'] != false;
-    final role = user['role']?.toString() ?? '';
+    final roles = assignedUserRoles(user);
     final avatar = user['avatar_url'] as String?;
     final contacts = [
       if (user['phone'] case final String phone when phone.trim().isNotEmpty)
@@ -34,7 +35,7 @@ class UserCardWidget extends StatelessWidget {
         (Icons.business_outlined, company),
     ];
     final avatarFallback =
-        Icon(Icons.person_outline, color: colors.onSurface, size: 21);
+        Icon(Icons.person_outline, color: colors.onSurface, size: 20);
 
     return Card(
       margin: const EdgeInsets.only(bottom: AppTheme.spaceMedium),
@@ -117,16 +118,19 @@ class UserCardWidget extends StatelessWidget {
               runSpacing: AppTheme.spaceSmall,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (role.isNotEmpty)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.circle, size: 7, color: colors.primary),
-                      const SizedBox(width: AppTheme.spaceSmall),
-                      Flexible(
-                          child: Text(userRoleLabel(role),
-                              style: theme.textTheme.titleSmall)),
-                    ],
+                if (roles.isEmpty)
+                  Text('Aucun rôle attribué', style: theme.textTheme.bodySmall),
+                if (roles.length == 1)
+                  Text(userRoleLabel(roles.single),
+                      style: theme.textTheme.titleSmall),
+                if (roles.length > 1)
+                  Tooltip(
+                    message: roles.map(userRoleLabel).join(', '),
+                    child: Chip(
+                      visualDensity: VisualDensity.compact,
+                      avatar: const Icon(Icons.badge_outlined, size: 16),
+                      label: Text('${roles.length} rôles'),
+                    ),
                   ),
                 UserStatusBadge(active: isActive),
               ],

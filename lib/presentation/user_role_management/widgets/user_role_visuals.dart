@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import '../../../theme/app_theme.dart';
 
 const userRoleVisuals = <String, (String, IconData)>{
+  'manager': ('Gérant', Icons.manage_accounts_outlined),
+  'cashier': ('Caissier', Icons.point_of_sale_outlined),
+  'waiter': ('Serveur', Icons.room_service_outlined),
+  'chef': ('Chef cuisinier', Icons.restaurant_outlined),
   'admin': ('Administration', Icons.admin_panel_settings_outlined),
   'sales_rep': ('Équipe commerciale', Icons.business_center_outlined),
   'warehouse_staff': ('Équipe entrepôt', Icons.warehouse_outlined),

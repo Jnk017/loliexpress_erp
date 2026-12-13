@@ -62,9 +62,9 @@ class _UserListWidgetState extends State<UserListWidget> {
     return _users.where((user) {
       final name = user['full_name']?.toString().toLowerCase() ?? '';
       final email = user['email']?.toString().toLowerCase() ?? '';
-      final role = user['role']?.toString().toLowerCase();
+      final roles = assignedUserRoles(user);
       return (name.contains(text) || email.contains(text)) &&
-          (_selectedRole == null || role == _selectedRole);
+          (_selectedRole == null || roles.contains(_selectedRole));
     }).toList();
   }
 
@@ -171,8 +171,8 @@ class _UserListWidgetState extends State<UserListWidget> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final selectedColor = Color.alphaBlend(
-        colors.primary.withValues(alpha: 0.12), colors.surface);
+    const selectedColor = AppTheme.loliexpressRed;
+    final neutral = colors.surfaceContainerLow;
     return Column(
       children: [
         ColoredBox(
@@ -215,6 +215,12 @@ class _UserListWidgetState extends State<UserListWidget> {
                       selected: _selectedRole == null,
                       showCheckmark: false,
                       selectedColor: selectedColor,
+                      backgroundColor: neutral,
+                      labelStyle: TextStyle(
+                        color: _selectedRole == null
+                            ? Colors.white
+                            : colors.onSurface,
+                      ),
                       side: BorderSide.none,
                       shape: const StadiumBorder(),
                       onSelected: (_) => _filterByRole(null),
@@ -229,15 +235,22 @@ class _UserListWidgetState extends State<UserListWidget> {
                               value: entry.key, child: Text(entry.value.$1)),
                       ],
                       child: Chip(
-                        backgroundColor: _selectedRole == null
-                            ? colors.surfaceContainerHighest
-                            : selectedColor,
+                        backgroundColor:
+                            _selectedRole == null ? neutral : selectedColor,
                         side: BorderSide.none,
                         shape: const StadiumBorder(),
                         label: Text(_selectedRole == null
                             ? 'Rôle'
                             : userRoleLabel(_selectedRole!)),
-                        avatar: const Icon(Icons.expand_more, size: 18),
+                        labelStyle: TextStyle(
+                            color: _selectedRole == null
+                                ? colors.onSurface
+                                : Colors.white),
+                        avatar: Icon(Icons.expand_more,
+                            size: 18,
+                            color: _selectedRole == null
+                                ? colors.onSurface
+                                : Colors.white),
                       ),
                     ),
                   ],

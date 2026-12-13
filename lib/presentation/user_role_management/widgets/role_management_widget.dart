@@ -37,10 +37,9 @@ class _RoleManagementWidgetState extends State<RoleManagementWidget> {
         for (final role in userRoleVisuals.keys) role: [],
       };
 
-      for (var user in users) {
-        final role = user['role'].toString().toLowerCase();
-        if (roleMap.containsKey(role)) {
-          roleMap[role]!.add(user);
+      for (final user in users) {
+        for (final role in assignedUserRoles(user)) {
+          (roleMap[role] ??= []).add(user);
         }
       }
 
