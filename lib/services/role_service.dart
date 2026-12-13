@@ -55,6 +55,12 @@ class RoleService {
     '/restaurant-management': ['restaurant.manage'],
     '/restaurant-pos': ['restaurant.pos'],
     '/restaurant-kds': ['restaurant.kds'],
+    '/expenses': [
+      'finance.expenses.request',
+      'finance.expenses.approve',
+      'finance.expenses.pay',
+      'finance.expenses.pay_site_cash'
+    ],
     '/reports-analytics': ['finance.reports'],
     '/financial-dashboard': ['finance.reports'],
     '/delivery-tracking': ['deliveries.assigned', 'deliveries.manage'],
@@ -152,7 +158,9 @@ class RoleService {
       _currentRole == UserRole.customer;
   bool get canApprovePurchases => _currentRole == UserRole.admin;
   bool get canApproveExpenses => hasPermission('finance.expenses.approve');
-  bool get canPayExpenses => hasPermission('finance.expenses.pay');
+  bool get canPayExpenses =>
+      hasPermission('finance.expenses.pay') ||
+      hasPermission('finance.expenses.pay_site_cash');
   bool get canCreatePurchases => _currentRole == UserRole.acheteur;
 
   String getHomeRoute() {

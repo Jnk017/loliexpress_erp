@@ -8,9 +8,20 @@ class ExpenseService {
   SupabaseClient get _client => Supabase.instance.client;
 
   Future<List<Map<String, dynamic>>> getExpenses(
-      {String? status, String? userId, int limit = 50}) async {
+      {String? status,
+      String? userId,
+      bool own = false,
+      bool terminal = false,
+      int limit = 50}) async {
     try {
       var query = _client.from('expenses').select('*');
+      if (own) {
+        userId = _client.auth.currentUser?.id;
+        if (userId == null) return [];
+      }
+      if (terminal) {
+        query = query.inFilter('status', ['paid', 'executed', 'rejected']);
+      }
       if (status != null) query = query.eq('status', status);
       if (userId != null) query = query.eq('requested_by', userId);
       final response =
@@ -39,7 +50,8 @@ class ExpenseService {
       final response = await _client
           .from('expenses')
           .select('*')
-          .eq('status', 'pending_payment')
+          .inFilter('status', ['pending_payment', 'approved'])
+          .not('approved_by', 'is', null)
           .order('created_at', ascending: false);
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
@@ -88,29 +100,30 @@ class ExpenseService {
     });
   }
 
-  Future<void> markAsPaid(
-    String expenseId, {
-    required String accountKind,
-    required String accountId,
-  }) async {
+  Future<List<Map<String, dynamic>>> getPaymentAccounts(
+      String expenseId) async {
+    final rows = await _client.rpc('list_expense_payment_accounts', params: {
+      'p_expense_id': expenseId,
+    });
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  Future<void> markAsPaid(String expenseId, Map<String, dynamic> quote) async {
     await _client.rpc('pay_expense_from_account', params: {
       'p_expense_id': expenseId,
-      'p_kind': accountKind,
-      'p_account_id': accountId,
+      'p_kind': quote['kind'],
+      'p_account_id': quote['id'],
+      'p_payment_currency': quote['currency'],
+      'p_expected_rate': quote['rate'],
+      'p_expected_amount': quote['payment_amount'],
     });
   }
 
   Future<List<Map<String, dynamic>>> getExpenseHistory(String expenseId) async {
-    try {
-      final response = await _client
-          .from('expense_approval_history')
-          .select('*')
-          .eq('expense_id', expenseId)
-          .order('created_at');
-      return List<Map<String, dynamic>>.from(response);
-    } catch (e) {
-      throw Exception('Erreur historique: $e');
-    }
+    final rows = await _client.rpc('get_expense_activity', params: {
+      'p_expense_id': expenseId,
+    });
+    return List<Map<String, dynamic>>.from(rows as List);
   }
 
   Future<Map<String, dynamic>> getExpenseStats() async {

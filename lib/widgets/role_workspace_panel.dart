@@ -228,8 +228,12 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
 
   @override
   Widget build(BuildContext context) {
-    final actions =
-        _actions.where((item) => RoleService.instance.canAccess(item.route));
+    final actions = [
+      ..._actions.where((item) => RoleService.instance.canAccess(item.route)),
+      if (!_actions.any((item) => item.route == '/expenses') &&
+          RoleService.instance.canAccess('/expenses'))
+        (title: 'Dépenses', route: '/expenses', icon: Icons.payments_outlined),
+    ];
     if (actions.isEmpty && widget.additionalCards.isEmpty) {
       return const SizedBox.shrink();
     }
