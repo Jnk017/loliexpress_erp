@@ -1,4 +1,3 @@
-import 'role_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -119,43 +118,73 @@ class ReportsAnalyticsService {
   }
 
   /// Fetch and calculate sales metrics
-  Future<Map<String, dynamic>> getSalesMetrics(ReportPeriod period) async {
+  Future<Map<String, dynamic>> getSalesMetrics(ReportPeriod period,
+      {String? currency}) async {
     try {
       // Total revenue
-      final ordersResponse = await _supabase
+      var orderQuery = _supabase
           .from('sales_orders')
           .select('total_amount,order_date,currency,exchange_rate')
           .neq('order_status', 'cancelled')
-          .gte('order_date', period.startTimestamp)
-          .lt('order_date', period.endTimestamp)
-          .order('order_date');
+          .gte(
+              'order_date',
+              currency == null
+                  ? period.startTimestamp
+                  : period.accountingStartTimestamp)
+          .lt(
+              'order_date',
+              currency == null
+                  ? period.endTimestamp
+                  : period.accountingEndTimestamp);
+      if (currency != null) orderQuery = orderQuery.eq('currency', currency);
+      final ordersResponse = await orderQuery.order('order_date');
 
-      final totalRevenue = _totalCdf(ordersResponse, 'total_amount');
+      final totalRevenue = currency == null
+          ? _totalCdf(ordersResponse, 'total_amount')
+          : ordersResponse.fold<num>(
+              0, (sum, row) => sum + (row['total_amount'] as num));
       final chartData = [
         for (final order in ordersResponse)
-          if (_totalCdf([order], 'total_amount') case final amount?)
+          if ((currency == null
+                  ? _totalCdf([order], 'total_amount')
+                  : order['total_amount'] as num?)
+              case final amount?)
             {'date': order['order_date'], 'amount': amount},
       ];
 
       // Sales by category
-      final categoryResponse = await _supabase
+      var categoryQuery = _supabase
           .from('order_items')
           .select('''
         quantity,
         line_total,
-        sales_orders!inner(order_date),
+        sales_orders!inner(order_date,currency,order_status),
         products!inner (
           name,
           category_id,
           product_categories!inner (name)
         )
       ''')
-          .gte('sales_orders.order_date', period.startTimestamp)
-          .lt('sales_orders.order_date', period.endTimestamp);
+          .gte(
+              'sales_orders.order_date',
+              currency == null
+                  ? period.startTimestamp
+                  : period.accountingStartTimestamp)
+          .lt(
+              'sales_orders.order_date',
+              currency == null
+                  ? period.endTimestamp
+                  : period.accountingEndTimestamp)
+          .neq('sales_orders.order_status', 'cancelled');
+      if (currency != null) {
+        categoryQuery = categoryQuery.eq('sales_orders.currency', currency);
+      }
+      final categoryResponse = await categoryQuery;
 
       return {
         'totalRevenue': totalRevenue,
         'chartData': chartData,
+        'transactionCount': ordersResponse.length,
         'categoryData': categoryResponse,
         'timestamp': DateTime.now().toIso8601String(),
       };
@@ -214,63 +243,67 @@ class ReportsAnalyticsService {
       };
     } catch (e) {
       debugPrint('Error fetching inventory metrics: $e');
-      return {
-        'stockLevels': [],
-        'lowStockItems': [],
-        'totalProducts': 0,
-        'timestamp': DateTime.now().toIso8601String(),
-      };
+      rethrow;
     }
   }
 
-  /// Fetch and calculate financial metrics including profitability
-  Future<Map<String, dynamic>> getFinancialMetrics(ReportPeriod period) async {
-    if (RoleService.instance.hasPermission('security.admin')) {
-      final report = await _supabase.rpc('get_admin_total_report', params: {
-        'p_start': period.startTimestamp,
-        'p_end': period.endExclusive
-            .toUtc()
-            .subtract(const Duration(microseconds: 1))
-            .toIso8601String(),
-      }) as Map;
-      final finance = report['finance'] as Map;
-      final margin = report['gross_margin'] as Map?;
-      final revenue = margin?['net_goods_revenue_cdf'] as num?;
-      final profit = margin?['gross_margin_cdf'] as num?;
-      return {
-        'totalRevenue': finance['sales_cdf'],
-        'totalExpenses': finance['expenses_cdf'],
-        'netProfit': finance['net_profit_cdf'],
-        'grossProfit': profit,
-        'profitMargin': revenue != null && revenue > 0 && profit != null
-            ? profit / revenue * 100
-            : null,
-        'timestamp': DateTime.now().toIso8601String()
+  Map<String, dynamic> _financialParams(ReportPeriod period, String currency) =>
+      {
+        'p_start': period.accountingStartTimestamp,
+        'p_end': period.accountingEndTimestamp,
+        'p_currency': currency,
       };
+
+  Future<Map<String, dynamic>> getFinancialMetrics(ReportPeriod period,
+      {String currency = 'CDF'}) async {
+    final report = await _supabase.rpc('get_report_profit',
+        params: _financialParams(period, currency));
+    return Map<String, dynamic>.from(report as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> getReportTransactions(
+      ReportPeriod period, String currency, String kind,
+      {int offset = 0}) async {
+    final rows = await _supabase.rpc('list_report_transactions', params: {
+      ..._financialParams(period, currency),
+      'p_kind': kind,
+      'p_offset': offset,
+    });
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  Future<List<Map<String, dynamic>>> getWarehouseMovements(
+      ReportPeriod period) async {
+    final grouped = <String, Map<String, dynamic>>{};
+    for (var offset = 0;; offset += 500) {
+      final rows = await _supabase
+          .from('stock_movements')
+          .select('warehouse_id,movement_type,warehouse_locations(name)')
+          .gte('created_at', period.accountingStartTimestamp)
+          .lt('created_at', period.accountingEndTimestamp)
+          .order('id')
+          .range(offset, offset + 499);
+      for (final row in rows) {
+        final site = row['warehouse_id'] as String;
+        final entry = grouped.putIfAbsent(
+            site,
+            () => {
+                  'name':
+                      (row['warehouse_locations'] as Map?)?['name'] ?? 'Dépôt',
+                  'total': 0,
+                });
+        entry['total'] = (entry['total'] as int) + 1;
+      }
+      if (rows.length < 500) return grouped.values.toList();
     }
-    final orders = await _supabase
-        .from('sales_orders')
-        .select('total_amount,currency,exchange_rate')
-        .neq('order_status', 'cancelled')
-        .gte('order_date', period.startTimestamp)
-        .lt('order_date', period.endTimestamp);
-    final expenses = await _supabase
-        .from('expenses')
-        .select('amount,currency')
-        .gte('expense_date', period.startDate)
-        .lt('expense_date', period.endDate);
-    return {
-      'totalRevenue': _totalCdf(orders, 'total_amount'),
-      'totalExpenses': _totalCdf(expenses, 'amount'),
-      'timestamp': DateTime.now().toIso8601String()
-    };
   }
 
   /// Fetch customer analytics metrics
-  Future<Map<String, dynamic>> getCustomerMetrics(ReportPeriod period) async {
+  Future<Map<String, dynamic>> getCustomerMetrics(ReportPeriod period,
+      {String? currency}) async {
     try {
       // Top customers by revenue
-      final customersResponse = await _supabase
+      var customerQuery = _supabase
           .from('sales_orders')
           .select('''
         customer_id,
@@ -278,18 +311,35 @@ class ReportsAnalyticsService {
         customers!inner (company_name)
       ''')
           .neq('order_status', 'cancelled')
-          .gte('order_date', period.startTimestamp)
-          .lt('order_date', period.endTimestamp)
-          .order('id');
+          .gte(
+              'order_date',
+              currency == null
+                  ? period.startTimestamp
+                  : period.accountingStartTimestamp)
+          .lt(
+              'order_date',
+              currency == null
+                  ? period.endTimestamp
+                  : period.accountingEndTimestamp);
+      if (currency != null) {
+        customerQuery = customerQuery.eq('currency', currency);
+      }
+      final customersResponse = await customerQuery.order('id');
       final customerTotals = <String, Map<String, dynamic>>{};
       for (final order in customersResponse) {
-        final amount = _totalCdf([order], 'total_amount');
+        final amount = currency == null
+            ? _totalCdf([order], 'total_amount')
+            : order['total_amount'] as num?;
         if (amount == null) continue;
         final customer = order['customers'] as Map<String, dynamic>?;
         final total = customerTotals.putIfAbsent(
             order['customer_id'] as String,
-            () =>
-                {'name': customer?['company_name'] ?? 'Client', 'revenue': 0});
+            () => {
+                  'name': customer?['company_name'] ?? 'Client',
+                  'revenue': 0,
+                  'orders': 0
+                });
+        total['orders'] = (total['orders'] as int) + 1;
         total['revenue'] = (total['revenue'] as num) + amount;
       }
       final topCustomers = customerTotals.values.toList();
@@ -302,6 +352,10 @@ class ReportsAnalyticsService {
       return {
         'topCustomers': topCustomers,
         'activeCustomersCount': activeCustomersCount,
+        'returningCustomers': topCustomers
+            .where((customer) => (customer['orders'] as int) > 1)
+            .length,
+        'orders': customersResponse.length,
         'timestamp': DateTime.now().toIso8601String(),
       };
     } catch (e) {
@@ -310,90 +364,19 @@ class ReportsAnalyticsService {
     }
   }
 
-  /// Fetch accounts receivable aging report
-  Future<Map<String, dynamic>> getAgingReport() async {
-    try {
-      final response = await _supabase.from('invoices').select('''
-            id,
-            invoice_number,
-            total_amount,
-            amount_paid,
-            due_date,
-            payment_status,
-            customer_id,
-            customers!inner (
-              company_name
-            )
-          ''').inFilter('payment_status', [
-        'pending',
-        'partial'
-      ]).order('due_date', ascending: true);
-
-      Map<String, List<Map<String, dynamic>>> agingBuckets = {
-        'current': [],
-        '30-day': [],
-        '60-day': [],
-        '90-day': [],
-      };
-
-      Map<String, double> agingTotals = {
-        'current': 0,
-        '30-day': 0,
-        '60-day': 0,
-        '90-day': 0,
-      };
-
-      for (var invoice in response) {
-        final customer = invoice['customers'] as Map<String, dynamic>?;
-        final totalAmount = (invoice['total_amount'] as num?)?.toDouble() ?? 0;
-        final amountPaid = (invoice['amount_paid'] as num?)?.toDouble() ?? 0;
-        final outstanding = totalAmount - amountPaid;
-        final dueDate = DateTime.parse(invoice['due_date'] as String);
-        final now = DateTime.now();
-        final daysOverdue = now.difference(dueDate).inDays;
-
-        String bucket = 'current';
-        if (daysOverdue > 90) {
-          bucket = '90-day';
-        } else if (daysOverdue > 60) {
-          bucket = '60-day';
-        } else if (daysOverdue > 30) {
-          bucket = '30-day';
-        }
-
-        final invoiceData = {
-          'invoiceNumber': invoice['invoice_number'],
-          'customer': customer?['company_name'] ?? 'Client inconnu',
-          'amount': outstanding,
-          'daysOverdue': daysOverdue > 0 ? daysOverdue : 0,
-          'dueDate': invoice['due_date'],
-        };
-
-        agingBuckets[bucket]?.add(invoiceData);
-        agingTotals[bucket] = (agingTotals[bucket] ?? 0) + outstanding;
-      }
-
-      final totalOutstanding = agingTotals.values.fold(0.0, (a, b) => a + b);
-
-      return {
-        'agingBuckets': agingBuckets,
-        'agingTotals': agingTotals,
-        'totalOutstanding': totalOutstanding,
-        'timestamp': DateTime.now().toIso8601String(),
-      };
-    } catch (e) {
-      debugPrint('Error fetching aging report: $e');
-      return {
-        'agingBuckets': {
-          'current': [],
-          '30-day': [],
-          '60-day': [],
-          '90-day': []
-        },
-        'agingTotals': {'current': 0, '30-day': 0, '60-day': 0, '90-day': 0},
-        'totalOutstanding': 0,
-        'timestamp': DateTime.now().toIso8601String(),
-      };
+  Future<List<Map<String, dynamic>>> getAgingReport(String currency) async {
+    final rows = <Map<String, dynamic>>[];
+    for (var offset = 0;; offset += 500) {
+      final page = await _supabase
+          .from('invoice_open_balances')
+          .select('invoice_id,customer_id,due_date,currency,outstanding_amount')
+          .eq('currency', currency)
+          .gt('outstanding_amount', 0)
+          .order('due_date')
+          .order('invoice_id')
+          .range(offset, offset + 499);
+      rows.addAll(page);
+      if (page.length < 500) return rows;
     }
   }
 

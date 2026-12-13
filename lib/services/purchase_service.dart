@@ -51,11 +51,14 @@ class PurchaseService {
       {String? status,
       String? supplierId,
       ReportPeriod? period,
+      String? currency,
+      int offset = 0,
       int limit = 50}) async {
     try {
       var query = _client
           .from('purchases')
           .select('*, suppliers(company_name, contact_person)');
+      if (currency != null) query = query.eq('currency', currency);
       if (status != null) query = query.eq('status', status);
       if (supplierId != null) query = query.eq('supplier_id', supplierId);
       if (period != null) {
@@ -63,8 +66,10 @@ class PurchaseService {
             .gte('purchase_date', period.startTimestamp)
             .lt('purchase_date', period.endTimestamp);
       }
-      final response =
-          await query.order('created_at', ascending: false).limit(limit);
+      final response = await query
+          .order('created_at', ascending: false)
+          .order('id')
+          .range(offset, offset + limit - 1);
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
       throw Exception('Erreur chargement achats: $e');

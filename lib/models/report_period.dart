@@ -30,6 +30,35 @@ class ReportPeriod {
     };
   }
 
+  // Kinshasa business days stay on the same boundary when a device roams.
+  static DateTime _accountingBoundary(DateTime date) =>
+      DateTime.utc(date.year, date.month, date.day)
+          .subtract(const Duration(hours: 1));
+
+  String get accountingStartTimestamp =>
+      _accountingBoundary(start).toIso8601String();
+  String get accountingEndTimestamp =>
+      _accountingBoundary(endExclusive).toIso8601String();
+
+  ReportPeriod previous(String selection) {
+    final monthSpan = switch (selection) {
+      'Ce mois' => 1,
+      'Ce trimestre' => 3,
+      'Cette année' => 12,
+      _ => 0,
+    };
+    if (monthSpan > 0) {
+      return ReportPeriod._(
+          DateTime(start.year, start.month - monthSpan), start);
+    }
+    final days =
+        DateTime.utc(endExclusive.year, endExclusive.month, endExclusive.day)
+            .difference(DateTime.utc(start.year, start.month, start.day))
+            .inDays;
+    return ReportPeriod._(
+        DateTime(start.year, start.month, start.day - days), start);
+  }
+
   String get startTimestamp => start.toUtc().toIso8601String();
   String get endTimestamp => endExclusive.toUtc().toIso8601String();
 

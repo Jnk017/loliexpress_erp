@@ -5,11 +5,15 @@ import 'package:sizer/sizer.dart';
 
 import '../../../services/purchase_service.dart';
 import '../../../models/report_period.dart';
+import '../../../models/report_format.dart';
+import 'chart_widget.dart';
 
 class PurchasesReportWidget extends StatefulWidget {
-  const PurchasesReportWidget({super.key, required this.period});
+  const PurchasesReportWidget(
+      {super.key, required this.period, required this.currency});
 
   final ReportPeriod period;
+  final String currency;
 
   @override
   State<PurchasesReportWidget> createState() => _PurchasesReportWidgetState();
@@ -33,10 +37,30 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
       _errorMessage = null;
     });
     try {
-      final stats = await PurchaseService.instance
-          .getPurchaseStats(period: widget.period);
-      final purchases =
-          await PurchaseService.instance.getPurchases(period: widget.period);
+      final purchases = <Map<String, dynamic>>[];
+      for (var offset = 0;; offset += 500) {
+        final page = await PurchaseService.instance.getPurchases(
+          period: widget.period,
+          currency: widget.currency,
+          offset: offset,
+          limit: 500,
+        );
+        purchases.addAll(page.where((row) => row['status'] != 'cancelled'));
+        if (page.length < 500) break;
+      }
+      final stats = {
+        'total': purchases.fold<int>(
+                0,
+                (total, row) =>
+                    total + ((row['total_amount'] as num) * 100).round()) /
+            100,
+        'pending': purchases
+            .where((row) =>
+                row['status'] == 'pending' || row['status'] == 'partial')
+            .length,
+        'received':
+            purchases.where((row) => row['status'] == 'received').length,
+      };
       if (!mounted) return;
       setState(() {
         _stats = stats;
@@ -147,32 +171,12 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
     );
   }
 
-  Widget _buildTotalCards() {
-    final totalCDF = (_stats!['total_cdf'] as num?)?.toDouble() ?? 0;
-    final totalUSD = (_stats!['total_usd'] as num?)?.toDouble() ?? 0;
-
-    return Row(
-      children: [
-        Expanded(
-          child: _StatCard(
-            title: 'Total achats CDF',
-            value: 'FC ${totalCDF.toStringAsFixed(0)}',
-            icon: Icons.shopping_bag,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-        SizedBox(width: 3.w),
-        Expanded(
-          child: _StatCard(
-            title: 'Total achats USD',
-            value: '\$${totalUSD.toStringAsFixed(2)}',
-            icon: Icons.attach_money,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _buildTotalCards() => _StatCard(
+        title: 'Achats · ${widget.currency}',
+        value: ReportFormat.money(_stats!['total'] as num?, widget.currency),
+        icon: Icons.shopping_bag_outlined,
+        color: Theme.of(context).colorScheme.onSurface,
+      );
 
   Widget _buildStatusBreakdown() {
     final pending = (_stats!['pending'] as num?)?.toInt() ?? 0;
@@ -225,147 +229,23 @@ class _PurchasesReportWidgetState extends State<PurchasesReportWidget> {
     );
   }
 
-  Widget _buildTopSuppliers() {
-    final topSuppliers = _getTopSuppliers();
-    if (topSuppliers.isEmpty) {
-      return const SizedBox.shrink();
-    }
+  Widget _buildTopSuppliers() => ChartWidget(
+        title: 'Principaux fournisseurs',
+        currency: widget.currency,
+        data: [
+          for (final row in _getTopSuppliers().entries)
+            {'label': row.key, 'amount': row.value},
+        ],
+      );
 
-    final maxValue =
-        topSuppliers.values.isEmpty ? 1.0 : topSuppliers.values.first;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppTheme.spaceLarge),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Top 5 fournisseurs',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            SizedBox(height: 2.h),
-            ...topSuppliers.entries.map((entry) {
-              final fraction = maxValue > 0 ? entry.value / maxValue : 0.0;
-              return Padding(
-                padding: EdgeInsets.only(bottom: 1.2.h),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            entry.key,
-                            style: TextStyle(fontSize: 11.sp),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Text(
-                          'FC ${entry.value.toStringAsFixed(0)}',
-                          style: TextStyle(
-                            fontSize: 11.sp,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 0.5.h),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: fraction,
-                        backgroundColor: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHighest,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                            Theme.of(context)
-                                .colorScheme
-                                .primary
-                                .withValues(alpha: 0.72)),
-                        minHeight: 4,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMonthlyTrend() {
-    final monthly = _getMonthlyTrend();
-    if (monthly.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final maxValue = monthly.values.isEmpty
-        ? 1.0
-        : monthly.values.reduce((a, b) => a > b ? a : b);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppTheme.spaceLarge),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Tendance mensuelle',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            SizedBox(height: 2.h),
-            ...monthly.entries.map((entry) {
-              final fraction = maxValue > 0 ? entry.value / maxValue : 0.0;
-              return Padding(
-                padding: EdgeInsets.only(bottom: 1.h),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 18.w,
-                      child: Text(
-                        entry.key,
-                        style: TextStyle(
-                            fontSize: 10.sp,
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant),
-                      ),
-                    ),
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: fraction,
-                          backgroundColor: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHighest,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                              Theme.of(context)
-                                  .colorScheme
-                                  .primary
-                                  .withValues(alpha: 0.72)),
-                          minHeight: 8,
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 2.w),
-                    Text(
-                      'FC ${entry.value.toStringAsFixed(0)}',
-                      style: TextStyle(
-                          fontSize: 9.sp, fontWeight: FontWeight.w500),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _buildMonthlyTrend() => ChartWidget(
+        title: 'Achats par mois',
+        currency: widget.currency,
+        data: [
+          for (final row in _getMonthlyTrend().entries)
+            {'label': row.key, 'amount': row.value},
+        ],
+      );
 }
 
 class _StatCard extends StatelessWidget {
@@ -405,13 +285,15 @@ class _StatCard extends StatelessWidget {
               ],
             ),
             SizedBox(height: 1.h),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 14.sp,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(value,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(color: color)),
             ),
           ],
         ),
