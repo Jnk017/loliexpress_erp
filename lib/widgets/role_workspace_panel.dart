@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/role_service.dart';
+import '../services/order_service.dart';
 
 typedef _WorkspaceAction = ({String title, String route, IconData icon});
 typedef _SetupTask = ({String key, String title, String route});
@@ -40,11 +41,6 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
               title: 'Catalogue',
               route: '/product-catalog',
               icon: Icons.inventory_2_outlined
-            ),
-            (
-              title: 'Scanner',
-              route: '/barcode-scanner',
-              icon: Icons.qr_code_scanner
             ),
           ],
         UserRole.comptable => const [
@@ -146,8 +142,8 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
         UserRole.salesRep => const [
             (
               key: 'assigned_customer',
-              title: 'Avoir un client attribué',
-              route: '/customer-management'
+              title: 'Sélectionner un client attribué',
+              route: '/sales-order-processing'
             ),
             (
               key: 'first_order',
@@ -211,19 +207,36 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
   }
 
   Future<Map<String, dynamic>> _load() async {
+    if (_role == UserRole.salesRep &&
+        RoleService.instance.hasPermission('orders.assigned')) {
+      final progress = await OrderService.instance.getSalesRepPerformance();
+      return {
+        'assigned_customer': (progress['active_customers'] as num) > 0,
+        'first_order': progress['first_order'] == true,
+      };
+    }
     final data =
         await Supabase.instance.client.rpc('get_workspace_setup_progress');
     return Map<String, dynamic>.from(data as Map);
   }
 
-  Future<void> _open(String route) async {
+  void _reloadProgress() {
+    final next = _load();
+    setState(() {
+      _progress = next;
+    });
+  }
+
+  Future<void> _open(String route, {Object? arguments}) async {
     if (!RoleService.instance.canAccess(route)) return;
     if (route == '/purchases' && widget.onNewPurchase != null) {
       await widget.onNewPurchase!();
     } else {
-      await Navigator.pushNamed(context, route);
+      await Navigator.pushNamed(context, route, arguments: arguments);
     }
-    if (mounted && _tasks.isNotEmpty) setState(() => _progress = _load());
+    if (mounted && _tasks.isNotEmpty) {
+      _reloadProgress();
+    }
   }
 
   @override
@@ -347,7 +360,7 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return TextButton.icon(
-                      onPressed: () => setState(() => _progress = _load()),
+                      onPressed: _reloadProgress,
                       icon: const Icon(Icons.refresh),
                       label:
                           const Text('Réessayer de charger la mise en route'),
@@ -376,6 +389,19 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
                                 : colors.outline,
                           ),
                           title: Text(task.title),
+                          subtitle: task.key == 'assigned_customer' &&
+                                  progress[task.key] != true
+                              ? Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: TextButton.icon(
+                                    icon: const Icon(Icons.person_add_outlined,
+                                        size: 18),
+                                    label: const Text('Nouveau client'),
+                                    onPressed: () => _open(task.route,
+                                        arguments: 'nouveau-client'),
+                                  ),
+                                )
+                              : null,
                           onTap: task.route.isNotEmpty &&
                                   RoleService.instance.canAccess(task.route)
                               ? () => _open(task.route)

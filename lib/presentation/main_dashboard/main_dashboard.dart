@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../widgets/master_change_workflow.dart';
 import 'package:flutter/material.dart';
 
@@ -20,6 +22,7 @@ import '../../widgets/custom_bottom_bar.dart';
 import './widgets/kpi_card_widget.dart';
 import '../../widgets/role_workspace_panel.dart';
 import './widgets/sync_status_widget.dart';
+import './widgets/sales_performance_chart.dart';
 
 class MainDashboard extends StatefulWidget {
   const MainDashboard({super.key});
@@ -36,8 +39,13 @@ class _MainDashboardState extends State<MainDashboard>
   String? _error;
   DateTime _lastSyncTime = DateTime.now();
   final ScrollController _scrollController = ScrollController();
+  Timer? _refreshTimer;
 
   List<Map<String, dynamic>> _kpiData = [];
+  List<Map<String, dynamic>>? _salesEvolution;
+  bool get _salesRepDashboard =>
+      RoleService.instance.hasPermission('orders.assigned') &&
+      !RoleService.instance.hasPermission('sales.backoffice');
 
   List<_TabInfo> get _visibleTabs => [
         const _TabInfo(label: 'Tableau de bord', route: '/main-dashboard'),
@@ -60,11 +68,14 @@ class _MainDashboardState extends State<MainDashboard>
       }
     });
     _loadDashboardData();
-    _autoRefresh();
+    _refreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (mounted && !_isLoading) _refreshData();
+    });
   }
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     _tabController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -84,6 +95,10 @@ class _MainDashboardState extends State<MainDashboard>
     });
 
     try {
+      if (_salesRepDashboard) {
+        await _loadSalesRepDashboard();
+        return;
+      }
       final roles = RoleService.instance;
       final ordersAllowed = roles.canAccess('/sales-order-processing');
       final stockAllowed = roles.canAccess('/inventory-management');
@@ -156,18 +171,47 @@ class _MainDashboardState extends State<MainDashboard>
     }
   }
 
+  Future<void> _loadSalesRepDashboard() async {
+    final report = await OrderService.instance.getSalesRepPerformance();
+    if (!mounted) return;
+    final totals = Map<String, dynamic>.from(report['totals'] as Map);
+    setState(() {
+      _kpiData = [
+        for (final currency in ['CDF', 'USD'])
+          if (currency == 'CDF' || totals.containsKey(currency))
+            {
+              'title': 'Chiffre d’affaires du mois · $currency',
+              'value':
+                  ReportFormat.money(totals[currency] as num? ?? 0, currency),
+              'subtitle': 'Commandes livrées',
+              'icon': 'trending_up',
+              'route': '/sales-order-processing',
+            },
+        {
+          'title': 'Clients actifs',
+          'value': '${report['active_customers']}',
+          'subtitle': 'Dans votre portefeuille',
+          'icon': 'people',
+          'route': '/customer-management',
+        },
+        {
+          'title': 'Commandes en attente',
+          'value': '${report['pending_orders']}',
+          'icon': 'pending_actions',
+          'route': '/sales-order-processing',
+        },
+      ];
+      _salesEvolution =
+          List<Map<String, dynamic>>.from(report['daily'] as List);
+      _lastSyncTime = DateTime.now();
+      _isLoading = false;
+      _isSyncing = false;
+    });
+  }
+
   Future<void> _refreshData() async {
     setState(() => _isSyncing = true);
     await _loadDashboardData();
-  }
-
-  void _autoRefresh() {
-    Future.delayed(const Duration(minutes: 5), () {
-      if (mounted) {
-        _refreshData();
-        _autoRefresh();
-      }
-    });
   }
 
   Future<void> _handleLogout() async {
@@ -342,6 +386,12 @@ class _MainDashboardState extends State<MainDashboard>
               ),
             ),
           ),
+          if (_salesEvolution case final daily?)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              sliver: SliverToBoxAdapter(
+                  child: SalesPerformanceChart(daily: daily)),
+            ),
           SliverToBoxAdapter(
             child: SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom),
           ),

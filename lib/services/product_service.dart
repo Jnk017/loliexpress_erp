@@ -25,6 +25,20 @@ class ProductService {
 
   SupabaseClient get _client => Supabase.instance.client;
 
+  static Map<String, int>? stockByWarehouse(Map<String, dynamic> product) {
+    final rows = product['inventory_stock'];
+    if (rows is! List) return null;
+    final totals = <String, int>{};
+    for (final row in rows.whereType<Map>()) {
+      if (row['warehouse_id'] case final String warehouse) {
+        final quantity = (row['quantity'] as num?)?.toInt() ?? 0;
+        totals.update(warehouse, (current) => current + quantity,
+            ifAbsent: () => quantity);
+      }
+    }
+    return totals;
+  }
+
   Future<List<Map<String, dynamic>>> getProducts(
       {String? categoryId,
       String? search,
@@ -47,7 +61,18 @@ class ProductService {
           .order('name')
           .order('id')
           .range(offset, offset + limit - 1);
-      return _withImageUrls(List<Map<String, dynamic>>.from(response));
+      return _withImageUrls([
+        for (final row in response)
+          if (includeStock)
+            {
+              ...row,
+              'current_stock': stockByWarehouse(row)
+                  ?.values
+                  .fold<int>(0, (total, quantity) => total + quantity),
+            }
+          else
+            row,
+      ]);
     } catch (e) {
       throw Exception('Erreur lors du chargement des produits: $e');
     }

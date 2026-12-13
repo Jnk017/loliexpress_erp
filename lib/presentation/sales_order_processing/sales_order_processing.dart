@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 
 import '../../widgets/screen_state_view.dart';
 import '../../models/report_format.dart';
@@ -21,7 +22,9 @@ import './widgets/product_selection_section.dart';
 /// Sales Order Processing Screen
 /// Streamlines mobile order creation and management for sales representatives
 class SalesOrderProcessing extends StatefulWidget {
-  const SalesOrderProcessing({super.key});
+  const SalesOrderProcessing({super.key, this.quickCreateCustomer = false});
+
+  final bool quickCreateCustomer;
 
   @override
   State<SalesOrderProcessing> createState() => _SalesOrderProcessingState();
@@ -35,6 +38,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
   bool _isProcessing = false;
   bool _isLoadingData = true;
   String? _loadError;
+  bool _quickCreateOpened = false;
 
   int _cartPulse = 0;
   final List<Map<String, dynamic>> _orderItems = [];
@@ -56,29 +60,33 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     });
 
     try {
-      final results = await Future.wait([
+      final (customers, products, currency) = await (
         CustomerService.instance.getCustomerDirectory(),
         _loadCatalogue(),
-      ]);
-      final settings = await const CompanySettingsService().load();
-
+        const CompanySettingsService().loadOrderCurrency(),
+      ).wait;
       if (!mounted) return;
-
-      final rawCustomers = results[0];
-      final rawProducts = results[1];
-
       setState(() {
-        _customers = rawCustomers.map(_mapCustomerForUi).toList();
-        _products = rawProducts.map(_mapProductForUi).toList();
-        if (_orderItems.isEmpty) {
-          _orderCurrency = settings['default_currency'] as String;
+        _customers = customers.map(_mapCustomerForUi).toList();
+        _products = products.map(_mapProductForUi).toList();
+        if (_orderItems.isEmpty && _selectedCustomer == null) {
+          _orderCurrency = currency;
         }
         _isLoadingData = false;
       });
-    } catch (e) {
+      if (widget.quickCreateCustomer &&
+          _canCreateCustomer &&
+          !_quickCreateOpened) {
+        _quickCreateOpened = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _createCustomer();
+        });
+      }
+    } catch (error) {
+      if (kDebugMode) debugPrint('Chargement nouvelle commande : $error');
       if (!mounted) return;
       setState(() {
-        _loadError = e.toString().replaceFirst('Exception: ', '');
+        _loadError = 'Impossible de charger les données de la commande.';
         _isLoadingData = false;
       });
     }
@@ -86,7 +94,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
 
   Future<List<Map<String, dynamic>>> _loadCatalogue() async {
     const pageSize = 100;
-    final includeStock = RoleService.instance.canViewAllOrders;
+    final includeStock = RoleService.instance.hasPermission('stock.read');
     final products = <Map<String, dynamic>>[];
     while (true) {
       final page = await ProductService.instance.getProducts(
@@ -128,14 +136,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
 
   Map<String, dynamic> _mapProductForUi(Map<String, dynamic> raw) {
     final unitPrice = (raw['unit_price'] as num?)?.toDouble() ?? 0;
-    final stockRows = raw['inventory_stock'] as List?;
-    final stockBySite = stockRows == null
-        ? null
-        : <String, int>{
-            for (final row in stockRows)
-              if (row['warehouse_id'] case final String id)
-                id: (row['quantity'] as num?)?.toInt() ?? 0,
-          };
+    final stockBySite = ProductService.stockByWarehouse(raw);
     final stockUnit = raw['unit_of_measure'] as String? ?? 'pièce';
     final packaging = raw['inventory_packaging'] as Map?;
     final packages = packaging?['base_unit'] == stockUnit
@@ -710,8 +711,17 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
         if (_repricing) const LinearProgressIndicator(),
         Expanded(
           child: results.isEmpty
-              ? const Center(
-                  child: Text('Aucun client ne correspond à la recherche.'))
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      _customers.isEmpty
+                          ? 'Aucun client actif ne vous est attribué. Créez un client pour commencer la commande.'
+                          : 'Aucun client ne correspond à la recherche.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                )
               : ListView.builder(
                   itemCount: results.length,
                   itemBuilder: (context, index) {
@@ -913,7 +923,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
           onBackPressed: _leaveOrder,
         ),
         body: ScreenStateView.error(
-          message: 'Impossible de charger les données de la commande.',
+          message: _loadError!,
           onAction: _loadInitialData,
         ),
       );
@@ -1093,6 +1103,13 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
                         textAlign: TextAlign.center),
                     Text(_savedOrder?['order_number']?.toString() ?? '',
                         textAlign: TextAlign.center),
+                    const SizedBox(height: 8),
+                    if (_selectedCustomer?['name'] case final String name)
+                      Text(name, textAlign: TextAlign.center),
+                    if (_savedOrder?['total_amount'] case final num total)
+                      Text(ReportFormat.money(total, _orderCurrency),
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleMedium),
                     const SizedBox(height: 24),
                     FilledButton.icon(
                       onPressed: _printingOrder ? null : _printOrder,

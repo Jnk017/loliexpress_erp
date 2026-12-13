@@ -63,6 +63,7 @@ class _ProductCatalogState extends State<ProductCatalog> {
           ? await _productService.getB2bProducts(
               search: _searchQuery.isEmpty ? null : _searchQuery)
           : await _productService.getProducts(
+              includeStock: RoleService.instance.hasPermission('stock.read'),
               search: _searchQuery.isNotEmpty ? _searchQuery : null,
               categoryId: categoryId is String && categoryId.contains('-')
                   ? categoryId
@@ -121,7 +122,8 @@ class _ProductCatalogState extends State<ProductCatalog> {
           };
         }
         final stock =
-            (product['current_stock'] ?? product['currentStock'] ?? 0) as num;
+            (product['current_stock'] ?? product['currentStock']) as num?;
+        if (stock == null) return false;
         final minStock =
             (product['min_stock_level'] ?? product['minStock'] ?? 0) as num;
         final criticalStock = (product['critical_stock_level'] ??
@@ -248,7 +250,7 @@ class _ProductCatalogState extends State<ProductCatalog> {
       'id': product['id'] ?? '',
       'name': product['name'] ?? 'Sans nom',
       'sku': product['sku'] ?? '',
-      'currentStock': product['current_stock'] ?? product['currentStock'] ?? 0,
+      'currentStock': product['current_stock'] ?? product['currentStock'],
       'minStock': product['min_stock_level'] ?? product['minStock'] ?? 0,
       'criticalStock':
           product['critical_stock_level'] ?? product['criticalStock'] ?? 0,

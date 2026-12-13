@@ -61,7 +61,7 @@ void main() {
                 ],
               }
             ];
-          case '/rest/v1/rpc/get_company_settings':
+          case '/rest/v1/rpc/get_document_defaults':
             body = {'default_currency': 'CDF'};
           case '/rest/v1/rpc/assigned_warehouse':
             body = warehouse;
@@ -87,6 +87,7 @@ void main() {
       'customers.full',
       'sales.backoffice',
       'orders.discount',
+      'stock.read',
     });
   });
 

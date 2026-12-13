@@ -175,6 +175,11 @@ class OrderService {
     }
   }
 
+  Future<Map<String, dynamic>> getSalesRepPerformance() async {
+    final data = await _client.rpc('get_sales_rep_monthly_performance');
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   Future<Map<String, dynamic>> getOrderStats() async {
     try {
       var total = 0;

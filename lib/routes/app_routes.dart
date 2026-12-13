@@ -83,7 +83,10 @@ class AppRoutes {
         barcodeScanner: (context) => const BarcodeScanner(),
         login: (context) => const LoginScreen(),
         forcePasswordChange: (context) => const ForcePasswordChangeScreen(),
-        salesOrderProcessing: (context) => const SalesOrderProcessing(),
+        salesOrderProcessing: (context) => SalesOrderProcessing(
+              quickCreateCustomer: ModalRoute.of(context)?.settings.arguments ==
+                  'nouveau-client',
+            ),
         inventoryManagement: (context) => const InventoryManagement(),
         productCatalog: (context) => const ProductCatalog(),
         customerPortal: (context) => const CustomerPortal(),

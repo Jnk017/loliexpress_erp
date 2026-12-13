@@ -15,16 +15,18 @@ class ProductCardWidget extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final int currentStock = product['currentStock'] as int;
+    final currentStock = product['currentStock'] as num?;
     final int minStock = product['minStock'] as int;
     final int criticalStock = product['criticalStock'] as int;
     final b2b = product.containsKey('b2bAvailability');
     final available = product['b2bAvailability'];
-    final critical = b2b ? available == false : currentStock <= criticalStock;
-    final low = !b2b && currentStock <= minStock;
+    final critical = b2b
+        ? available == false
+        : currentStock != null && currentStock <= criticalStock;
+    final low = !b2b && currentStock != null && currentStock <= minStock;
     final stockColor = critical
         ? colorScheme.onErrorContainer
-        : low
+        : low || (!b2b && currentStock == null)
             ? colorScheme.onSurfaceVariant
             : AppTheme.positive(context);
     final stockBackground = critical
@@ -37,10 +39,12 @@ class ProductCardWidget extends StatelessWidget {
             false => 'Rupture · précommande',
             _ => 'Disponibilité à confirmer',
           }
-        : currentStock == 0
-            ? 'Rupture · 0 unité'
-            : '$currentStock ${currentStock == 1 ? 'unité' : 'unités'}'
-                '${critical ? ' · Critique' : low ? ' · Stock faible' : ''}';
+        : currentStock == null
+            ? 'Disponibilité à confirmer'
+            : currentStock == 0
+                ? 'Rupture · 0 unité'
+                : '$currentStock ${currentStock == 1 ? 'unité' : 'unités'}'
+                    '${critical ? ' · Critique' : low ? ' · Stock faible' : ''}';
     final price = product['price'];
     final formattedPrice = price is num
         ? NumberFormat.decimalPattern('fr').format(price)
@@ -75,14 +79,21 @@ class ProductCardWidget extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppTheme.fieldRadius),
-                  child: CustomImageWidget(
-                    imageUrl: product['image'] as String,
-                    width: 80,
-                    height: 80,
-                    fit: BoxFit.cover,
-                    semanticLabel: product['semanticLabel'] as String,
+                SizedBox.square(
+                  dimension: 80,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppTheme.fieldRadius),
+                    child: CustomImageWidget(
+                      imageUrl:
+                          (product['image'] as String?)?.trim().isNotEmpty ==
+                                  true
+                              ? product['image'] as String
+                              : 'assets/images/no-image.jpg',
+                      width: 80,
+                      height: 80,
+                      fit: BoxFit.cover,
+                      semanticLabel: product['semanticLabel'] as String,
+                    ),
                   ),
                 ),
                 const SizedBox(width: AppTheme.spaceMedium),
