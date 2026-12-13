@@ -305,7 +305,11 @@ class _EditorService implements UserManagementService {
                 'label': 'Client B2B',
                 'legacy_role': 'b2b_customer'
               },
-              {'code': 'manager', 'label': 'Gérant', 'legacy_role': null},
+              {
+                'code': 'manager',
+                'label': 'Manager global',
+                'legacy_role': null
+              },
               {'code': 'chef', 'label': 'Chef cuisinier', 'legacy_role': null},
               {'code': 'waiter', 'label': 'Serveur', 'legacy_role': null},
               {
