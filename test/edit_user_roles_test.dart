@@ -75,7 +75,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.savedRoles, ['cashier', 'warehouse_staff']);
     expect(service.primaryRole, 'warehouse_staff');
-    expect(service.warehouseId, 'site');
+    expect(service.warehouseIds, ['site']);
   });
 
   testWidgets('opens an unassigned user and ignores a retired legacy code',
@@ -97,7 +97,7 @@ void main() {
                 find.widgetWithText(CheckboxListTile, 'Caissier'))
             .value,
         false);
-    expect(find.text('Entrepôt de rattachement'), findsOneWidget);
+    expect(find.text('Entrepôt de rattachement'), findsNothing);
   });
 
   testWidgets('card exposes all assigned roles', (tester) async {
@@ -113,6 +113,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2 rôles'), findsOneWidget);
     expect(find.byTooltip('Caissier, Équipe entrepôt'), findsOneWidget);
+  });
+
+  final commercial = {
+    ...noLegacyRole,
+    'role': 'sales_rep',
+    'user_roles': [
+      {'role_code': 'sales_rep'}
+    ],
+    'user_warehouses': [
+      {'warehouse_id': 'site'},
+      {'warehouse_id': 'second'}
+    ],
+  };
+
+  testWidgets('commercial keeps several sites and can add another',
+      (tester) async {
+    final service = _EditorService();
+    await open(tester, commercial, service);
+    expect(find.text('Entrepôts de rattachement'), findsOneWidget);
+    final north = find.widgetWithText(CheckboxListTile, 'Dépôt Nord');
+    expect(
+        tester
+            .widget<CheckboxListTile>(
+                find.widgetWithText(CheckboxListTile, 'UCCM'))
+            .value,
+        true);
+    await tester.tap(north);
+    await tester.tap(find.text('Enregistrer'));
+    await tester.pumpAndSettle();
+    expect(service.warehouseIds, ['site', 'second', 'third']);
+  });
+
+  testWidgets('accountant uses global scope without site membership',
+      (tester) async {
+    final service = _EditorService();
+    await open(
+        tester,
+        {
+          ...commercial,
+          'role': 'comptable',
+          'user_roles': [
+            {'role_code': 'comptable'}
+          ],
+        },
+        service);
+    expect(find.text('Tous les sites (Global)'), findsOneWidget);
+    expect(find.text('Entrepôt de rattachement'), findsNothing);
+    await tester.tap(find.text('Enregistrer'));
+    await tester.pumpAndSettle();
+    expect(service.warehouseIds, isEmpty);
   });
 
   final capture = Platform.environment['USER_ROLES_CAPTURE'];
@@ -134,14 +184,38 @@ void main() {
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Magasinier'));
       await tester.pumpAndSettle();
       expect(find.text('2 rôles sélectionnés'), findsOneWidget);
-      final boundary =
-          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      await tester.runAsync(() async {
-        final image = await boundary.toImage();
-        final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
-        File(capture).writeAsBytesSync(png.buffer.asUint8List());
-        image.dispose();
-      });
+      Future<void> saveCapture(String path, GlobalKey boundaryKey) async {
+        final boundary = boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+        await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+          File(path).writeAsBytesSync(png.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+
+      await saveCapture(capture, key);
+      await tester.tap(find.text('Annuler'));
+      await tester.pumpAndSettle();
+      final multi = GlobalKey();
+      await open(tester, commercial, _EditorService(), capture: multi);
+      await saveCapture(capture.replaceFirst('.png', '-commercial.png'), multi);
+      await tester.tap(find.text('Annuler'));
+      await tester.pumpAndSettle();
+      final global = GlobalKey();
+      await open(
+          tester,
+          {
+            ...commercial,
+            'role': 'comptable',
+            'user_roles': [
+              {'role_code': 'comptable'}
+            ],
+          },
+          _EditorService(),
+          capture: global);
+      await saveCapture(capture.replaceFirst('.png', '-global.png'), global);
     });
   }
 }
@@ -149,7 +223,7 @@ void main() {
 class _EditorService implements UserManagementService {
   List<String>? savedRoles;
   String? primaryRole;
-  String? warehouseId;
+  List<String>? warehouseIds;
 
   @override
   Future<({List<Map<String, dynamic>> roles, List<Map<String, dynamic>> warehouses})>
@@ -192,7 +266,9 @@ class _EditorService implements UserManagementService {
               {'code': 'admin', 'label': 'Super admin', 'legacy_role': 'admin'},
             ],
             warehouses: [
-              {'id': 'site', 'name': 'ISPT KIN'}
+              {'id': 'site', 'name': 'ISPT KIN'},
+              {'id': 'second', 'name': 'UCCM'},
+              {'id': 'third', 'name': 'Dépôt Nord'}
             ],
           );
 
@@ -202,13 +278,13 @@ class _EditorService implements UserManagementService {
     required String fullName,
     required List<String> roles,
     required String? primaryRole,
-    required String warehouseId,
+    required List<String> warehouseIds,
     String? phone,
     String? companyName,
   }) async {
     savedRoles = roles;
     this.primaryRole = primaryRole;
-    this.warehouseId = warehouseId;
+    this.warehouseIds = warehouseIds;
   }
 
   @override

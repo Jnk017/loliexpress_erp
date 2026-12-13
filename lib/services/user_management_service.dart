@@ -16,6 +16,33 @@ List<String> assignedUserRoles(Map<String, dynamic> user) {
   ];
 }
 
+List<String> assignedUserWarehouses(Map<String, dynamic> user) {
+  final memberships = user['user_warehouses'];
+  if (memberships is List) {
+    return {
+      for (final row in memberships)
+        if (row is Map && row['warehouse_id'] is String)
+          row['warehouse_id'] as String,
+    }.toList();
+  }
+  return [if (user['warehouse_id'] case final String site) site];
+}
+
+enum UserSiteScope { global, multiple, single, none }
+
+UserSiteScope userSiteScope(Set<String> roles) {
+  if (roles.any({'admin', 'manager', 'comptable'}.contains)) {
+    return UserSiteScope.global;
+  }
+  if (roles.isEmpty) return UserSiteScope.none;
+  if (roles.contains('sales_rep') &&
+      !roles.any({'site_manager', 'cashier', 'warehouse_staff', 'b2b_customer'}
+          .contains)) {
+    return UserSiteScope.multiple;
+  }
+  return UserSiteScope.single;
+}
+
 class UserManagementService {
   final SupabaseClient _supabase = Supabase.instance.client;
 
@@ -24,7 +51,7 @@ class UserManagementService {
     try {
       final response = await _supabase
           .from('user_profiles')
-          .select('*, user_roles(role_code)')
+          .select('*, user_roles(role_code), user_warehouses(warehouse_id)')
           .order('created_at', ascending: false);
 
       return List<Map<String, dynamic>>.from(response);
@@ -61,7 +88,8 @@ class UserManagementService {
   Future<void> createUser({
     required String email,
     required String fullName,
-    required String role,
+    required List<String> roles,
+    required List<String> warehouseIds,
     String? phone,
     String? companyName,
     String? temporaryPassword,
@@ -70,7 +98,8 @@ class UserManagementService {
       final response = await _supabase.functions.invoke('create_user', body: {
         'email': email,
         'full_name': fullName,
-        'role': role,
+        'roles': roles,
+        'warehouse_ids': warehouseIds,
         'phone': phone,
         'company_name': companyName,
         if (temporaryPassword != null) 'temporary_password': temporaryPassword,
@@ -105,16 +134,16 @@ class UserManagementService {
     required String fullName,
     required List<String> roles,
     required String? primaryRole,
-    required String warehouseId,
+    required List<String> warehouseIds,
     String? phone,
     String? companyName,
   }) async {
-    await _supabase.rpc('admin_update_user_profile_site', params: {
+    await _supabase.rpc('admin_update_user_access', params: {
       'p_user_id': userId,
       'p_full_name': fullName,
       'p_primary_role': primaryRole,
       'p_roles': roles,
-      'p_warehouse_id': warehouseId,
+      'p_warehouse_ids': warehouseIds,
       'p_phone': phone,
       'p_company_name': companyName,
     });

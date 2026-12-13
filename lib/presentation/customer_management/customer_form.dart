@@ -34,16 +34,9 @@ class _CustomerFormState extends State<CustomerForm> {
 
   Future<List<Map<String, dynamic>>> _loadSites() async {
     final client = Supabase.instance.client;
-    final global = await client.rpc('has_global_warehouse_access') == true;
     final assigned = await client.rpc('assigned_warehouse') as String?;
-    final query = client
-        .from('warehouse_locations')
-        .select('id, name')
-        .eq('is_active', true);
-    final rows = global
-        ? await query.order('name')
-        : await query.eq(
-            'id', assigned ?? '00000000-0000-0000-0000-000000000000');
+    final rows = List<Map<String, dynamic>>.from(
+        await client.rpc('list_accessible_warehouses') as List);
     if (mounted && _site == null) _site = assigned;
     return rows;
   }

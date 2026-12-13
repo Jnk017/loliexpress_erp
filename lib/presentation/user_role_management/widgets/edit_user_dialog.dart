@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../services/user_management_service.dart';
 import '../../../theme/app_theme.dart';
+import 'user_site_fields.dart';
 
 class EditUserDialog extends StatefulWidget {
   const EditUserDialog({super.key, required this.user, this.service});
@@ -27,7 +28,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
 
   List<Map<String, dynamic>> _catalog = [];
   List<Map<String, dynamic>> _warehouses = [];
-  String? _warehouse;
+  Set<String> _selectedSites = {};
   String? _error;
   bool _loading = true;
   bool _loadFailed = false;
@@ -47,11 +48,14 @@ class _EditUserDialogState extends State<EditUserDialog> {
     try {
       final options = await _service.getUserEditorOptions();
       if (!mounted) return;
-      final site = widget.user['warehouse_id']?.toString();
+      final sites = assignedUserWarehouses(widget.user);
       setState(() {
         _catalog = options.roles;
         _warehouses = options.warehouses;
-        _warehouse = _warehouses.any((row) => row['id'] == site) ? site : null;
+        _selectedSites = {
+          for (final site in sites)
+            if (_warehouses.any((row) => row['id'] == site)) site,
+        };
         _loading = false;
       });
     } catch (_) {
@@ -76,8 +80,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
   Future<void> _save() async {
     if (_formKey.currentState?.validate() != true) return;
     final id = widget.user['id']?.toString();
-    final warehouse = _warehouse;
-    if (id == null || warehouse == null) return;
+    if (id == null) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -90,7 +93,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
         companyName: _company.text.trim(),
         primaryRole: _primaryRole,
         roles: _roles.toList()..sort(),
-        warehouseId: warehouse,
+        warehouseIds: UserSiteFields.selectionForSave(_roles, _selectedSites),
       );
       if (mounted) Navigator.pop(context, true);
     } on PostgrestException catch (error) {
@@ -160,25 +163,14 @@ class _EditUserDialogState extends State<EditUserDialog> {
                       : null,
                 ),
                 const SizedBox(height: AppTheme.spaceMedium),
-                DropdownButtonFormField<String>(
-                  initialValue: _warehouse,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Entrepôt de rattachement',
-                    prefixIcon: Icon(Icons.warehouse_outlined),
-                  ),
-                  items: [
-                    for (final row in _warehouses)
-                      DropdownMenuItem(
-                          value: row['id'] as String,
-                          child: Text(row['name'].toString(),
-                              overflow: TextOverflow.ellipsis)),
-                  ],
-                  onChanged: active ? (value) => _warehouse = value : null,
-                  validator: (value) =>
-                      value == null ? 'Sélectionnez un entrepôt actif.' : null,
+                UserSiteFields(
+                  roles: _roles,
+                  warehouses: _warehouses,
+                  selected: _selectedSites,
+                  enabled: active,
+                  onChanged: (value) => setState(() => _selectedSites = value),
                 ),
-                const SizedBox(height: AppTheme.spaceLarge),
+                const SizedBox(height: AppTheme.spaceMedium),
                 Text('Rôles attribués', style: theme.textTheme.titleMedium),
                 Text(
                     _roles.isEmpty

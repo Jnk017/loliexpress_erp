@@ -5,13 +5,18 @@ import { corsHeaders } from "../_shared/cors.ts";
 
 export const allowedRoles = new Set([
   "sales_rep", "warehouse_staff", "b2b_customer", "comptable", "acheteur", "delivery_agent",
+  "manager", "site_manager", "cashier", "waiter", "chef",
 ]);
 
 export function validateCreateUserPayload(body: Record<string, unknown> | null): string | null {
   const email = String(body?.email ?? "").trim().toLowerCase();
-  const role = String(body?.role ?? "");
+  const roles = body?.roles ?? [body?.role];
   if (!email || !email.includes("@")) return "Invalid email";
-  if (!allowedRoles.has(role)) return "Invalid role";
+  if (!Array.isArray(roles) || roles.length === 0 ||
+      roles.some((role) => !allowedRoles.has(role))) return "Invalid role";
+  if (body?.warehouse_ids !== undefined && (!Array.isArray(body.warehouse_ids) ||
+      body.warehouse_ids.some((id) => typeof id !== "string" ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)))) return "Invalid warehouse";
   if (body && "password" in body) return "Use the temporary password field";
   const temporary = body?.temporary_password;
   if (temporary !== undefined &&
@@ -48,12 +53,21 @@ export function createUserHandler(serviceClient: SupabaseClient, supabaseUrl: st
 
     const body = await req.json().catch(() => null) as Record<string, unknown> | null;
     const email = String(body?.email ?? "").trim().toLowerCase();
-    const role = String(body?.role ?? "");
+
     const validationError = validateCreateUserPayload(body);
     if (validationError) {
       console.warn(JSON.stringify({ event: "create_user_rejected", reason: "invalid_payload", actor_id: authUser.user.id }));
       return json({ error: validationError }, 400);
     }
+
+    const roles = (body?.roles ?? [body?.role]) as string[];
+    const warehouseIds = (body?.warehouse_ids ?? []) as string[];
+    const { error: assignmentError } = await userClient.rpc("validate_user_warehouse_assignment", {
+      p_roles: roles, p_warehouse_ids: warehouseIds,
+    });
+    if (assignmentError) return json({ error: "Invalid role or warehouse assignment" }, 422);
+    const legacyRoles = new Set(["sales_rep", "warehouse_staff", "b2b_customer", "comptable", "acheteur", "delivery_agent"]);
+    const primaryRole = roles.find((role) => legacyRoles.has(role)) ?? null;
 
     const temporary = body?.temporary_password as string | undefined;
     const redirectTo = Deno.env.get("INVITE_REDIRECT_URL")?.trim() ||
@@ -76,20 +90,21 @@ export function createUserHandler(serviceClient: SupabaseClient, supabaseUrl: st
       return json({ error: "User provisioning failed" }, 400);
     }
 
-    const { error: profileError } = await serviceClient.from("user_profiles").upsert({
-      id: invited.user.id,
-      email,
-      full_name: String(body?.full_name ?? email),
-      role,
-      phone: body?.phone || null,
-      company_name: body?.company_name || null,
-      is_active: true,
-      must_change_password: true,
-    });
+    const { error: passwordStateError } = await serviceClient.from("user_profiles")
+      .update({ must_change_password: true }).eq("id", invited.user.id);
+    const profileError = passwordStateError || (await userClient.rpc("admin_update_user_access", {
+      p_user_id: invited.user.id,
+      p_full_name: String(body?.full_name ?? email).trim() || email,
+      p_phone: body?.phone || null,
+      p_company_name: body?.company_name || null,
+      p_primary_role: primaryRole,
+      p_roles: roles,
+      p_warehouse_ids: warehouseIds,
+    })).error;
     if (profileError) {
       await serviceClient.auth.admin.deleteUser(invited.user.id);
       console.error(JSON.stringify({ event: "create_user_rollback", reason: "profile_failed", user_id: invited.user.id }));
-      return json({ error: profileError.message }, 500);
+      return json({ error: "User provisioning failed" }, 500);
     }
 
     const { error: auditError } = await serviceClient.from("audit_logs").insert({
@@ -97,14 +112,14 @@ export function createUserHandler(serviceClient: SupabaseClient, supabaseUrl: st
       record_id: invited.user.id,
       action_type: "insert",
       user_id: authUser.user.id,
-      new_values: { operation: "user_created_by_admin", email, role, invitation_sent: temporary === undefined },
+      new_values: { operation: "user_created_by_admin", email, roles, warehouse_ids: warehouseIds, invitation_sent: temporary === undefined },
     });
     if (auditError) {
       await serviceClient.auth.admin.deleteUser(invited.user.id);
       console.error(JSON.stringify({ event: "create_user_rollback", reason: "audit_failed", user_id: invited.user.id }));
       return json({ error: "User creation rolled back because audit logging failed" }, 500);
     }
-    console.info(JSON.stringify({ event: "user_created_by_admin", actor_id: authUser.user.id, user_id: invited.user.id, role }));
+    console.info(JSON.stringify({ event: "user_created_by_admin", actor_id: authUser.user.id, user_id: invited.user.id, roles }));
     return json({ id: invited.user.id, invitation_sent: temporary === undefined }, 201);
   };
 }

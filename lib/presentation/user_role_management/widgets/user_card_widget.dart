@@ -26,6 +26,7 @@ class UserCardWidget extends StatelessWidget {
     final colors = theme.colorScheme;
     final isActive = user['is_active'] != false;
     final roles = assignedUserRoles(user);
+    final sites = assignedUserWarehouses(user);
     final avatar = user['avatar_url'] as String?;
     final contacts = [
       if (user['phone'] case final String phone when phone.trim().isNotEmpty)
@@ -131,6 +132,16 @@ class UserCardWidget extends StatelessWidget {
                       avatar: const Icon(Icons.badge_outlined, size: 16),
                       label: Text('${roles.length} rôles'),
                     ),
+                  ),
+                if (userSiteScope(roles.toSet()) == UserSiteScope.global ||
+                    sites.length > 1)
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.warehouse_outlined, size: 16),
+                    label: Text(
+                        userSiteScope(roles.toSet()) == UserSiteScope.global
+                            ? 'Tous les sites'
+                            : '${sites.length} sites'),
                   ),
                 UserStatusBadge(active: isActive),
               ],

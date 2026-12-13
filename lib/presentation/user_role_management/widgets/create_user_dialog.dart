@@ -6,9 +6,12 @@ import '../../../theme/app_theme.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../../services/user_management_service.dart';
+import 'user_site_fields.dart';
 
 class CreateUserDialog extends StatefulWidget {
-  const CreateUserDialog({super.key});
+  const CreateUserDialog({super.key, this.service});
+
+  final UserManagementService? service;
 
   @override
   State<CreateUserDialog> createState() => _CreateUserDialogState();
@@ -16,17 +19,52 @@ class CreateUserDialog extends StatefulWidget {
 
 class _CreateUserDialogState extends State<CreateUserDialog> {
   final _formKey = GlobalKey<FormState>();
-  late final UserManagementService _userService = UserManagementService();
+  late final _userService = widget.service ?? UserManagementService();
 
   final _emailController = TextEditingController();
   final _fullNameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _companyNameController = TextEditingController();
 
-  String _selectedRole = 'sales_rep';
+  final _roles = <String>{};
+  Set<String> _sites = {};
+  List<Map<String, dynamic>> _roleOptions = [];
+  List<Map<String, dynamic>> _warehouses = [];
+  bool _optionsLoading = true;
+  bool _optionsFailed = false;
+
   bool _isLoading = false;
   bool _useTemporaryPassword = false;
   final _temporaryPassword = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOptions();
+  }
+
+  Future<void> _loadOptions() async {
+    setState(() {
+      _optionsLoading = true;
+      _optionsFailed = false;
+    });
+    try {
+      final options = await _userService.getUserEditorOptions();
+      if (!mounted) return;
+      setState(() {
+        _roleOptions =
+            options.roles.where((role) => role['code'] != 'admin').toList();
+        _warehouses = options.warehouses;
+        _optionsLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _optionsLoading = false;
+        _optionsFailed = true;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -47,7 +85,8 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
       await _userService.createUser(
         email: _emailController.text.trim(),
         fullName: _fullNameController.text.trim(),
-        role: _selectedRole,
+        roles: _roles.toList()..sort(),
+        warehouseIds: UserSiteFields.selectionForSave(_roles, _sites),
         temporaryPassword:
             _useTemporaryPassword ? _temporaryPassword.text : null,
         phone: _phoneController.text.trim().isEmpty
@@ -178,30 +217,38 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                     'L’utilisateur choisira lui-même son mot de passe.',
                   ),
                 SizedBox(height: 2.h),
-                DropdownButtonFormField<String>(
-                  initialValue: _selectedRole,
-                  decoration: InputDecoration(
-                    labelText: 'Rôle *',
-                    prefixIcon: const Icon(Icons.badge_outlined),
+                Text('Rôles attribués', style: theme.textTheme.titleMedium),
+                if (_optionsLoading) const LinearProgressIndicator(),
+                if (_optionsFailed)
+                  TextButton(
+                      onPressed: _loadOptions,
+                      child: const Text(
+                          'Réessayer le chargement des rôles et sites')),
+                for (final role in _roleOptions)
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    activeColor: AppTheme.loliexpressRed,
+                    title: Text(role['label'].toString()),
+                    value: _roles.contains(role['code']),
+                    onChanged: _isLoading
+                        ? null
+                        : (selected) => setState(() {
+                              final code = role['code'] as String;
+                              if (selected == true) {
+                                _roles.add(code);
+                              } else {
+                                _roles.remove(code);
+                              }
+                            }),
                   ),
-                  items: const [
-                    DropdownMenuItem(
-                        value: 'sales_rep', child: Text('Commercial')),
-                    DropdownMenuItem(
-                        value: 'warehouse_staff', child: Text('Magasinier')),
-                    DropdownMenuItem(
-                        value: 'comptable', child: Text('Comptable')),
-                    DropdownMenuItem(
-                        value: 'acheteur', child: Text('Acheteur')),
-                    DropdownMenuItem(
-                        value: 'delivery_agent',
-                        child: Text('Agent livraison')),
-                    DropdownMenuItem(
-                        value: 'b2b_customer', child: Text('Client')),
-                  ],
-                  onChanged: (value) {
-                    setState(() => _selectedRole = value!);
-                  },
+                UserSiteFields(
+                  roles: _roles,
+                  warehouses: _warehouses,
+                  selected: _sites,
+                  enabled: !_isLoading,
+                  onChanged: (sites) => setState(() => _sites = sites),
                 ),
                 SizedBox(height: 2.h),
                 TextFormField(
@@ -232,7 +279,9 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                       child: const Text('Annuler'),
                     ),
                     FilledButton(
-                      onPressed: _isLoading ? null : _createUser,
+                      onPressed: _isLoading || _optionsLoading || _roles.isEmpty
+                          ? null
+                          : _createUser,
                       child: _isLoading
                           ? SizedBox.square(
                               dimension: 20,
