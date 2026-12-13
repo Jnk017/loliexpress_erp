@@ -1703,6 +1703,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
               SizedBox(height: 2.h),
               DropdownButtonFormField<String>(
                 initialValue: _paymentCondition ?? 'Délai convenu',
+                isExpanded: true,
                 decoration:
                     const InputDecoration(labelText: 'Conditions de paiement'),
                 items: [
@@ -1711,7 +1712,10 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                     'Comptant',
                     'Cash à la livraison'
                   ])
-                    DropdownMenuItem(value: condition, child: Text(condition))
+                    DropdownMenuItem(
+                      value: condition,
+                      child: Text(condition, overflow: TextOverflow.ellipsis),
+                    )
                 ],
                 onChanged: _isProcessing
                     ? null
