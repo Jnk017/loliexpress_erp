@@ -385,6 +385,8 @@ class _MissionPageState extends State<_MissionPage> {
             'Le stock du dépôt doit être rapproché.',
           'The order must be shipped before handover' =>
             'La commande doit être expédiée avant la remise.',
+          'Pending delivery and active assigned warehouse required' =>
+            'La mission doit être active et rattachée à un dépôt ouvert.',
           'Delivery warehouse must match order origin' =>
             'Vérifiez le dépôt de départ de la commande.',
           'Confirm the exact cash collected for this invoice' =>
@@ -471,12 +473,17 @@ class _MissionPageState extends State<_MissionPage> {
     final customer = _order['customers'] as Map;
     final phone = customer['phone'] as String? ?? '';
     final address = mission['delivery_address'] as String? ?? '';
+    final customerAddress = mission['customer_address'] as String? ?? '';
+    final hasDeliveryAddress = address.trim().isNotEmpty;
+    final paymentDocument = _order['payment_document'] as String?;
     final latitude = mission['latitude'];
     final longitude = mission['longitude'];
     final destination =
         latitude is num && longitude is num && (latitude != 0 || longitude != 0)
             ? '$latitude,$longitude'
-            : address;
+            : hasDeliveryAddress
+                ? address
+                : customerAddress;
     final coordinates = latitude is num &&
             longitude is num &&
             (latitude != 0 || longitude != 0) &&
@@ -500,8 +507,20 @@ class _MissionPageState extends State<_MissionPage> {
               title: Text(phone),
               onTap: () => _open(Uri(scheme: 'tel', path: phone))),
         ListTile(
-            leading: const Icon(Icons.location_on_outlined),
-            title: Text(address.isEmpty ? 'Adresse non renseignée' : address)),
+          leading: const Icon(Icons.location_on_outlined),
+          title: const Text('Adresse du client'),
+          subtitle: Text(
+              customerAddress.isNotEmpty ? customerAddress : 'Non renseignée'),
+        ),
+        if (hasDeliveryAddress && address != customerAddress)
+          ListTile(
+              title: const Text('Adresse de livraison'),
+              subtitle: Text(address)),
+        if (mission['origin_name'] case final String origin)
+          ListTile(
+              leading: const Icon(Icons.warehouse_outlined),
+              title: const Text('Dépôt de départ'),
+              subtitle: Text(origin)),
         if (showMap && coordinates != null)
           SizedBox(
             height: 220,
@@ -524,8 +543,13 @@ class _MissionPageState extends State<_MissionPage> {
                   {'api': '1', 'destination': destination}))),
         ListTile(
             title: const Text('Montant à encaisser'),
-            trailing: Text(
-                !showActions || _cash <= 0 ? '—' : _money(_cash, _currency))),
+            trailing: Text(!showActions
+                ? 'Mission terminée'
+                : paymentDocument == 'missing'
+                    ? 'Facture non émise'
+                    : _cash <= 0
+                        ? 'Aucun encaissement'
+                        : _money(_cash, _currency))),
         const ListTile(title: Text('Colis et articles')),
         for (final item in mission['items'] as List? ?? const [])
           ListTile(
