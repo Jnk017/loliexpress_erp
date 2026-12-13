@@ -1,3 +1,5 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_theme.dart';
@@ -6,7 +8,7 @@ import 'package:sizer/sizer.dart';
 class KPIWidget extends StatelessWidget {
   final String title;
   final String value;
-  final String change;
+  final String? change;
   final bool isPositive;
   final IconData icon;
 
@@ -14,7 +16,7 @@ class KPIWidget extends StatelessWidget {
     super.key,
     required this.title,
     required this.value,
-    required this.change,
+    this.change,
     required this.isPositive,
     required this.icon,
   });
@@ -33,28 +35,29 @@ class KPIWidget extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Icon(icon, color: Theme.of(context).primaryColor, size: 20.sp),
-                Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 2.w,
-                    vertical: 0.5.h,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isPositive
-                        ? AppTheme.positive(context).withValues(alpha: 0.12)
-                        : Theme.of(context).colorScheme.errorContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    change,
-                    style: TextStyle(
+                if (change != null)
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 2.w,
+                      vertical: 0.5.h,
+                    ),
+                    decoration: BoxDecoration(
                       color: isPositive
-                          ? AppTheme.positive(context)
-                          : Theme.of(context).colorScheme.onErrorContainer,
-                      fontSize: 11.sp,
-                      fontWeight: FontWeight.bold,
+                          ? AppTheme.positive(context).withValues(alpha: 0.12)
+                          : Theme.of(context).colorScheme.errorContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      change!,
+                      style: TextStyle(
+                        color: isPositive
+                            ? AppTheme.positive(context)
+                            : Theme.of(context).colorScheme.onErrorContainer,
+                        fontSize: 11.sp,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
             SizedBox(height: 1.h),
@@ -65,9 +68,17 @@ class KPIWidget extends StatelessWidget {
                   color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
             SizedBox(height: 0.5.h),
-            Text(
-              value,
-              style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                value,
+                maxLines: 1,
+                softWrap: false,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ),
           ],
         ),

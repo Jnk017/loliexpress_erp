@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -297,6 +298,10 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
     );
   }
 
+  String _formatCdf(num? amount) => amount == null
+      ? 'Indisponible'
+      : '${NumberFormat.decimalPatternDigits(locale: 'fr', decimalDigits: 0).format(amount)} CDF';
+
   Widget _buildReportsTab() {
     return SingleChildScrollView(
       padding: EdgeInsets.all(3.w),
@@ -325,9 +330,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
               Expanded(
                 child: KPIWidget(
                   title: 'Revenu Total',
-                  value:
-                      '\$${_financialMetrics?['totalRevenue']?.toStringAsFixed(0) ?? '0'}',
-                  change: '+12.5%',
+                  value: _formatCdf(_financialMetrics?['totalRevenue'] as num?),
                   isPositive: true,
                   icon: Icons.attach_money,
                 ),
@@ -338,7 +341,6 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
                   title: 'Marge Brute',
                   value:
                       '${_financialMetrics?['profitMargin']?.toStringAsFixed(1) ?? '0'}%',
-                  change: '+2.1%',
                   isPositive: true,
                   icon: Icons.trending_up,
                 ),
@@ -351,9 +353,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
               Expanded(
                 child: KPIWidget(
                   title: 'Profit Net',
-                  value:
-                      '\$${_financialMetrics?['netProfit']?.toStringAsFixed(0) ?? '0'}',
-                  change: '+8.3%',
+                  value: _formatCdf(_financialMetrics?['netProfit'] as num?),
                   isPositive: true,
                   icon: Icons.account_balance_wallet,
                 ),
@@ -363,8 +363,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
                 child: KPIWidget(
                   title: 'Dépenses Totales',
                   value:
-                      '\$${_financialMetrics?['totalExpenses']?.toStringAsFixed(0) ?? '0'}',
-                  change: '-3.2%',
+                      _formatCdf(_financialMetrics?['totalExpenses'] as num?),
                   isPositive: true,
                   icon: Icons.production_quantity_limits,
                 ),

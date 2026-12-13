@@ -18,6 +18,27 @@ class ChartWidget extends StatelessWidget {
     Color(0xff63728b),
   ];
 
+  static String? _dayLabel(Object? value) {
+    if (value == null) return null;
+    final date = DateTime.tryParse(value.toString());
+    if (date == null) return value.toString();
+    const months = [
+      'Janv.',
+      'Févr.',
+      'Mars',
+      'Avr.',
+      'Mai',
+      'Juin',
+      'Juil.',
+      'Août',
+      'Sept.',
+      'Oct.',
+      'Nov.',
+      'Déc.',
+    ];
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final amounts = <String, double>{};
@@ -27,7 +48,7 @@ class ChartWidget extends StatelessWidget {
       final label = (row['label'] ??
               row['product'] ??
               row['name'] ??
-              row['date']?.toString().split('T').first ??
+              _dayLabel(row['date']) ??
               'Autres')
           .toString();
       amounts.update(label, (sum) => sum + amount.toDouble(),
