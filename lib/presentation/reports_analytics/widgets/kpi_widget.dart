@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_theme.dart';
-import 'package:sizer/sizer.dart';
 
 class KPIWidget extends StatelessWidget {
   final String title;
@@ -25,20 +24,18 @@ class KPIWidget extends StatelessWidget {
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
-        padding: EdgeInsets.all(4.w),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Icon(icon, color: Theme.of(context).primaryColor, size: 20.sp),
+                Icon(icon, color: Theme.of(context).primaryColor, size: 20),
                 if (change != null)
                   Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 2.w,
-                      vertical: 0.5.h,
-                    ),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
                       color: isPositive
                           ? AppTheme.positive(context).withValues(alpha: 0.12)
@@ -51,21 +48,20 @@ class KPIWidget extends StatelessWidget {
                         color: isPositive
                             ? AppTheme.positive(context)
                             : Theme.of(context).colorScheme.onErrorContainer,
-                        fontSize: 11.sp,
+                        fontSize: 12,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
               ],
             ),
-            SizedBox(height: 1.h),
+            const SizedBox(height: 8),
             Text(
               title,
-              style: TextStyle(
-                  fontSize: 12.sp,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
-            SizedBox(height: 0.5.h),
+            const SizedBox(height: 4),
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: AlignmentDirectional.centerStart,

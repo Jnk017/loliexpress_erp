@@ -17,7 +17,7 @@ import '../../widgets/screen_state_view.dart';
 import 'widgets/chart_widget.dart';
 import 'widgets/date_range_selector_widget.dart';
 import 'widgets/kpi_widget.dart';
-import 'widgets/purchases_report_widget.dart';
+import 'widgets/decision_report.dart';
 import 'widgets/report_card_widget.dart';
 
 class ReportsAnalyticsScreen extends StatefulWidget {
@@ -55,11 +55,9 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
 
   Map<String, dynamic> _profit = {};
   Map<String, dynamic> _previous = {};
-  Map<String, dynamic> _sales = {};
-  Map<String, dynamic> _inventory = {};
-  Map<String, dynamic> _customers = {};
-  List<Map<String, dynamic>> _aging = [];
-  List<Map<String, dynamic>> _warehouseMovements = [];
+  Map<String, dynamic> _decisionData = {};
+
+  DecisionReport get _decision => DecisionReport(_decisionData, _currency);
 
   @override
   void initState() {
@@ -97,32 +95,16 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
       });
     }
     try {
-      final (
-        profit,
-        previousProfit,
-        sales,
-        inventory,
-        customers,
-        aging,
-        warehouses
-      ) = await (
+      final (profit, previousProfit, decision) = await (
         _service.getFinancialMetrics(period, currency: currency),
         _service.getFinancialMetrics(previous, currency: currency),
-        _service.getSalesMetrics(period, currency: currency),
-        _service.getInventoryMetrics(),
-        _service.getCustomerMetrics(period, currency: currency),
-        _service.getAgingReport(currency),
-        _service.getWarehouseMovements(period),
+        _service.getDecisionReport(period, currency),
       ).wait;
       if (!mounted || generation != _generation) return;
       setState(() {
         _profit = profit;
         _previous = previousProfit;
-        _sales = sales;
-        _inventory = inventory;
-        _customers = customers;
-        _aging = aging;
-        _warehouseMovements = warehouses;
+        _decisionData = decision;
         _updatedAt = DateTime.now();
         _loading = false;
         _failed = false;
@@ -266,15 +248,12 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
                         controller: _tabsController,
                         children: [
                           _overview(),
-                          _salesTab(),
-                          _inventoryTab(),
+                          _page(_decision.sales(context)),
+                          _page(_decision.inventory(context)),
                           _financialTab(),
-                          _customersTab(),
-                          _page([_agingCard(showInvoices: true)]),
-                          PurchasesReportWidget(
-                              key: ValueKey((_period, _currency)),
-                              period: _period,
-                              currency: _currency),
+                          _page(_decision.clients(context)),
+                          _page(_decision.aging(context)),
+                          _page(_decision.purchases(context)),
                         ],
                       ),
           ),
@@ -379,172 +358,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           onTap: () => _showDetail('Compte de résultat', _statement(),
               empty: _metric('transaction_count') == 0),
         ),
-        ReportCardWidget(
-          title: 'Analyse des dépenses',
-          subtitle: 'Détail des dépenses payées',
-          icon: Icons.payments_outlined,
-          onTap: () => _drillDown('Dépenses', 'expense'),
-        ),
-        _agingCard(),
+        ..._decision.expenses(context),
       ]);
-
-  Widget _salesTab() {
-    final categories =
-        (_sales['categoryData'] as List? ?? const []).cast<Map>();
-    return _page([
-      ChartWidget(
-          title: 'Commandes par jour · $_currency',
-          currency: _currency,
-          data: _sales['chartData'] as List? ?? const []),
-      ChartWidget(
-        title: 'Commandes par catégorie · $_currency',
-        currency: _currency,
-        data: [
-          for (final row in categories)
-            {
-              'label': ((row['products'] as Map?)?['product_categories']
-                      as Map?)?['name'] ??
-                  'Sans catégorie',
-              'amount': row['line_total'],
-            },
-        ],
-      ),
-      ReportCardWidget(
-        title: 'Commandes de la période',
-        subtitle: 'Montants des commandes, hors annulations',
-        icon: Icons.shopping_cart_outlined,
-        onTap: () => _showDetail(
-            'Commandes de la période',
-            [
-              ('Commandes', _sales['transactionCount'].toString()),
-              ('Montant des commandes', _money(_sales['totalRevenue'] as num?)),
-            ],
-            empty: _sales['transactionCount'] == 0),
-      ),
-    ]);
-  }
-
-  Widget _inventoryTab() => _page([
-        ChartWidget(
-          title: 'État des références en stock',
-          data: [
-            {'label': 'Rupture', 'quantity': _inventory['outOfStock']},
-            {'label': 'Stock faible', 'quantity': _inventory['lowStock']},
-            {
-              'label': 'Stock suffisant',
-              'quantity': _inventory['healthyStock']
-            },
-          ],
-        ),
-        ReportCardWidget(
-          title: 'Performance entrepôt',
-          subtitle: 'Nombre de mouvements de stock par dépôt',
-          icon: Icons.warehouse_outlined,
-          onTap: () => _showDetail(
-              'Performance entrepôt',
-              [
-                for (final row in _warehouseMovements)
-                  (row['name'].toString(), '${row['total']} mouvements'),
-              ],
-              empty: _warehouseMovements.isEmpty),
-        ),
-      ]);
-
-  Widget _customersTab() => _page([
-        ChartWidget(
-            title: 'Commandes par client · $_currency',
-            currency: _currency,
-            data: _customers['topCustomers'] as List? ?? const []),
-        ReportCardWidget(
-          title: 'Activité clients',
-          subtitle: 'Clients actifs et commandes récurrentes',
-          icon: Icons.people_outline,
-          onTap: () => _showDetail('Activité clients', [
-            (
-              'Clients actifs accessibles',
-              _customers['activeCustomersCount'].toString()
-            ),
-            (
-              'Clients ayant commandé plusieurs fois dans la période',
-              _customers['returningCustomers'].toString()
-            ),
-          ]),
-        ),
-      ]);
-
-  int _daysPastDue(Map<String, dynamic> row, DateTime now) {
-    final due = DateTime.tryParse(row['due_date']?.toString() ?? '');
-    if (due == null) return 0;
-    const kinshasaOffset = Duration(hours: 1);
-    final localDue = due.toUtc().add(kinshasaOffset);
-    final localNow = now.toUtc().add(kinshasaOffset);
-    return DateTime.utc(localNow.year, localNow.month, localNow.day)
-        .difference(DateTime.utc(localDue.year, localDue.month, localDue.day))
-        .inDays;
-  }
-
-  Widget _agingCard({bool showInvoices = false}) {
-    final totals = List<int>.filled(5, 0);
-    final now = DateTime.now();
-    for (final row in _aging) {
-      final days = _daysPastDue(row, now);
-      final index = days <= 0
-          ? 0
-          : days <= 30
-              ? 1
-              : days <= 60
-                  ? 2
-                  : days <= 90
-                      ? 3
-                      : 4;
-      totals[index] += ((row['outstanding_amount'] as num) * 100).round();
-    }
-    const labels = [
-      'Non échu',
-      '1 à 30 jours',
-      '31 à 60 jours',
-      '61 à 90 jours',
-      'Plus de 90 jours'
-    ];
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Vieillissement des comptes clients · $_currency',
-                style: Theme.of(context).textTheme.titleMedium),
-            const Text('Solde actuel, après paiements et avoirs.'),
-            if (_aging.isEmpty)
-              const _ReportEmpty(
-                  message: 'Aucune créance ouverte dans cette devise.')
-            else ...[
-              for (final (i, name) in labels.indexed)
-                ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(name),
-                    subtitle: Text(_money(totals[i] / 100))),
-              const Divider(),
-              ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Total impayé'),
-                  subtitle: Text(_money(
-                      totals.fold<int>(0, (sum, value) => sum + value) / 100))),
-              if (showInvoices)
-                for (final row in _aging)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                        "Échéance du ${ReportFormat.date(row['due_date'])}"),
-                    subtitle: Text(_money(row['outstanding_amount'] as num)),
-                  ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
 
   Future<void> _drillDown(String label, String kind) => showDialog<void>(
         context: context,
@@ -666,8 +481,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
 }
 
 class _ReportEmpty extends StatelessWidget {
-  const _ReportEmpty({this.message = 'Aucune donnée pour cette période.'});
-  final String message;
+  const _ReportEmpty();
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -679,7 +493,8 @@ class _ReportEmpty extends StatelessWidget {
                 size: 40,
                 color: Theme.of(context).colorScheme.onSurfaceVariant),
             const SizedBox(height: 8),
-            Text(message, textAlign: TextAlign.center),
+            const Text('Aucune donnée pour cette période.',
+                textAlign: TextAlign.center),
           ],
         ),
       );

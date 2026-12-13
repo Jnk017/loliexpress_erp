@@ -254,6 +254,13 @@ class ReportsAnalyticsService {
         'p_currency': currency,
       };
 
+  Future<Map<String, dynamic>> getDecisionReport(
+      ReportPeriod period, String currency) async {
+    final response = await _supabase.rpc('get_decision_report',
+        params: _financialParams(period, currency));
+    return Map<String, dynamic>.from(response as Map);
+  }
+
   Future<Map<String, dynamic>> getFinancialMetrics(ReportPeriod period,
       {String currency = 'CDF'}) async {
     final report = await _supabase.rpc('get_report_profit',

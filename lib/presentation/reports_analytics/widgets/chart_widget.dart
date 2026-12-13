@@ -88,6 +88,9 @@ class _ChartWidgetState extends State<ChartWidget> {
                       ? slices[index].key
                       : null;
                   if (label != _highlight) setState(() => _highlight = label);
+                  if (event is FlTapUpEvent && label != null) {
+                    widget.onDrillDown?.call(label);
+                  }
                 }),
                 sections: [
                   for (final (i, row) in slices.indexed)
