@@ -33,25 +33,33 @@ class KPIWidget extends StatelessWidget {
               children: [
                 Icon(icon, color: Theme.of(context).primaryColor, size: 20),
                 if (change != null)
-                  Tooltip(
-                    message: 'Par rapport à la période précédente',
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: isPositive
-                            ? AppTheme.positive(context).withValues(alpha: 0.12)
-                            : Theme.of(context).colorScheme.errorContainer,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        change!,
-                        style: TextStyle(
-                          color: isPositive
-                              ? AppTheme.positive(context)
-                              : Theme.of(context).colorScheme.onErrorContainer,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Tooltip(
+                        message: 'Par rapport à la période précédente',
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: isPositive
+                                ? AppTheme.positive(context)
+                                    .withValues(alpha: 0.12)
+                                : Theme.of(context).colorScheme.errorContainer,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            change!,
+                            style: TextStyle(
+                              color: isPositive
+                                  ? AppTheme.positive(context)
+                                  : Theme.of(context)
+                                      .colorScheme
+                                      .onErrorContainer,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
                       ),
                     ),
