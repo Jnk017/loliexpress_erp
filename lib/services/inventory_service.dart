@@ -14,9 +14,8 @@ class InventoryService {
       String? productId,
       bool lowStockOnly = false}) async {
     try {
-      var query = _client
-          .from('inventory_stock')
-          .select('*, products(name, sku, barcode), warehouse_locations(name)');
+      var query = _client.from('inventory_stock').select(
+          '*, products(name, sku, barcode, unit_of_measure, inventory_packaging), warehouse_locations(name)');
       if (warehouseId != null) query = query.eq('warehouse_id', warehouseId);
       if (productId != null) query = query.eq('product_id', productId);
       if (lowStockOnly) query = query.lte('quantity', 10);
@@ -61,6 +60,11 @@ class InventoryService {
     } catch (e) {
       throw Exception('Erreur lors du chargement des entrepôts: $e');
     }
+  }
+
+  Future<List<Map<String, dynamic>>> getAccessibleWarehouses() async {
+    final rows = await _client.rpc('list_accessible_warehouses');
+    return List<Map<String, dynamic>>.from(rows as List);
   }
 
   Future<void> createWarehouse({required String name, String? address}) async {
@@ -135,14 +139,18 @@ class InventoryService {
     required String destinationId,
     required int quantity,
     required String reason,
+    String? unit,
   }) async {
-    await _client.rpc('transfer_stock', params: {
-      'p_product_id': productId,
-      'p_source_id': sourceId,
-      'p_destination_id': destinationId,
-      'p_quantity': quantity,
-      'p_reason': reason,
-    });
+    await _client.rpc(
+        unit == null ? 'transfer_stock' : 'transfer_stock_packaged',
+        params: {
+          'p_product_id': productId,
+          'p_source_id': sourceId,
+          'p_destination_id': destinationId,
+          'p_quantity': quantity,
+          'p_reason': reason,
+          if (unit != null) 'p_unit': unit,
+        });
   }
 
   Future<void> recordPhysicalCount({
