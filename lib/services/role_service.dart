@@ -151,8 +151,8 @@ class RoleService {
       _currentRole == UserRole.salesRep ||
       _currentRole == UserRole.customer;
   bool get canApprovePurchases => _currentRole == UserRole.admin;
-  bool get canApproveExpenses => _currentRole == UserRole.admin;
-  bool get canPayExpenses => _currentRole == UserRole.comptable;
+  bool get canApproveExpenses => hasPermission('finance.expenses.approve');
+  bool get canPayExpenses => hasPermission('finance.expenses.pay');
   bool get canCreatePurchases => _currentRole == UserRole.acheteur;
 
   String getHomeRoute() {

@@ -230,8 +230,9 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
   Widget build(BuildContext context) {
     final actions =
         _actions.where((item) => RoleService.instance.canAccess(item.route));
-    if (actions.isEmpty && widget.additionalCards.isEmpty)
+    if (actions.isEmpty && widget.additionalCards.isEmpty) {
       return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Card(

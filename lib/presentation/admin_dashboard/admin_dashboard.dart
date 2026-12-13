@@ -511,10 +511,20 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     children: [
                       Icon(icon, color: colors.onSurfaceVariant, size: 20),
                       const SizedBox(height: AppTheme.spaceMedium),
-                      Text(
-                        amount is num ? '${_numbers.format(amount)} CDF' : '—',
-                        style:
-                            theme.textTheme.titleLarge?.copyWith(height: 1.2),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          amount is num
+                              ? '${_numbers.format(amount)} CDF'
+                              : '—',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            height: 1.2,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
                       ),
                       const SizedBox(height: AppTheme.spaceSmall),
                       Text(label,
@@ -535,7 +545,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         title: 'Répartition des ventes par jour (CDF)',
         data: [
           for (final row in daily)
-            {'label': row['day'], 'amount': row['revenue_cdf']}
+            {'date': row['day'], 'amount': row['revenue_cdf']}
         ],
       );
 }

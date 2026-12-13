@@ -93,7 +93,6 @@ class _ExpensesScreenState extends State<ExpensesScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('Dépenses'),
-        automaticallyImplyLeading: false,
         actions: [
           if (const [UserRole.admin, UserRole.comptable]
               .contains(_roleService.currentRole))
@@ -121,11 +120,14 @@ class _ExpensesScreenState extends State<ExpensesScreen>
               children: _getTabViews(),
             ),
       bottomNavigationBar: const CustomBottomBar(currentIndex: -1),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showCreateExpenseDialog,
-        icon: const Icon(Icons.add),
-        label: const Text('Nouvelle dépense'),
-      ),
+      floatingActionButton:
+          !_roleService.hasPermission('finance.expenses.request')
+              ? null
+              : FloatingActionButton.extended(
+                  onPressed: _showCreateExpenseDialog,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nouvelle dépense'),
+                ),
     );
   }
 
@@ -513,10 +515,11 @@ class _ExpensesScreenState extends State<ExpensesScreen>
     try {
       categories.addAll(await _expenseService.getCategories());
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Catégories indisponibles. Réessayez.')),
         );
+      }
       return;
     }
     if (!mounted) return;
@@ -604,14 +607,16 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                             );
                             if (value == null ||
                                 value.isEmpty ||
-                                !context.mounted) return;
+                                !context.mounted) {
+                              return;
+                            }
                             setModalState(() => submitting = true);
                             try {
                               final id =
                                   await _expenseService.createCategory(value);
                               final updated =
                                   await _expenseService.getCategories();
-                              if (context.mounted)
+                              if (context.mounted) {
                                 setModalState(() {
                                   categories
                                     ..clear()
@@ -619,6 +624,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                                   categoryId = id;
                                   submitting = false;
                                 });
+                              }
                             } catch (_) {
                               if (context.mounted) {
                                 setModalState(() => submitting = false);
