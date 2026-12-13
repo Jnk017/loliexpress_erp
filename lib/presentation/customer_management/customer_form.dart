@@ -6,9 +6,10 @@ import '../../services/customer_service.dart';
 import '../../services/role_service.dart';
 
 class CustomerForm extends StatefulWidget {
-  const CustomerForm({super.key, this.customer});
+  const CustomerForm({super.key, this.customer, this.quickCreate = false});
 
   final Map<String, dynamic>? customer;
+  final bool quickCreate;
 
   @override
   State<CustomerForm> createState() => _CustomerFormState();
@@ -35,7 +36,10 @@ class _CustomerFormState extends State<CustomerForm> {
     final client = Supabase.instance.client;
     final global = await client.rpc('has_global_warehouse_access') == true;
     final assigned = await client.rpc('assigned_warehouse') as String?;
-    final query = client.from('warehouse_locations').select('id, name');
+    final query = client
+        .from('warehouse_locations')
+        .select('id, name')
+        .eq('is_active', true);
     final rows = global
         ? await query.order('name')
         : await query.eq(
@@ -56,8 +60,10 @@ class _CustomerFormState extends State<CustomerForm> {
       final customer = widget.customer;
       final data = <String, dynamic>{..._values, 'warehouse_id': _site};
       if (_request) data.remove('warehouse_id');
+      if (widget.quickCreate) data['contact_person'] = data['company_name'];
       if (customer == null &&
-          RoleService.instance.currentRole == UserRole.salesRep) {
+          RoleService.instance.hasPermission('customers.assigned') &&
+          !RoleService.instance.hasPermission('customers.full')) {
         data['commercial_id'] = Supabase.instance.client.auth.currentUser?.id;
       }
       if (_request) {
@@ -135,16 +141,19 @@ class _CustomerFormState extends State<CustomerForm> {
                 if (widget.customer?['id'] case final String id)
                   MasterChangeBanner(entity: 'customer', id: id),
                 _field('company_name', 'Nom de l’entreprise', required: true),
-                _field('contact_person', 'Personne de contact', required: true),
+                if (!widget.quickCreate)
+                  _field('contact_person', 'Personne de contact',
+                      required: true),
                 _field('phone', 'Téléphone',
                     required: true, keyboard: TextInputType.phone),
-                _field('email', 'E-mail (facultatif)',
-                    keyboard: TextInputType.emailAddress),
-                _field('address', 'Adresse'),
-                _field('city', 'Ville'),
-                _field('commune', 'Commune'),
-                _field('quartier', 'Quartier'),
-                _field('postal_code', 'Code postal'),
+                if (!widget.quickCreate)
+                  _field('email', 'E-mail (facultatif)',
+                      keyboard: TextInputType.emailAddress),
+                _field('address', 'Adresse', required: widget.quickCreate),
+                if (!widget.quickCreate) _field('city', 'Ville'),
+                if (!widget.quickCreate) _field('commune', 'Commune'),
+                if (!widget.quickCreate) _field('quartier', 'Quartier'),
+                if (!widget.quickCreate) _field('postal_code', 'Code postal'),
                 FutureBuilder<List<Map<String, dynamic>>>(
                   future: _sites,
                   builder: (context, snapshot) {

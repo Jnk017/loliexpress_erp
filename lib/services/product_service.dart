@@ -34,7 +34,7 @@ class ProductService {
       bool activeOnly = false}) async {
     try {
       final selection = includeStock
-          ? '$_productSelection, inventory_stock(quantity)'
+          ? '$_productSelection, inventory_stock(warehouse_id, quantity)'
           : _productSelection;
       var query = _client.from('products').select(selection);
       if (activeOnly) query = query.eq('is_active', true);

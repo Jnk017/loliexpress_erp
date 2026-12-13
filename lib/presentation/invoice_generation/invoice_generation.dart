@@ -529,7 +529,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       final orders = await OrderService.instance.getOrdersToInvoice();
       if (!mounted) return;
       if (orders.isEmpty) {
-        _showErrorSnackBar('Aucune commande confirmée à facturer.');
+        _showErrorSnackBar(
+            'Aucune commande confirmée et non facturée sur vos entrepôts.');
         return;
       }
       final order = await showDialog<Map<String, dynamic>>(
@@ -540,7 +541,16 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
             for (final order in orders)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(context, order),
-                child: Text('${order['order_number']} · ${order['currency']}'),
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(order['order_number'].toString()),
+                  subtitle: Text([
+                    if ((order['customers'] as Map?)?['company_name']
+                        case final String name)
+                      name,
+                    order['currency'].toString(),
+                  ].join(' · ')),
+                ),
               ),
           ],
         ),

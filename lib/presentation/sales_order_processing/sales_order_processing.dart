@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../widgets/screen_state_view.dart';
 import 'package:flutter/services.dart';
-import 'package:sizer/sizer.dart';
 
-import '../../core/app_export.dart';
 import '../../services/company_settings_service.dart';
 import '../../services/customer_service.dart';
 import '../../services/delivery_service.dart';
@@ -12,8 +10,8 @@ import '../../services/order_service.dart';
 import '../../services/product_service.dart';
 import '../../services/role_service.dart';
 import '../../widgets/custom_app_bar.dart';
-import '../../widgets/custom_icon_widget.dart';
-import './widgets/customer_info_section.dart';
+import '../customer_management/customer_form.dart';
+import '../../services/order_print_service.dart';
 import './widgets/order_items_list.dart';
 import './widgets/order_summary_card.dart';
 import './widgets/product_selection_section.dart';
@@ -28,12 +26,14 @@ class SalesOrderProcessing extends StatefulWidget {
 }
 
 class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
-  bool _isCustomerInfoExpanded = false;
+  int _step = 0;
+  String _customerQuery = '';
+  String _discountInput = '';
+  bool _repricing = false;
   bool _isProcessing = false;
   bool _isLoadingData = true;
   String? _loadError;
 
-  final GlobalKey _cart = GlobalKey();
   int _cartPulse = 0;
   final List<Map<String, dynamic>> _orderItems = [];
 
@@ -55,7 +55,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
 
     try {
       final results = await Future.wait([
-        CustomerService.instance.getCustomers(),
+        CustomerService.instance.getCustomerDirectory(),
         _loadCatalogue(),
       ]);
       final settings = await const CompanySettingsService().load();
@@ -70,9 +70,6 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
         _products = rawProducts.map(_mapProductForUi).toList();
         if (_orderItems.isEmpty) {
           _orderCurrency = settings['default_currency'] as String;
-        }
-        if (_customers.isNotEmpty) {
-          _selectedCustomer = _customers.first;
         }
         _isLoadingData = false;
       });
@@ -114,6 +111,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
 
     return {
       'id': raw['id'] as String,
+      'warehouseId': raw['warehouse_id'],
       'name': raw['company_name'] ?? '',
       'phone': raw['phone'] ?? '',
       'email': raw['email'] ?? '',
@@ -129,10 +127,13 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
   Map<String, dynamic> _mapProductForUi(Map<String, dynamic> raw) {
     final unitPrice = (raw['unit_price'] as num?)?.toDouble() ?? 0;
     final stockRows = raw['inventory_stock'] as List?;
-    final stock = stockRows?.fold<int>(
-      0,
-      (sum, row) => sum + ((row['quantity'] as num?)?.toInt() ?? 0),
-    );
+    final stockBySite = stockRows == null
+        ? null
+        : <String, int>{
+            for (final row in stockRows)
+              if (row['warehouse_id'] case final String id)
+                id: (row['quantity'] as num?)?.toInt() ?? 0,
+          };
     final stockUnit = raw['unit_of_measure'] as String? ?? 'pièce';
     final packaging = raw['inventory_packaging'] as Map?;
     final packages = packaging?['base_unit'] == stockUnit
@@ -150,7 +151,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       'name': raw['name'] ?? '',
       'price': unitPrice,
       'currency': raw['currency'] ?? 'CDF',
-      'stock': stock,
+      'stockBySite': stockBySite,
       'stockUnit': stockUnit,
       'saleUnits': saleUnits,
       'image': raw['image_url'] ?? '',
@@ -170,10 +171,19 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     return buffer.toString();
   }
 
+  int? _stockAtCustomerSite(
+      Map<String, dynamic> product, Map<String, dynamic>? customer) {
+    final warehouseId = customer?['warehouseId'];
+    final stock = product['stockBySite'] as Map<String, int>?;
+    return warehouseId is String && stock != null
+        ? stock[warehouseId] ?? 0
+        : null;
+  }
+
   Future<void> _handleProductAdd(Map<String, dynamic> product) async {
     final customerId = _selectedCustomer?['id'] as String?;
-    if (customerId == null || _isProcessing) return;
-    final stock = product['stock'] as int?;
+    if (customerId == null || _isProcessing || _repricing) return;
+    final stock = _stockAtCustomerSite(product, _selectedCustomer);
 
     if (stock != null && stock < 1) {
       _showStockAlert(product['name'] as String, 0);
@@ -198,7 +208,9 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     if (!mounted ||
         _selectedCustomer?['id'] != customerId ||
         _orderCurrency != currency ||
-        _isProcessing) {
+        _isProcessing ||
+        _repricing ||
+        _step != 1) {
       return;
     }
 
@@ -206,14 +218,15 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       (item) => item['productId'] == product['id'],
     );
 
+    if (existingIndex >= 0 &&
+        !_quantityFits((_orderItems[existingIndex]['quantity'] as int) + 1,
+            _orderItems[existingIndex]['saleFactor'] as int, stock)) {
+      _showStockAlert(product['name'] as String, stock ?? 100000);
+      return;
+    }
     setState(() {
       if (existingIndex >= 0) {
         final currentQty = _orderItems[existingIndex]['quantity'] as int;
-        final factor = _orderItems[existingIndex]['saleFactor'] as int;
-        if (!_quantityFits(currentQty + 1, factor, stock)) {
-          _showStockAlert(product['name'] as String, stock ?? 100000);
-          return;
-        }
         _orderItems[existingIndex]['quantity'] = currentQty + 1;
         _orderItems[existingIndex]['unitPrice'] = unitPrice;
         _cartPulse++;
@@ -237,6 +250,12 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     });
 
     HapticFeedback.lightImpact();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(
+        content: Text('Produit ajouté au panier.'),
+        duration: Duration(milliseconds: 900),
+      ));
   }
 
   bool _quantityFits(int quantity, int factor, int? stock) {
@@ -365,15 +384,26 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     return _orderItems.fold(0.0, (sum, item) {
       final quantity = item['quantity'] as int;
       final unitPrice = item['unitPrice'] as double;
-      return sum + (quantity * (item['saleFactor'] as int) * unitPrice);
+      return sum +
+          (quantity * (item['saleFactor'] as int) * unitPrice * 100).round() /
+              100;
     });
   }
 
-  double _calculateDiscount() {
-    // PostgreSQL is authoritative. The current RPC has no server-side customer
-    // tier pricing rule, so Flutter must not invent a discount.
-    return 0;
+  double? _parseDiscount() {
+    if (!RoleService.instance.hasPermission('orders.discount') ||
+        _discountInput.trim().isEmpty) {
+      return 0;
+    }
+    final input = _discountInput.trim().replaceAll(',', '.');
+    if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(input)) return null;
+    final amount = double.tryParse(input);
+    return amount != null && amount.isFinite && amount <= _calculateSubtotal()
+        ? amount
+        : null;
   }
+
+  double _calculateDiscount() => _parseDiscount() ?? 0;
 
   double _calculateTax() {
     // create_order_with_items currently stores tax_amount = 0. Keep the preview
@@ -582,80 +612,146 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     );
   }
 
-  void _showCustomerSelector() {
-    showModalBottomSheet(
+  bool get _canCreateCustomer =>
+      RoleService.instance.hasPermission('customers.full') ||
+      RoleService.instance.hasPermission('customers.assigned') ||
+      RoleService.instance.hasPermission('customers.manage');
+
+  Future<void> _selectCustomer(Map<String, dynamic> customer,
+      {String? currency}) async {
+    if (_repricing || _isProcessing) return;
+    final targetCurrency = currency ?? _orderCurrency;
+    if (_selectedCustomer?['id'] == customer['id'] &&
+        targetCurrency == _orderCurrency) {
+      setState(() => _step = 1);
+      return;
+    }
+    setState(() => _repricing = true);
+    try {
+      final prices = await Future.wait([
+        for (final item in _orderItems)
+          OrderService.instance.getOrderUnitPrice(
+            customerId: customer['id'] as String,
+            productId: item['productId'] as String,
+            currency: targetCurrency,
+          ),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        for (var i = 0; i < prices.length; i++) {
+          _orderItems[i]['unitPrice'] = prices[i];
+          final product = _products.firstWhere(
+              (product) => product['id'] == _orderItems[i]['productId']);
+          _orderItems[i]['maxStock'] = _stockAtCustomerSite(product, customer);
+        }
+        if (_orderCurrency != targetCurrency) _discountInput = '';
+        _orderCurrency = targetCurrency;
+        _selectedCustomer = customer;
+        _step = 1;
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text(
+                  'Tarifs indisponibles. La sélection et le panier ont été conservés.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _repricing = false);
+    }
+  }
+
+  Future<void> _createCustomer() async {
+    final saved = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
-      builder: (context) {
-        final theme = Theme.of(context);
-        return DraggableScrollableSheet(
-          initialChildSize: 0.6,
-          maxChildSize: 0.9,
-          minChildSize: 0.3,
-          expand: false,
-          builder: (context, scrollController) {
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    'Sélectionner un client',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+      useSafeArea: true,
+      builder: (context) => const FractionallySizedBox(
+        heightFactor: .88,
+        child: CustomerForm(quickCreate: true),
+      ),
+    );
+    if (!mounted || saved == null) return;
+    final customer = _mapCustomerForUi(saved);
+    setState(() => _customers = [..._customers, customer]);
+    await _selectCustomer(customer);
+  }
+
+  Widget _customerStep() {
+    final results = _customers
+        .where((customer) => ['name', 'phone', 'email'].any((key) =>
+            (customer[key] as String).toLowerCase().contains(_customerQuery)))
+        .toList();
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 240,
+                child: TextFormField(
+                  initialValue: _customerQuery,
+                  onChanged: (value) => setState(
+                      () => _customerQuery = value.trim().toLowerCase()),
+                  decoration: const InputDecoration(
+                      labelText: 'Rechercher un client',
+                      prefixIcon: Icon(Icons.search)),
                 ),
-                Expanded(
-                  child: ListView.builder(
-                    controller: scrollController,
-                    itemCount: _customers.length,
-                    itemBuilder: (context, index) {
-                      final customer = _customers[index];
-                      final isSelected =
-                          _selectedCustomer?['id'] == customer['id'];
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor:
-                              theme.colorScheme.primary.withValues(alpha: 0.1),
-                          child: Text(
-                            (customer['name'] as String)
-                                .substring(0, 1)
-                                .toUpperCase(),
-                            style: TextStyle(
-                              color: theme.colorScheme.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        title: Text(customer['name'] as String),
-                        subtitle: Text(customer['tier'] as String),
-                        trailing: isSelected
-                            ? Icon(Icons.check_circle,
-                                color: theme.colorScheme.primary)
-                            : null,
-                        onTap: () {
-                          setState(() {
-                            if (_selectedCustomer?['id'] != customer['id']) {
-                              _orderItems.clear();
-                            }
-                            _selectedCustomer = customer;
-                            _orderItems.clear();
-                          });
-                          Navigator.pop(context);
-                        },
-                      );
-                    },
-                  ),
+              ),
+              if (_canCreateCustomer)
+                TextButton.icon(
+                  onPressed: _repricing ? null : _createCustomer,
+                  icon: const Icon(Icons.person_add_outlined),
+                  label: const Text('Nouveau client'),
                 ),
-              ],
-            );
-          },
-        );
-      },
+            ],
+          ),
+        ),
+        if (_repricing) const LinearProgressIndicator(),
+        Expanded(
+          child: results.isEmpty
+              ? const Center(
+                  child: Text('Aucun client ne correspond à la recherche.'))
+              : ListView.builder(
+                  itemCount: results.length,
+                  itemBuilder: (context, index) {
+                    final customer = results[index];
+                    return ListTile(
+                      title: Text(customer['name'] as String),
+                      subtitle: Text(customer['phone'] as String),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap:
+                          _repricing ? null : () => _selectCustomer(customer),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 
   Future<void> _handleCreateOrder() async {
+    if (_isProcessing || _repricing) return;
+    final discount = _parseDiscount();
+    if (discount == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'Saisissez une remise valide, inférieure ou égale au sous-total.'),
+      ));
+      return;
+    }
+    if (_orderItems.any((item) => !_quantityFits(item['quantity'] as int,
+        item['saleFactor'] as int, item['maxStock'] as int?))) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Ajustez les quantités au stock du site du client.'),
+      ));
+      return;
+    }
     if (_orderItems.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -695,69 +791,18 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
         customerId: _selectedCustomer!['id'] as String,
         items: items,
         currency: _orderCurrency,
+        discount: discount,
       );
 
       if (!mounted) return;
 
       setState(() {
         _isProcessing = false;
+        _orderItems.clear();
+        _discountInput = '';
+        _savedOrder = order;
+        _step = 3;
       });
-
-      final orderId = order['id'] as String? ?? '';
-
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: Row(
-            children: [
-              CustomIconWidget(
-                iconName: 'check_circle',
-                color: Theme.of(context).colorScheme.primary,
-                size: 28,
-              ),
-              SizedBox(width: 2.w),
-              const Text('Commande créée'),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'La commande a été créée avec succès.',
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              SizedBox(height: 2.h),
-              Text(
-                'ID: ${orderId.substring(0, 8).toUpperCase()}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-              ),
-            ],
-          ),
-          actions: [
-            if (RoleService.instance.canViewAllOrders)
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  _showOrderFollowup();
-                },
-                child: const Text('Suivre les commandes'),
-              ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context);
-                setState(() {
-                  _orderItems.clear();
-                });
-              },
-              child: const Text('Nouvelle commande'),
-            ),
-          ],
-        ),
-      );
     } catch (e) {
       if (!mounted) return;
 
@@ -774,6 +819,29 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+    }
+  }
+
+  Map<String, dynamic>? _savedOrder;
+  bool _printingOrder = false;
+
+  Future<void> _printOrder() async {
+    if (_printingOrder) return;
+    setState(() => _printingOrder = true);
+    try {
+      final order = await OrderService.instance
+          .getOrderForPrint(_savedOrder!['id'] as String);
+      if (order == null) throw const FormatException('Commande indisponible');
+      if (mounted) await const OrderPrintService().printOrder(order);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Impression indisponible. La commande a bien été enregistrée.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _printingOrder = false);
     }
   }
 
@@ -861,18 +929,6 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     final tax = _calculateTax();
     final total = _calculateTotal();
 
-    final customerData = _selectedCustomer ??
-        {
-          'id': '',
-          'name': 'Aucun client',
-          'phone': '',
-          'email': '',
-          'address': '',
-          'tier': 'Standard',
-          'paymentTerms': '-',
-          'creditLimit': '0',
-        };
-
     return Scaffold(
       appBar: CustomAppBar(
         title: 'Nouvelle commande',
@@ -882,107 +938,182 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
         actions: [
           if (RoleService.instance.canViewAllOrders)
             IconButton(
-              icon: const Icon(Icons.list_alt),
-              tooltip: 'Suivre les commandes',
-              onPressed: _showOrderFollowup,
-            ),
-          IconButton(
-            icon: CustomIconWidget(
-              iconName: 'swap_horiz',
-              color: theme.colorScheme.primary,
-              size: 24,
-            ),
-            onPressed: _customers.length > 1 ? _showCustomerSelector : null,
-            tooltip: 'Changer de client',
-          ),
+                icon: const Icon(Icons.list_alt),
+                tooltip: 'Suivre les commandes',
+                onPressed: _isProcessing ? null : _showOrderFollowup),
         ],
       ),
-      body: Column(
-        children: [
-          if (_orderItems.isNotEmpty)
-            OutlinedButton.icon(
-              onPressed: () {
-                final target = _cart.currentContext;
-                if (target != null) {
-                  Scrollable.ensureVisible(target,
-                      duration: const Duration(milliseconds: 300));
-                }
-              },
-              icon: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                transitionBuilder: (child, animation) =>
-                    ScaleTransition(scale: animation, child: child),
-                child: Icon(Icons.shopping_basket_outlined,
-                    key: ValueKey(_cartPulse)),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text(
+                'Étape ${_step + 1} sur 4 · ${[
+                  'Client',
+                  'Produits',
+                  'Récapitulatif',
+                  'Confirmation'
+                ][_step]}',
+                style: theme.textTheme.titleSmall,
               ),
-              label: Text('Voir le panier (${_orderItems.length})'),
             ),
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  CustomerInfoSection(
-                    customerData: customerData,
-                    onExpand: () {
-                      setState(() {
-                        _isCustomerInfoExpanded = !_isCustomerInfoExpanded;
-                      });
-                    },
-                    isExpanded: _isCustomerInfoExpanded,
+            if (_step == 0) Expanded(child: _customerStep()),
+            if (_step == 1 || _step == 2) ...[
+              ListTile(
+                title: Text(_selectedCustomer!['name'] as String),
+                trailing: TextButton(
+                  onPressed: _isProcessing || _repricing
+                      ? null
+                      : () => setState(() => _step = 0),
+                  child: const Text('Changer de client'),
+                ),
+              ),
+              if (_repricing) const LinearProgressIndicator(),
+            ],
+            if (_step == 1) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: DropdownButton<String>(
+                  value: _orderCurrency,
+                  items: const [
+                    DropdownMenuItem(
+                        value: 'CDF', child: Text('Commande en CDF')),
+                    DropdownMenuItem(
+                        value: 'USD', child: Text('Commande en USD')),
+                  ],
+                  onChanged: _repricing
+                      ? null
+                      : (currency) {
+                          if (currency != null) {
+                            _selectCustomer(_selectedCustomer!,
+                                currency: currency);
+                          }
+                        },
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: ProductSelectionSection(products: [
+                    for (final product in _products)
+                      {
+                        ...product,
+                        'stock':
+                            _stockAtCustomerSite(product, _selectedCustomer)
+                      }
+                  ], onProductAdd: _handleProductAdd),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: FilledButton.icon(
+                  onPressed: _orderItems.isEmpty || _repricing
+                      ? null
+                      : () => setState(() => _step = 2),
+                  icon: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    transitionBuilder: (child, animation) =>
+                        ScaleTransition(scale: animation, child: child),
+                    child: Icon(Icons.shopping_basket_outlined,
+                        key: ValueKey(_cartPulse)),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: DropdownButton<String>(
-                      value: _orderCurrency,
-                      items: const [
-                        DropdownMenuItem(
-                            value: 'CDF', child: Text('Commande en CDF')),
-                        DropdownMenuItem(
-                            value: 'USD', child: Text('Commande en USD')),
-                      ],
-                      onChanged: _isProcessing
+                  label: Text(
+                      'Panier : ${_orderItems.length} article${_orderItems.length == 1 ? '' : 's'}'),
+                ),
+              ),
+            ],
+            if (_step == 2)
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  children: [
+                    TextButton.icon(
+                      onPressed: _isProcessing
                           ? null
-                          : (currency) {
-                              if (currency == null ||
-                                  currency == _orderCurrency) {
-                                return;
-                              }
-                              setState(() {
-                                _orderCurrency = currency;
-                                _orderItems.clear();
-                              });
-                            },
+                          : () => setState(() => _step = 1),
+                      icon: const Icon(Icons.arrow_back),
+                      label: const Text('Ajouter des produits'),
                     ),
-                  ),
-                  ProductSelectionSection(
-                    products: _products,
-                    onProductAdd: _handleProductAdd,
-                  ),
-                  OrderItemsList(
-                    key: _cart,
-                    orderItems: _orderItems,
-                    currency: _orderCurrency,
-                    onQuantityChange: _handleQuantityChange,
-                    onSaleUnitChange: _handleSaleUnitChange,
-                    onRemove: _handleRemoveItem,
-                    onEdit: _handleEditItem,
-                  ),
-                  SizedBox(height: 16 + MediaQuery.paddingOf(context).bottom),
-                ],
+                    if (_orderItems.isEmpty)
+                      const Center(child: Text('Panier : 0 article'))
+                    else ...[
+                      IgnorePointer(
+                        ignoring: _isProcessing,
+                        child: OrderItemsList(
+                          orderItems: _orderItems,
+                          currency: _orderCurrency,
+                          onQuantityChange: _handleQuantityChange,
+                          onSaleUnitChange: _handleSaleUnitChange,
+                          onRemove: _handleRemoveItem,
+                          onEdit: _handleEditItem,
+                        ),
+                      ),
+                      if (RoleService.instance.hasPermission('orders.discount'))
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: TextFormField(
+                            initialValue: _discountInput,
+                            enabled: !_isProcessing,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: InputDecoration(
+                                labelText: 'Remise ($_orderCurrency)',
+                                errorText: _parseDiscount() == null
+                                    ? 'Montant de remise invalide'
+                                    : null),
+                            onChanged: (value) =>
+                                setState(() => _discountInput = value),
+                          ),
+                        ),
+                      OrderSummaryCard(
+                        subtotal: subtotal,
+                        discount: discount,
+                        tax: tax,
+                        total: total,
+                        currency: _orderCurrency,
+                        onCreateOrder: _handleCreateOrder,
+                        isProcessing: _isProcessing,
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            ),
-          ),
-          if (_orderItems.isNotEmpty)
-            OrderSummaryCard(
-              subtotal: subtotal,
-              discount: discount,
-              tax: tax,
-              total: total,
-              currency: _orderCurrency,
-              onCreateOrder: _handleCreateOrder,
-              isProcessing: _isProcessing,
-            ),
-        ],
+            if (_step == 3)
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    const Icon(Icons.check_circle_outline, size: 40),
+                    Text('Commande créée',
+                        style: theme.textTheme.titleLarge,
+                        textAlign: TextAlign.center),
+                    Text(_savedOrder?['order_number']?.toString() ?? '',
+                        textAlign: TextAlign.center),
+                    const SizedBox(height: 24),
+                    FilledButton.icon(
+                      onPressed: _printingOrder ? null : _printOrder,
+                      icon: const Icon(Icons.print_outlined),
+                      label: Text(_printingOrder
+                          ? 'Préparation…'
+                          : 'Imprimer le bon de commande'),
+                    ),
+                    TextButton(
+                      onPressed: _printingOrder
+                          ? null
+                          : () => setState(() {
+                                _step = 0;
+                                _selectedCustomer = null;
+                                _customerQuery = '';
+                                _savedOrder = null;
+                              }),
+                      child: const Text('Créer une autre commande'),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

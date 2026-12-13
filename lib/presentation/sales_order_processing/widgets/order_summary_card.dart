@@ -66,7 +66,7 @@ class OrderSummaryCard extends StatelessWidget {
               SizedBox(height: 1.h),
               _buildSummaryRow(
                 context,
-                'TVA (18%)',
+                'TVA',
                 '${tax.toStringAsFixed(2)} $currency',
                 false,
               ),

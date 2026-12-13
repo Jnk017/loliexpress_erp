@@ -220,6 +220,7 @@ class _ProductSelectionSectionState extends State<ProductSelectionSection> {
             ),
             // Add button
             IconButton(
+              tooltip: "Ajouter ${product['name']} au panier",
               icon: CustomIconWidget(
                 iconName: 'add_circle',
                 color: theme.colorScheme.primary,

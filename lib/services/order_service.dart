@@ -42,6 +42,21 @@ class OrderService {
     }
   }
 
+  Future<Map<String, dynamic>?> getOrderForPrint(String id) async {
+    try {
+      return await _client
+          .from('sales_orders')
+          .select(
+              '''id, order_number, order_date, currency, subtotal, discount_amount, tax_amount, total_amount,
+                  customers(company_name), order_items(quantity, unit_price, line_total, sale_quantity,
+                  sale_unit, sale_stock_unit, base_units_per_sale_unit, products(name))''')
+          .eq('id', id)
+          .maybeSingle();
+    } catch (e) {
+      throw Exception('Erreur lors du chargement de la commande: $e');
+    }
+  }
+
   Future<double> getOrderUnitPrice({
     required String customerId,
     required String productId,
@@ -97,6 +112,10 @@ class OrderService {
     double? exchangeRate,
     String paymentType = 'cash',
   }) async {
+    if (customerId.trim().isEmpty) {
+      throw ArgumentError.value(
+          customerId, 'customerId', 'Sélectionnez un client.');
+    }
     if (items.isEmpty) {
       throw ArgumentError.value(
         items,

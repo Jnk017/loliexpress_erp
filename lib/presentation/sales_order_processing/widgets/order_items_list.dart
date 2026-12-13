@@ -144,13 +144,15 @@ class OrderItemsList extends StatelessWidget {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: CustomImageWidget(
-                  imageUrl: item["image"] as String,
-                  width: 15.w,
-                  height: 15.w,
-                  fit: BoxFit.cover,
-                  semanticLabel: item["semanticLabel"] as String,
-                ),
+                child: (item['image'] as String).isEmpty
+                    ? const Icon(Icons.inventory_2_outlined)
+                    : CustomImageWidget(
+                        imageUrl: item['image'] as String,
+                        width: 15.w,
+                        height: 15.w,
+                        fit: BoxFit.cover,
+                        semanticLabel: item['semanticLabel'] as String,
+                      ),
               ),
             ),
             SizedBox(width: 3.w),
@@ -181,7 +183,10 @@ class OrderItemsList extends StatelessWidget {
                       onChanged: (unit) {
                         if (unit != null) onSaleUnitChange(index, unit);
                       },
-                    ),
+                    )
+                  else
+                    Text(item['saleUnit'] as String,
+                        style: theme.textTheme.bodySmall),
                   if (factor > 1)
                     Text('${quantity * factor} ${item['stockUnit']}'),
                   SizedBox(height: 0.5.h),
