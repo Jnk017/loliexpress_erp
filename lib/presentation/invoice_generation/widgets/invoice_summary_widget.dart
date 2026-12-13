@@ -10,14 +10,16 @@ class InvoiceSummaryWidget extends StatelessWidget {
     required this.total,
     required this.currency,
     required this.onSaveDraft,
-    required this.onSharePdf,
+    required this.onCreateInvoice,
+    this.issued = false,
     this.isProcessing = false,
   });
 
   final double total;
   final String currency;
-  final VoidCallback onSaveDraft;
-  final VoidCallback onSharePdf;
+  final VoidCallback? onSaveDraft;
+  final VoidCallback? onCreateInvoice;
+  final bool issued;
   final bool isProcessing;
 
   @override
@@ -60,16 +62,17 @@ class InvoiceSummaryWidget extends StatelessWidget {
               spacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: colors.outlineVariant),
-                    foregroundColor: colors.onSurface,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    minimumSize: const Size(0, 44),
+                if (!issued)
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(color: colors.outlineVariant),
+                      foregroundColor: colors.onSurface,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      minimumSize: const Size(0, 44),
+                    ),
+                    onPressed: isProcessing ? null : onSaveDraft,
+                    child: const Text('Brouillon'),
                   ),
-                  onPressed: isProcessing ? null : onSaveDraft,
-                  child: const Text('Brouillon'),
-                ),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: AppTheme.loliexpressRed,
@@ -77,14 +80,18 @@ class InvoiceSummaryWidget extends StatelessWidget {
                     minimumSize: const Size(0, 44),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                   ),
-                  onPressed: isProcessing ? null : onSharePdf,
+                  onPressed: isProcessing ? null : onCreateInvoice,
                   icon: isProcessing
                       ? const SizedBox.square(
                           dimension: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.ios_share_outlined, size: 18),
-                  label: const Text('Partager le PDF'),
+                      : Icon(
+                          issued
+                              ? Icons.picture_as_pdf_outlined
+                              : Icons.receipt_long_outlined,
+                          size: 18),
+                  label: Text(issued ? 'Options PDF' : 'Créer la facture'),
                 ),
               ],
             ),

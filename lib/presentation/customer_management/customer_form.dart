@@ -6,10 +6,15 @@ import '../../services/customer_service.dart';
 import '../../services/role_service.dart';
 
 class CustomerForm extends StatefulWidget {
-  const CustomerForm({super.key, this.customer, this.quickCreate = false});
+  const CustomerForm(
+      {super.key,
+      this.customer,
+      this.quickCreate = false,
+      this.forInvoice = false});
 
   final Map<String, dynamic>? customer;
   final bool quickCreate;
+  final bool forInvoice;
 
   @override
   State<CustomerForm> createState() => _CustomerFormState();
@@ -68,10 +73,27 @@ class _CustomerFormState extends State<CustomerForm> {
         }
         return;
       }
-      final saved = customer == null
-          ? await CustomerService.instance.createCustomer(data)
-          : await CustomerService.instance
-              .updateCustomer(customer['id'] as String, data);
+      final role = RoleService.instance;
+      final invoiceCashier = customer == null &&
+          widget.forInvoice &&
+          role.hasPermission('invoices.manage') &&
+          role.hasPermission('customers.manage') &&
+          !role.hasPermission('customers.full') &&
+          !role.hasPermission('customers.assigned');
+      final saved = invoiceCashier
+          ? Map<String, dynamic>.from(await Supabase.instance.client.rpc(
+              'create_invoice_quick_customer',
+              params: {
+                'p_company_name': data['company_name'],
+                'p_phone': data['phone'],
+                'p_address': data['address'],
+                'p_warehouse_id': data['warehouse_id'],
+              },
+            ) as Map)
+          : customer == null
+              ? await CustomerService.instance.createCustomer(data)
+              : await CustomerService.instance
+                  .updateCustomer(customer['id'] as String, data);
       if (mounted) Navigator.of(context).pop(saved);
     } catch (error) {
       if (mounted) {

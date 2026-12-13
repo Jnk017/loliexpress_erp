@@ -9,12 +9,14 @@ class InvoiceHeaderWidget extends StatelessWidget {
   final String invoiceNumber;
   final String? selectedCustomer;
   final VoidCallback onCustomerTap;
+  final VoidCallback onNewCustomer;
 
   const InvoiceHeaderWidget({
     super.key,
     required this.invoiceNumber,
     this.selectedCustomer,
     required this.onCustomerTap,
+    required this.onNewCustomer,
   });
 
   @override
@@ -122,6 +124,14 @@ class InvoiceHeaderWidget extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: onNewCustomer,
+              icon: const Icon(Icons.person_add_outlined, size: 18),
+              label: const Text('Nouveau client'),
             ),
           ),
         ],

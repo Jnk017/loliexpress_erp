@@ -18,6 +18,18 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final calls = <String>[];
+  final issues = <Map<String, dynamic>>[];
+  const lines = [
+    {
+      'product_id': 'product-1',
+      'product_name': 'Eau',
+      'quantity': 2,
+      'unit': 'Paquet',
+      'base_quantity': 24,
+      'unit_price': 4500,
+      'line_total': 9000
+    }
+  ];
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
@@ -31,7 +43,46 @@ void main() {
       httpClient: MockClient((request) async {
         final endpoint = request.url.pathSegments.last;
         calls.add(endpoint);
+        if (endpoint == 'issue_manual_invoice') {
+          issues.add(jsonDecode(request.body) as Map<String, dynamic>);
+          if (issues.length == 1) {
+            return http.Response(
+                '{"code":"22023","message":"Validation refusée"}', 400,
+                request: request,
+                headers: {'content-type': 'application/json'});
+          }
+        }
         final Object payload = switch (endpoint) {
+          'assigned_warehouse' => 'site-1',
+          'list_accessible_warehouses' => [
+              {'id': 'site-1', 'name': 'ISPT'}
+            ],
+          'customers' when request.method == 'POST' => {
+              'id': 'new-customer',
+              'company_name': 'Client pilote',
+            },
+          'products' => [
+              {
+                'id': 'product-1',
+                'name': 'Eau',
+                'sku': 'EAU',
+                'unit_price': 375,
+                'currency': 'CDF',
+                'unit_of_measure': 'Bouteille',
+                'inventory_packaging': {
+                  'base_unit': 'Bouteille',
+                  'packages': {'Paquet': 12}
+                },
+              }
+            ],
+          'quote_manual_invoice_lines' => lines,
+          'issue_manual_invoice' => {
+              'invoice': {
+                'id': issues.last['p_request_id'],
+                'invoice_number': 'FAC-REAL'
+              },
+              'lines': lines,
+            },
           'get_company_settings' => {'default_currency': 'CDF'},
           'user_profiles' => {
               'role': 'admin',
@@ -86,6 +137,8 @@ void main() {
       });
     }
     tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 24);
+    addTearDown(tester.view.resetPadding);
     tester.view.physicalSize = Size(output == null ? 350 : 414, 880);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -122,19 +175,11 @@ void main() {
     expect(
         find.descendant(of: footer, matching: find.bySubtype<FilledButton>()),
         findsOneWidget);
-    expect(find.text('Partager le PDF').hitTestable(), findsOneWidget);
+    expect(find.text('Créer la facture').hitTestable(), findsOneWidget);
+    expect(tester.getBottomLeft(find.text('Créer la facture')).dy,
+        lessThan(880 - 24));
     expect(find.text('Envoyer la facture'), findsNothing);
     expect(calls, isNot(contains('exchange_rates')));
-    if (output != null) {
-      await tester.runAsync(() async {
-        final boundary = boundaryKey.currentContext!.findRenderObject()!
-            as RenderRepaintBoundary;
-        final image = await boundary.toImage();
-        final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
-        File(output).writeAsBytesSync(bytes.buffer.asUint8List());
-        image.dispose();
-      });
-    }
 
     await tester.tap(order);
     await tester.pump();
@@ -159,9 +204,66 @@ void main() {
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
 
-    await tester.drag(
-        find.byType(SingleChildScrollView).first, const Offset(0, -400));
+    await tester.ensureVisible(find.text('Nouveau client'));
+    await tester.tap(find.text('Nouveau client'));
     await tester.pumpAndSettle();
-    expect(find.text('Partager le PDF').hitTestable(), findsOneWidget);
+    for (final (label, value) in [
+      ('Nom de l’entreprise *', 'Client pilote'),
+      ('Téléphone *', '0990000000'),
+      ('Adresse *', 'Avenue de recette'),
+    ]) {
+      await tester.enterText(find.widgetWithText(TextFormField, label), value);
+    }
+    await tester.ensureVisible(find.text('Enregistrer'));
+    await tester.tap(find.text('Enregistrer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Client pilote'), findsOneWidget);
+
+    final add = find.text('Ajouter un article');
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Rechercher un produit'), 'EAU');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eau'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bouteille'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Paquet').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Quantité'), '2');
+    await tester.tap(find.text('Confirmer'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 Paquet'), findsOneWidget);
+    expect(find.text('9\u202f000 CDF'), findsOneWidget);
+    expect(find.text('Partager le PDF'), findsNothing);
+    if (output != null) {
+      await tester.ensureVisible(order);
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        final boundary = boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+        final image = await boundary.toImage();
+        final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+        File(output).writeAsBytesSync(bytes.buffer.asUint8List());
+        image.dispose();
+      });
+    }
+
+    final create = find.text('Créer la facture');
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    expect(find.text('Partager le PDF'), findsNothing);
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    expect(issues, hasLength(2));
+    expect(issues.first, issues.last);
+    expect(issues.last['p_customer_id'], 'new-customer');
+    expect(issues.last['p_payload']['expected_total'], 9000);
+    expect(issues.last['p_payload']['items'].single['unit'], 'Paquet');
+    expect(find.text('Facture FAC-REAL créée'), findsOneWidget);
+    expect(find.text('Partager le PDF'), findsOneWidget);
+    expect(find.text('Imprimer'), findsOneWidget);
   });
 }

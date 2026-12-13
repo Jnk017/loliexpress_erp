@@ -13,6 +13,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/app_export.dart';
 import '../../core/request_id.dart';
 import '../../services/customer_service.dart';
+import '../../services/role_service.dart';
+import '../customer_management/customer_form.dart';
 import '../../services/company_settings_service.dart';
 import '../../services/order_service.dart';
 import '../../services/product_service.dart';
@@ -62,6 +64,13 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
   // Invoice Data
   String _invoiceNumber = '';
   String? _draftId;
+  final _manualRequestId = newRequestId();
+  Map<String, dynamic>? _pendingManualRequest;
+  Map<String, dynamic>? _issuedManual;
+  bool get _canIssueManual =>
+      RoleService.instance.hasPermission('invoices.issue_order') ||
+      RoleService.instance.hasPermission('invoices.manage') ||
+      _canIssueInvoice;
   Map<String, dynamic>? _selectedCustomerData;
   DateTime _issueDate = DateTime.now();
   String? _paymentCondition;
@@ -661,26 +670,25 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
   Future<void> _loadInvoiceSources() async {
     final results = await Future.wait([
       CustomerService.instance.getCustomers(limit: 1000),
-      ProductService.instance.getProducts(limit: 1000),
+      ProductService.instance.getProducts(limit: 1000, activeOnly: true),
     ]);
     if (!mounted) return;
     setState(() {
-      _customers = (results[0]).map((customer) {
-        return {
-          'id': customer['id'],
-          'name': customer['company_name'] ?? 'Client inconnu',
-          'email': customer['email'] ?? '',
-          'phone': customer['phone'] ?? '',
-          'address': customer['address'] ?? '',
-          'paymentTerms': 30,
-        };
-      }).toList();
+      _customers = [
+        ...results[0].map(_mapCustomer),
+        for (final item in _customers)
+          if (!results[0].any((row) => row['id'] == item['id'])) item,
+      ];
       _products = (results[1]).map((product) {
         return {
           'id': product['id'],
           'name': product['name'] ?? 'Produit inconnu',
           'unitPrice': (product['unit_price'] as num?)?.toDouble() ?? 0,
           'taxRate': 0.0,
+          'currency': product['currency'] ?? 'CDF',
+          'sku': product['sku'],
+          'baseUnit': product['unit_of_measure'] ?? 'pièce',
+          'packaging': product['inventory_packaging'],
         };
       }).toList();
     });
@@ -727,6 +735,39 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     }
   }
 
+  Map<String, dynamic> _mapCustomer(Map<String, dynamic> customer) => {
+        'id': customer['id'],
+        'name': customer['company_name'] ?? 'Client inconnu',
+        'email': customer['email'] ?? '',
+        'phone': customer['phone'] ?? '',
+        'address': customer['address'] ?? '',
+      };
+
+  Future<void> _newCustomer() async {
+    final saved = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const FractionallySizedBox(
+        heightFactor: .88,
+        child: CustomerForm(quickCreate: true, forInvoice: true),
+      ),
+    );
+    if (!mounted || saved == null) return;
+    final customer = _mapCustomer(saved);
+    setState(() => _customers.add(customer));
+    await _applyCustomer(customer);
+  }
+
+  Future<void> _applyCustomer(Map<String, dynamic> customer) async {
+    if (_lineItems.isNotEmpty &&
+        _canIssueManual &&
+        !await _reprice(customer['id'] as String, _currency)) {
+      return;
+    }
+    if (mounted) setState(() => _selectedCustomerData = customer);
+  }
+
   Future<void> _selectCustomer() async {
     if (!await _ensureInvoiceSources() || !mounted) return;
     final selected = await showModalBottomSheet<Map<String, dynamic>>(
@@ -735,16 +776,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       backgroundColor: Colors.transparent,
       builder: (context) => _buildCustomerSelector(),
     );
-
-    if (selected != null) {
-      setState(() {
-        _selectedCustomerData = selected;
-        _paymentDays = selected['paymentTerms'] as int;
-        _dueDate = _issueDate.add(Duration(days: _paymentDays));
-        _termsController.text =
-            'Paiement à effectuer dans les $_paymentDays jours suivant la date de facturation. Pénalités de retard applicables selon les conditions générales de vente.';
-      });
-    }
+    if (mounted && selected != null) await _applyCustomer(selected);
   }
 
   Widget _buildCustomerSelector() {
@@ -770,12 +802,13 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
+                Expanded(
+                    child: Text(
                   'Sélectionner un client',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
-                ),
+                )),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
                   icon: CustomIconWidget(
@@ -894,7 +927,15 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       ),
     );
 
-    if (selected != null) {
+    if (!mounted || selected == null || selected == _currency) return;
+    final customer = _selectedCustomerData?['id'] as String?;
+    if (_lineItems.isNotEmpty &&
+        _canIssueManual &&
+        customer != null &&
+        !await _reprice(customer, selected)) {
+      return;
+    }
+    if (mounted) {
       setState(() {
         _currencyChosen = true;
         _currency = selected;
@@ -1014,28 +1055,107 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     );
   }
 
+  Map<String, dynamic> _lineRequest(Map<String, dynamic> item) => {
+        'product_id': item['productId'],
+        'quantity': item['quantity'],
+        'unit': item['unit'],
+      };
+
+  Future<List<Map<String, dynamic>>> _quote(String customer, String currency,
+      List<Map<String, dynamic>> items) async {
+    final response = await Supabase.instance.client.rpc(
+      'quote_manual_invoice_lines',
+      params: {
+        'p_customer_id': customer,
+        'p_currency': currency,
+        'p_items': items.map(_lineRequest).toList(),
+      },
+    );
+    return (response as List)
+        .map((row) => <String, dynamic>{
+              'productId': row['product_id'],
+              'productName': row['product_name'],
+              'quantity': row['quantity'],
+              'unit': row['unit'],
+              'unitPrice': (row['unit_price'] as num).toDouble(),
+              'taxRate': 0.0,
+            })
+        .toList();
+  }
+
+  Future<bool> _reprice(String customer, String currency) async {
+    setState(() => _isProcessing = true);
+    try {
+      final priced = await _quote(customer, currency, _lineItems);
+      if (!mounted) return false;
+      setState(() => _lineItems
+        ..clear()
+        ..addAll(priced));
+      return true;
+    } catch (_) {
+      if (mounted) {
+        _showErrorSnackBar('Tarifs indisponibles. La saisie est conservée.');
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
+    }
+  }
+
   Future<void> _addProduct() async {
+    if (_isProcessing || _pendingManualRequest != null) return;
+    if (_selectedCustomerData == null) {
+      _showErrorSnackBar(
+          'Sélectionnez ou créez un client avant d’ajouter un article.');
+      return;
+    }
     if (!await _ensureInvoiceSources() || !mounted) return;
     final selected = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      useSafeArea: true,
       builder: (context) => _buildProductSelector(),
     );
-
-    if (selected != null) {
-      final quantity = await _showQuantityDialog();
-      if (quantity != null && quantity > 0) {
-        setState(() {
-          _lineItems.add({
-            'productId': selected['id'],
-            'productName': selected['name'],
-            'quantity': quantity,
-            'unitPrice': selected['unitPrice'],
-            'taxRate': selected['taxRate'],
-          });
-        });
+    if (!mounted || selected == null) return;
+    final base = selected['baseUnit'] as String;
+    final packaging = selected['packaging'] as Map?;
+    final packages = packaging?['base_unit'] == base
+        ? (packaging?['packages'] as Map?)
+        : null;
+    final units = <String, int>{
+      base: 1,
+      if (packages != null)
+        for (final entry in packages.entries)
+          if (entry.key is String &&
+              entry.value is int &&
+              (entry.value as int) > 0)
+            entry.key as String: entry.value as int,
+    };
+    final choice = await _showQuantityDialog(units.keys.toList());
+    if (!mounted || choice == null) return;
+    final item = <String, dynamic>{
+      'productId': selected['id'],
+      'productName': selected['name'],
+      'quantity': choice.quantity,
+      'unit': choice.unit,
+      'unitPrice': (selected['unitPrice'] as double) * units[choice.unit]!,
+      'taxRate': 0.0,
+    };
+    if (_canIssueManual) {
+      setState(() => _isProcessing = true);
+      try {
+        final priced = await _quote(
+            _selectedCustomerData!['id'] as String, _currency, [item]);
+        if (mounted) setState(() => _lineItems.add(priced.single));
+      } catch (_) {
+        if (mounted) {
+          _showErrorSnackBar('Le tarif de cet article est indisponible.');
+        }
+      } finally {
+        if (mounted) setState(() => _isProcessing = false);
       }
+    } else {
+      setState(() => _lineItems.add(item));
     }
   }
 
@@ -1045,8 +1165,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     var query = '';
     return StatefulBuilder(builder: (context, update) {
       final results = _products
-          .where((product) =>
-              (product['name'] as String).toLowerCase().contains(query))
+          .where((product) => '${product['name']} ${product['sku'] ?? ''}'
+              .toLowerCase()
+              .contains(query))
           .toList();
       return Container(
         height: 70.h,
@@ -1068,12 +1189,13 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
+                  Expanded(
+                      child: Text(
                     'Ajouter un produit',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
-                  ),
+                  )),
                   Row(
                     children: [
                       IconButton(
@@ -1145,7 +1267,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                                 ),
                                 SizedBox(height: 0.5.h),
                                 Text(
-                                  'TVA ${(product['taxRate'] as double).toStringAsFixed(0)}%',
+                                  product['sku'] as String? ?? 'Catalogue',
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: theme.colorScheme.onSurfaceVariant,
                                   ),
@@ -1154,7 +1276,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                             ),
                           ),
                           Text(
-                            '${(product['unitPrice'] as double).toStringAsFixed(0)} FC',
+                            "${_formatCurrency(product['unitPrice'] as double)} ${product['currency']}",
                             style: theme.textTheme.bodyMedium?.copyWith(
                               fontWeight: FontWeight.w600,
                               color: theme.colorScheme.primary,
@@ -1173,46 +1295,65 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     });
   }
 
-  Future<int?> _showQuantityDialog() async {
-    final controller = TextEditingController(text: '1');
-    return showDialog<int>(
+  Future<({String unit, int quantity})?> _showQuantityDialog(List<String> units,
+      {int initial = 1}) async {
+    var unit = units.first;
+    var quantity = initial;
+    return showDialog<({String unit, int quantity})>(
       context: context,
-      builder: (context) {
+      builder: (context) => StatefulBuilder(builder: (context, update) {
         return AlertDialog(
-          title: const Text('Quantité'),
-          content: TextField(
-            controller: controller,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Entrez la quantité',
-              border: OutlineInputBorder(),
-            ),
-            autofocus: true,
+          title: const Text('Quantité et conditionnement'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: unit,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Conditionnement'),
+                items: [
+                  for (final option in units)
+                    DropdownMenuItem(value: option, child: Text(option)),
+                ],
+                onChanged: (value) {
+                  if (value != null) update(() => unit = value);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: '$initial',
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Quantité'),
+                onChanged: (value) =>
+                    update(() => quantity = int.tryParse(value) ?? 0),
+              ),
+            ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Annuler'),
             ),
-            ElevatedButton(
-              onPressed: () {
-                final quantity = int.tryParse(controller.text);
-                Navigator.pop(context, quantity);
-              },
+            FilledButton(
+              onPressed: quantity < 1 || quantity > 100000
+                  ? null
+                  : () =>
+                      Navigator.pop(context, (unit: unit, quantity: quantity)),
               child: const Text('Confirmer'),
             ),
           ],
         );
-      },
+      }),
     );
   }
 
-  void _editLineItem(int index) async {
-    final quantity = await _showQuantityDialog();
-    if (quantity != null && quantity > 0) {
-      setState(() {
-        _lineItems[index]['quantity'] = quantity;
-      });
+  Future<void> _editLineItem(int index) async {
+    final item = _lineItems[index];
+    final choice = await _showQuantityDialog([item['unit'] as String],
+        initial: item['quantity'] as int);
+    if (mounted && choice != null) {
+      setState(() => item['quantity'] = choice.quantity);
     }
   }
 
@@ -1272,9 +1413,15 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     }
   }
 
+  DateTime _invoicePdfDate(String timestamp, bool manual) {
+    final date = DateTime.parse(timestamp);
+    return manual ? date.toUtc().add(const Duration(hours: 1)) : date.toLocal();
+  }
+
   Future<Uint8List> _buildInvoicePdf({
     Map<String, dynamic>? issuedInvoice,
     Map<String, dynamic>? issuedOrder,
+    Map<String, dynamic>? manual,
   }) async {
     final storedPresentation = issuedInvoice?['company_presentation'];
     final presentation = storedPresentation is Map
@@ -1285,10 +1432,11 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         issuedInvoice?['invoice_number'] as String? ?? _invoiceNumber;
     final issueDate = issuedInvoice == null
         ? _issueDate
-        : DateTime.parse(issuedInvoice['invoice_date'] as String).toLocal();
+        : _invoicePdfDate(
+            issuedInvoice['invoice_date'] as String, manual != null);
     final dueDate = issuedInvoice == null
         ? _dueDate
-        : DateTime.parse(issuedInvoice['due_date'] as String).toLocal();
+        : _invoicePdfDate(issuedInvoice['due_date'] as String, manual != null);
     final customer = issuedOrder == null
         ? _selectedCustomerData!
         : {
@@ -1297,26 +1445,37 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
             'email': '',
             'phone': '',
           };
-    final items = issuedInvoice == null
-        ? _lineItems
-        : (await Supabase.instance.client
-                .from('invoice_lines')
-                .select('original_qty,net_unit_price,net_line_total,'
-                    'order_items(product_id,products(name))')
-                .eq('invoice_id', issuedInvoice['id'] as String)
-                .order('order_item_id'))
-            .map((line) {
-            final orderItem = line['order_items'] as Map?;
-            return <String, dynamic>{
-              'productName': (orderItem?['products'] as Map?)?['name'] ??
-                  orderItem?['product_id'] ??
-                  'Article',
-              'quantity': line['original_qty'],
-              'unitPrice': (line['net_unit_price'] as num).toDouble(),
-              'taxRate': 0.0,
-              'frozenTotal': (line['net_line_total'] as num).toDouble(),
-            };
-          }).toList();
+    final items = manual != null
+        ? [
+            for (final line in manual['lines'] as List)
+              <String, dynamic>{
+                'productName': "${line['product_name']} · ${line['unit']}",
+                'quantity': line['quantity'],
+                'unitPrice': (line['unit_price'] as num).toDouble(),
+                'taxRate': 0.0,
+                'frozenTotal': (line['line_total'] as num).toDouble(),
+              },
+          ]
+        : issuedInvoice == null
+            ? _lineItems
+            : (await Supabase.instance.client
+                    .from('invoice_lines')
+                    .select('original_qty,net_unit_price,net_line_total,'
+                        'order_items(product_id,products(name))')
+                    .eq('invoice_id', issuedInvoice['id'] as String)
+                    .order('order_item_id'))
+                .map((line) {
+                final orderItem = line['order_items'] as Map?;
+                return <String, dynamic>{
+                  'productName': (orderItem?['products'] as Map?)?['name'] ??
+                      orderItem?['product_id'] ??
+                      'Article',
+                  'quantity': line['original_qty'],
+                  'unitPrice': (line['net_unit_price'] as num).toDouble(),
+                  'taxRate': 0.0,
+                  'frozenTotal': (line['net_line_total'] as num).toDouble(),
+                };
+              }).toList();
     final subtotal = (issuedInvoice?['subtotal'] as num?)?.toDouble() ??
         _calculateSubtotal();
     final discount =
@@ -1328,230 +1487,222 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         _calculateTotal();
     final homeDelivery =
         issuedInvoice?['home_delivery'] as bool? ?? _homeDelivery;
-    final terms = issuedInvoice == null ? _termsController.text : '';
+    final terms = manual?['terms'] as String? ??
+        (issuedInvoice == null ? _termsController.text : '');
     final notes = issuedInvoice == null
         ? _notesController.text
         : issuedInvoice['notes'] as String? ?? '';
     final pdf = pw.Document();
 
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
+        maxPages: 100,
         build: (pw.Context context) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              // Header
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
+          return [
+            // Header
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      presentation['company_name'] as String? ?? 'LoliExpress',
+                      style: pw.TextStyle(
+                        fontSize: 24,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.SizedBox(height: 8),
+                    for (final key in [
+                      'company_address',
+                      'company_phone',
+                      'tax_identifier'
+                    ])
+                      if (presentation[key] is String)
+                        pw.Text(presentation[key] as String),
+                  ],
+                ),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text(
+                      issuedInvoice == null
+                          ? 'BROUILLON · ${presentation['pdf_title'] ?? 'FACTURE'}'
+                          : presentation['pdf_title'] as String? ?? 'FACTURE',
+                      style: pw.TextStyle(
+                        fontSize: 20,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.SizedBox(height: 8),
+                    pw.Text(invoiceNumber),
+                  ],
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 32),
+            // Customer Info
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'Facturé à:',
+                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                    ),
+                    pw.SizedBox(height: 8),
+                    pw.Text(customer['name'] as String),
+                    pw.Text(customer['address'] as String),
+                    pw.Text(customer['email'] as String),
+                    pw.Text(customer['phone'] as String),
+                  ],
+                ),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text('Date d\'émission: ${_formatDate(issueDate)}'),
+                    pw.Text('Date d\'échéance: ${_formatDate(dueDate)}'),
+                    if (issuedInvoice == null)
                       pw.Text(
-                        presentation['company_name'] as String? ??
-                            'LoliExpress',
-                        style: pw.TextStyle(
-                          fontSize: 24,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                      pw.SizedBox(height: 8),
-                      for (final key in [
-                        'company_address',
-                        'company_phone',
-                        'tax_identifier'
-                      ])
-                        if (presentation[key] is String)
-                          pw.Text(presentation[key] as String),
-                    ],
-                  ),
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.end,
-                    children: [
-                      pw.Text(
-                        issuedInvoice == null
-                            ? 'BROUILLON · ${presentation['pdf_title'] ?? 'FACTURE'}'
-                            : presentation['pdf_title'] as String? ?? 'FACTURE',
-                        style: pw.TextStyle(
-                          fontSize: 20,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                      pw.SizedBox(height: 8),
-                      pw.Text(invoiceNumber),
-                    ],
-                  ),
-                ],
-              ),
-              pw.SizedBox(height: 32),
-              // Customer Info
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        'Facturé à:',
-                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                      ),
-                      pw.SizedBox(height: 8),
-                      pw.Text(customer['name'] as String),
-                      pw.Text(customer['address'] as String),
-                      pw.Text(customer['email'] as String),
-                      pw.Text(customer['phone'] as String),
-                    ],
-                  ),
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.end,
-                    children: [
-                      pw.Text('Date d\'émission: ${_formatDate(issueDate)}'),
-                      pw.Text('Date d\'échéance: ${_formatDate(dueDate)}'),
-                      if (issuedInvoice == null)
-                        pw.Text('Mode de paiement: $_paymentMethod'),
-                    ],
-                  ),
-                ],
-              ),
-              pw.SizedBox(height: 32),
-              // Line Items Table
-              pw.Table(
-                border: pw.TableBorder.all(),
-                children: [
-                  pw.TableRow(
-                    decoration:
-                        const pw.BoxDecoration(color: PdfColors.grey300),
-                    children: [
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.all(8),
-                        child: pw.Text('Produit',
-                            style:
-                                pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                      ),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.all(8),
-                        child: pw.Text('Qté',
-                            style:
-                                pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                      ),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.all(8),
-                        child: pw.Text(
-                            issuedInvoice == null
-                                ? 'Prix unitaire'
-                                : 'Prix unitaire net',
-                            style:
-                                pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                      ),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.all(8),
-                        child: pw.Text('TVA',
-                            style:
-                                pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                      ),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.all(8),
-                        child: pw.Text(
-                            issuedInvoice == null ? 'Total' : 'Total net',
-                            style:
-                                pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                      ),
-                    ],
-                  ),
-                  ...items.map((item) {
-                    final quantity = item['quantity'] as int;
-                    final unitPrice = item['unitPrice'] as double;
-                    final taxRate = item['taxRate'] as double;
-                    final subtotal = quantity * unitPrice;
-                    final tax = subtotal * (taxRate / 100);
-                    final total =
-                        item['frozenTotal'] as double? ?? subtotal + tax;
+                          "Mode de paiement: ${manual?['payment_method'] ?? _paymentMethod}"),
+                  ],
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 32),
+            // Line Items Table
+            pw.Table(
+              border: pw.TableBorder.all(),
+              children: [
+                pw.TableRow(
+                  decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+                  children: [
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.all(8),
+                      child: pw.Text('Produit',
+                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.all(8),
+                      child: pw.Text('Qté',
+                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.all(8),
+                      child: pw.Text(
+                          issuedInvoice == null
+                              ? 'Prix unitaire'
+                              : 'Prix unitaire net',
+                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.all(8),
+                      child: pw.Text('TVA',
+                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.all(8),
+                      child: pw.Text(
+                          issuedInvoice == null ? 'Total' : 'Total net',
+                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    ),
+                  ],
+                ),
+                ...items.map((item) {
+                  final quantity = item['quantity'] as int;
+                  final unitPrice = item['unitPrice'] as double;
+                  final taxRate = item['taxRate'] as double;
+                  final subtotal = quantity * unitPrice;
+                  final tax = subtotal * (taxRate / 100);
+                  final total =
+                      item['frozenTotal'] as double? ?? subtotal + tax;
 
-                    return pw.TableRow(
-                      children: [
-                        pw.Padding(
-                          padding: const pw.EdgeInsets.all(8),
-                          child: pw.Text(item['productName'] as String),
-                        ),
-                        pw.Padding(
-                          padding: const pw.EdgeInsets.all(8),
-                          child: pw.Text(quantity.toString()),
-                        ),
-                        pw.Padding(
-                          padding: const pw.EdgeInsets.all(8),
-                          child: pw.Text(
-                              '${_formatCurrency(unitPrice)} $currency'),
-                        ),
-                        pw.Padding(
-                          padding: const pw.EdgeInsets.all(8),
-                          child: pw.Text('${taxRate.toStringAsFixed(0)}%'),
-                        ),
-                        pw.Padding(
-                          padding: const pw.EdgeInsets.all(8),
-                          child: pw.Text('${_formatCurrency(total)} $currency'),
-                        ),
-                      ],
-                    );
-                  }),
-                ],
-              ),
-              pw.SizedBox(height: 16),
-              // Totals
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.end,
-                children: [
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  return pw.TableRow(
                     children: [
-                      pw.Text(
-                          'Sous-total: ${_formatCurrency(subtotal)} $currency'),
-                      pw.Text(
-                          'TVA: ${_formatCurrency(_calculateTax())} $currency'),
-                      if (discount > 0)
-                        pw.Text(
-                            'Remise: ${_formatCurrency(discount)} $currency'),
-                      if (homeDelivery)
-                        pw.Text(
-                            'Livraison à domicile: ${_formatCurrency(fee)} $currency'),
-                      pw.SizedBox(height: 8),
-                      pw.Text(
-                        'Total: ${_formatCurrency(totalAmount)} $currency',
-                        style: pw.TextStyle(
-                          fontSize: 18,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(8),
+                        child: pw.Text(item['productName'] as String),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(8),
+                        child: pw.Text(quantity.toString()),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(8),
+                        child:
+                            pw.Text('${_formatCurrency(unitPrice)} $currency'),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(8),
+                        child: pw.Text('${taxRate.toStringAsFixed(0)}%'),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(8),
+                        child: pw.Text('${_formatCurrency(total)} $currency'),
                       ),
                     ],
-                  ),
-                ],
+                  );
+                }),
+              ],
+            ),
+            pw.SizedBox(height: 16),
+            // Totals
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.end,
+              children: [
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text(
+                        'Sous-total: ${_formatCurrency(subtotal)} $currency'),
+                    pw.Text(
+                        'TVA: ${_formatCurrency(_calculateTax())} $currency'),
+                    if (discount > 0)
+                      pw.Text('Remise: ${_formatCurrency(discount)} $currency'),
+                    if (homeDelivery)
+                      pw.Text(
+                          'Livraison à domicile: ${_formatCurrency(fee)} $currency'),
+                    pw.SizedBox(height: 8),
+                    pw.Text(
+                      'Total: ${_formatCurrency(totalAmount)} $currency',
+                      style: pw.TextStyle(
+                        fontSize: 18,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 32),
+            // Terms
+            if (terms.isNotEmpty) ...[
+              pw.Text(
+                'Conditions de paiement:',
+                style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
               ),
-              pw.SizedBox(height: 32),
-              // Terms
-              if (terms.isNotEmpty) ...[
-                pw.Text(
-                  'Conditions de paiement:',
-                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                ),
-                pw.SizedBox(height: 8),
-                pw.Text(terms),
-                pw.SizedBox(height: 16),
-              ],
-              // Notes
-              if (notes.isNotEmpty) ...[
-                pw.Text(
-                  'Notes:',
-                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                ),
-                pw.SizedBox(height: 8),
-                pw.Text(notes),
-              ],
-              if (presentation['pdf_footer'] is String) ...[
-                pw.SizedBox(height: 16),
-                pw.Text(presentation['pdf_footer'] as String),
-              ],
+              pw.SizedBox(height: 8),
+              pw.Text(terms),
+              pw.SizedBox(height: 16),
             ],
-          );
+            // Notes
+            if (notes.isNotEmpty) ...[
+              pw.Text(
+                'Notes:',
+                style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+              ),
+              pw.SizedBox(height: 8),
+              pw.Text(notes),
+            ],
+            if (presentation['pdf_footer'] is String) ...[
+              pw.SizedBox(height: 16),
+              pw.Text(presentation['pdf_footer'] as String),
+            ],
+          ];
         },
       ),
     );
@@ -1559,43 +1710,145 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     return pdf.save();
   }
 
-  Future<void> _shareInvoicePdf() async {
-    if (_isProcessing || !_validateDeliveryFee()) return;
-    if (_selectedCustomerData == null) {
+  String _sqlDate(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+  Future<void> _createInvoice() async {
+    if (_isProcessing) return;
+    if (_issuedManual case final document?) {
+      await _offerManualPdf(document);
+      return;
+    }
+    if (!_canIssueManual) return;
+    if (!_validateDeliveryFee()) return;
+    final customerId = _selectedCustomerData?['id'] as String?;
+    if (customerId == null) {
       _showErrorSnackBar('Veuillez sélectionner un client');
       return;
     }
-
     if (_lineItems.isEmpty) {
       _showErrorSnackBar('Veuillez ajouter au moins un article');
       return;
     }
 
-    setState(() => _isProcessing = true);
-
+    final params = _pendingManualRequest ??
+        {
+          'p_request_id': _manualRequestId,
+          'p_customer_id': customerId,
+          'p_currency': _currency,
+          'p_payload': {
+            'issue_date': _sqlDate(_issueDate),
+            'due_date': _sqlDate(_immediate ? _issueDate : _dueDate),
+            'payment_condition': _paymentCondition,
+            'payment_method': _paymentMethod,
+            'terms': _termsController.text,
+            'notes': _notesController.text,
+            'home_delivery': _homeDelivery,
+            'delivery_fee': _readDeliveryFee(),
+            'expected_total':
+                double.parse(_calculateTotal().toStringAsFixed(2)),
+            'items': [
+              for (final item in _lineItems)
+                {..._lineRequest(item), 'unit_price': item['unitPrice']},
+            ],
+          },
+        };
+    setState(() {
+      _isProcessing = true;
+      _pendingManualRequest = params;
+    });
+    Map<String, dynamic>? created;
     try {
-      final bytes = await _buildInvoicePdf();
-      final tempFile = XFile.fromData(
-        bytes,
-        name: '$_invoiceNumber.pdf',
-        mimeType: 'application/pdf',
-      );
-
-      final result = await SharePlus.instance.share(
-        ShareParams(
-          files: [tempFile],
-          fileNameOverrides: ['$_invoiceNumber.pdf'],
-          subject: 'Facture $_invoiceNumber',
-          text:
-              'Veuillez trouver ci-joint la facture $_invoiceNumber pour un montant de ${_formatCurrency(_calculateTotal())} $_currency.',
-        ),
-      );
-
-      if (mounted && result.status == ShareResultStatus.success) {
-        _showSuccessSnackBar('PDF partagé avec succès');
+      final response = await Supabase.instance.client
+          .rpc('issue_manual_invoice', params: params);
+      final document = Map<String, dynamic>.from(response as Map);
+      final invoice = document['invoice'] as Map;
+      final number = invoice['invoice_number'] as String;
+      if (number.isEmpty ||
+          invoice['id'] != _manualRequestId ||
+          document['lines'] is! List) {
+        throw const FormatException('Facture non confirmée');
       }
-    } catch (e) {
-      if (mounted) _showErrorSnackBar('Erreur lors du partage de la facture');
+      if (!mounted) return;
+      created = document;
+      setState(() {
+        _invoiceNumber = number;
+        _issuedManual = document;
+        _pendingManualRequest = null;
+      });
+    } on PostgrestException catch (error) {
+      if (!mounted) return;
+      if (const {'22023', '22003', '42501'}.contains(error.code)) {
+        setState(() => _pendingManualRequest = null);
+      }
+      if (error.message == 'Invoice total changed' ||
+          error.message == 'Invoice price changed') {
+        await _reprice(customerId, _currency);
+        if (mounted) {
+          _showErrorSnackBar('Vérifiez le total actualisé avant de réessayer.');
+        }
+      } else {
+        _showErrorSnackBar(
+          error.code == '42501'
+              ? 'Création de facture refusée pour ce compte ou ce client.'
+              : _pendingManualRequest != null
+                  ? 'Création non confirmée. Réessayez avec le même formulaire.'
+                  : 'Vérifiez les dates, les montants et les conditionnements.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        _showErrorSnackBar(
+            'Création non confirmée. Réessayez avec le même formulaire.');
+      }
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
+    }
+    if (mounted && created != null) await _offerManualPdf(created);
+  }
+
+  Future<void> _offerManualPdf(Map<String, dynamic> document) async {
+    final invoice = Map<String, dynamic>.from(document['invoice'] as Map);
+    final number = invoice['invoice_number'] as String;
+    final option = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(title: Text('Facture $number créée')),
+            ListTile(
+              leading: const Icon(Icons.ios_share_outlined),
+              title: const Text('Partager le PDF'),
+              onTap: () => Navigator.pop(sheet, 'share'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.print_outlined),
+              title: const Text('Imprimer'),
+              onTap: () => Navigator.pop(sheet, 'print'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || option == null) return;
+    setState(() => _isProcessing = true);
+    try {
+      final bytes =
+          await _buildInvoicePdf(issuedInvoice: invoice, manual: document);
+      if (!mounted) return;
+      if (option == 'print') {
+        await Printing.layoutPdf(name: '$number.pdf', onLayout: (_) => bytes);
+      } else {
+        await Printing.sharePdf(bytes: bytes, filename: '$number.pdf');
+      }
+    } catch (_) {
+      if (mounted) {
+        _showErrorSnackBar('Facture créée. Le PDF n’a pas pu être ouvert.');
+      }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
@@ -1667,127 +1920,140 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       bottomNavigationBar: InvoiceSummaryWidget(
         total: _calculateTotal(),
         currency: _currency,
-        onSaveDraft: _saveDraft,
-        onSharePdf: _shareInvoicePdf,
+        onSaveDraft: _issuedManual == null && _pendingManualRequest == null
+            ? _saveDraft
+            : null,
+        onCreateInvoice:
+            _issuedManual != null || _canIssueManual ? _createInvoice : null,
+        issued: _issuedManual != null,
         isProcessing: _isProcessing,
       ),
-      body: FadeTransition(
-        opacity: _formOpacity,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(4.w),
-          child: Column(
-            children: [
-              if (_canIssueInvoice || _canCreditDeliveryFee) ...[
-                InvoiceActionsMenu(
-                  enabled: !_isProcessing,
-                  onIssueFromOrder: _canIssueInvoice
-                      ? () => _runInvoiceAction(_issueFromOrder)
-                      : null,
-                  onRecordPayment: _canIssueInvoice
-                      ? () => _runInvoiceAction(_recordInvoicePayment)
-                      : null,
-                  onCreditReturnedItem: _canCreditDeliveryFee
-                      ? () => _runInvoiceAction(_creditReturnedItem)
-                      : null,
-                  onCreditDeliveryFee: _canCreditDeliveryFee
-                      ? () => _runInvoiceAction(_creditDeliveryFee)
-                      : null,
+      body: AbsorbPointer(
+        absorbing: _isProcessing ||
+            _issuedManual != null ||
+            _pendingManualRequest != null,
+        child: FadeTransition(
+          opacity: _formOpacity,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(4.w),
+            child: Column(
+              children: [
+                if (_canIssueInvoice || _canCreditDeliveryFee) ...[
+                  InvoiceActionsMenu(
+                    enabled: !_isProcessing,
+                    onIssueFromOrder: _canIssueInvoice
+                        ? () => _runInvoiceAction(_issueFromOrder)
+                        : null,
+                    onRecordPayment: _canIssueInvoice
+                        ? () => _runInvoiceAction(_recordInvoicePayment)
+                        : null,
+                    onCreditReturnedItem: _canCreditDeliveryFee
+                        ? () => _runInvoiceAction(_creditReturnedItem)
+                        : null,
+                    onCreditDeliveryFee: _canCreditDeliveryFee
+                        ? () => _runInvoiceAction(_creditDeliveryFee)
+                        : null,
+                  ),
+                  const SizedBox(height: AppTheme.spaceLarge),
+                ],
+                InvoiceHeaderWidget(
+                  invoiceNumber: _invoiceNumber,
+                  selectedCustomer: _selectedCustomerData?['name'] as String?,
+                  onCustomerTap: _selectCustomer,
+                  onNewCustomer: _newCustomer,
+                ),
+                SizedBox(height: 2.h),
+                LineItemsWidget(
+                  lineItems: _lineItems,
+                  currency: _currency,
+                  onAddProduct: _addProduct,
+                  onEditItem: _editLineItem,
+                  onRemoveItem: _removeLineItem,
+                ),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Text(
+                    'Sous-total : ${_formatCurrency(_calculateSubtotal())} $_currency'
+                    ' · TVA : ${_formatCurrency(_calculateTax())} $_currency',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
                 const SizedBox(height: AppTheme.spaceLarge),
-              ],
-              InvoiceHeaderWidget(
-                invoiceNumber: _invoiceNumber,
-                selectedCustomer: _selectedCustomerData?['name'] as String?,
-                onCustomerTap: _selectCustomer,
-              ),
-              SizedBox(height: 2.h),
-              DropdownButtonFormField<String>(
-                initialValue: _paymentCondition ?? 'Délai convenu',
-                isExpanded: true,
-                decoration:
-                    const InputDecoration(labelText: 'Conditions de paiement'),
-                items: [
-                  for (final condition in [
-                    'Délai convenu',
-                    'Comptant',
-                    'Cash à la livraison'
-                  ])
-                    DropdownMenuItem(
-                      value: condition,
-                      child: Text(condition, overflow: TextOverflow.ellipsis),
-                    )
-                ],
-                onChanged: _isProcessing
-                    ? null
-                    : (condition) {
-                        setState(() {
-                          _paymentCondition =
-                              condition == 'Délai convenu' ? null : condition;
-                          _dueDate = _immediate
-                              ? _issueDate
-                              : _issueDate.add(Duration(days: _paymentDays));
-                          _termsController.text = _paymentCondition ??
-                              'Paiement à effectuer dans les $_paymentDays jours suivant la facturation.';
-                        });
-                      },
-              ),
-              InvoiceDetailsWidget(
-                issueDate: _issueDate,
-                dueDate: _dueDate,
-                currency: _currency,
-                paymentMethod: _paymentMethod,
-                onIssueDateTap: () => _selectDate(true),
-                onDueDateTap: () {
-                  if (!_immediate) _selectDate(false);
-                },
-                onCurrencyTap: _selectCurrency,
-                onPaymentMethodTap: _selectPaymentMethod,
-              ),
-              SizedBox(height: 2.h),
-              LineItemsWidget(
-                lineItems: _lineItems,
-                onAddProduct: _addProduct,
-                onEditItem: _editLineItem,
-                onRemoveItem: _removeLineItem,
-              ),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: Text(
-                  'Sous-total : ${_formatCurrency(_calculateSubtotal())} $_currency'
-                  ' · TVA : ${_formatCurrency(_calculateTax())} $_currency',
-                  style: Theme.of(context).textTheme.bodySmall,
+                DropdownButtonFormField<String>(
+                  initialValue: _paymentCondition ?? 'Délai convenu',
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                      labelText: 'Conditions de paiement'),
+                  items: [
+                    for (final condition in [
+                      'Délai convenu',
+                      'Comptant',
+                      'Cash à la livraison'
+                    ])
+                      DropdownMenuItem(
+                        value: condition,
+                        child: Text(condition, overflow: TextOverflow.ellipsis),
+                      )
+                  ],
+                  onChanged: _isProcessing
+                      ? null
+                      : (condition) {
+                          setState(() {
+                            _paymentCondition =
+                                condition == 'Délai convenu' ? null : condition;
+                            _dueDate = _immediate
+                                ? _issueDate
+                                : _issueDate.add(Duration(days: _paymentDays));
+                            _termsController.text = _paymentCondition ??
+                                'Paiement à effectuer dans les $_paymentDays jours suivant la facturation.';
+                          });
+                        },
                 ),
-              ),
-              SizedBox(height: 2.h),
-              PaymentTermsWidget(
-                termsController: _termsController,
-                paymentDays: _paymentDays,
-                onPaymentDaysTap: _selectPaymentDays,
-              ),
-              SizedBox(height: 2.h),
-              NotesWidget(notesController: _notesController),
-              SwitchListTile(
-                title: const Text('Livraison à domicile'),
-                value: _homeDelivery,
-                onChanged: _isProcessing
-                    ? null
-                    : (value) => setState(() => _homeDelivery = value),
-              ),
-              if (_homeDelivery)
-                TextField(
-                  controller: _deliveryFeeController,
-                  enabled: !_isProcessing,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: 'Frais de livraison facultatifs',
-                    suffixText: _currency,
-                    errorText:
-                        _readDeliveryFee() == null ? 'Montant invalide' : null,
+                InvoiceDetailsWidget(
+                  issueDate: _issueDate,
+                  dueDate: _dueDate,
+                  currency: _currency,
+                  paymentMethod: _paymentMethod,
+                  onIssueDateTap: () => _selectDate(true),
+                  onDueDateTap: () {
+                    if (!_immediate) _selectDate(false);
+                  },
+                  onCurrencyTap: _selectCurrency,
+                  onPaymentMethodTap: _selectPaymentMethod,
+                ),
+                SizedBox(height: 2.h),
+                SizedBox(height: 2.h),
+                PaymentTermsWidget(
+                  termsController: _termsController,
+                  paymentDays: _paymentDays,
+                  onPaymentDaysTap: _selectPaymentDays,
+                ),
+                SizedBox(height: 2.h),
+                NotesWidget(notesController: _notesController),
+                SwitchListTile(
+                  title: const Text('Livraison à domicile'),
+                  value: _homeDelivery,
+                  onChanged: _isProcessing
+                      ? null
+                      : (value) => setState(() => _homeDelivery = value),
+                ),
+                if (_homeDelivery)
+                  TextField(
+                    controller: _deliveryFeeController,
+                    enabled: !_isProcessing,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: 'Frais de livraison facultatifs',
+                      suffixText: _currency,
+                      errorText: _readDeliveryFee() == null
+                          ? 'Montant invalide'
+                          : null,
+                    ),
+                    onChanged: (_) => setState(() {}),
                   ),
-                  onChanged: (_) => setState(() {}),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
