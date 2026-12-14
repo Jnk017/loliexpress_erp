@@ -67,6 +67,13 @@ class InventoryService {
     return List<Map<String, dynamic>>.from(rows as List);
   }
 
+  Future<Map<String, String>> getStockTransferDestinations() async {
+    final rows = await _client.rpc('list_stock_transfer_destinations') as List;
+    return {
+      for (final row in rows) row['id'] as String: row['name'] as String,
+    };
+  }
+
   Future<void> createWarehouse({required String name, String? address}) async {
     await _client.from('warehouse_locations').insert({
       'name': name,

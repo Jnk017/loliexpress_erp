@@ -2,7 +2,6 @@ import '../../widgets/master_change_workflow.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
-import '../../core/app_export.dart';
 import '../../services/product_service.dart';
 import '../../services/role_service.dart';
 import '../../widgets/custom_app_bar.dart';
@@ -291,14 +290,17 @@ class _ProductCatalogState extends State<ProductCatalog> {
       ),
       body: Column(
         children: [
-          if (_b2b)
+          if (_b2b || RoleService.instance.canEditPrices)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: FilledButton.icon(
-                onPressed: () =>
-                    Navigator.pushNamed(context, '/sales-order-processing'),
-                icon: const Icon(Icons.shopping_bag_outlined),
-                label: const Text('Passer une commande'),
+                onPressed: _b2b
+                    ? () =>
+                        Navigator.pushNamed(context, '/sales-order-processing')
+                    : () => _openAddProductDialog(),
+                icon: Icon(_b2b ? Icons.shopping_bag_outlined : Icons.add),
+                label:
+                    Text(_b2b ? 'Passer une commande' : 'Ajouter un produit'),
               ),
             ),
           SearchBarWidget(
@@ -311,22 +313,6 @@ class _ProductCatalogState extends State<ProductCatalog> {
           ),
         ],
       ),
-      floatingActionButton: !_b2b &&
-              !_isLoading &&
-              !_hasError &&
-              filteredProducts.isNotEmpty &&
-              RoleService.instance.canEditPrices
-          ? FloatingActionButton.extended(
-              heroTag: 'add_product_fab',
-              elevation: 2,
-              highlightElevation: 3,
-              onPressed: _openAddProductDialog,
-              backgroundColor: AppTheme.loliexpressRed,
-              foregroundColor: AppTheme.loliexpressWhite,
-              icon: const Icon(Icons.add),
-              label: const Text('Ajouter un produit'),
-            )
-          : null,
       bottomNavigationBar: const CustomBottomBar(currentIndex: 1),
     );
   }

@@ -70,24 +70,23 @@ class CashPositionCardWidget extends StatelessWidget {
               color: total == 0 ? colors.onSurfaceVariant : null,
               fontFeatures: const [FontFeature.tabularFigures()],
             )),
-        if (totals.values.any((value) => value != 0))
-          Wrap(
-            spacing: 16,
-            runSpacing: 4,
-            children: [
-              for (final (key, label, icon) in channels)
-                if ((totals[key] ?? 0) != 0)
-                  Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(icon, size: 16, color: colors.onSurfaceVariant),
-                    const SizedBox(width: 4),
-                    Flexible(
-                        child: Text(
-                      '$label · ${ReportFormat.money(totals[key], currency)}',
-                      style: theme.textTheme.bodySmall,
-                    )),
-                  ]),
-            ],
-          ),
+        Wrap(
+          spacing: 16,
+          runSpacing: 4,
+          children: [
+            for (final (key, label, icon) in channels)
+              if (totals.containsKey(key))
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(icon, size: 16, color: colors.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  Flexible(
+                      child: Text(
+                    '$label · ${ReportFormat.money(totals[key], currency)}',
+                    style: theme.textTheme.bodySmall,
+                  )),
+                ]),
+          ],
+        ),
       ],
     );
   }

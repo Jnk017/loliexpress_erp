@@ -109,7 +109,7 @@ class _MainDashboardState extends State<MainDashboard>
         stockAllowed
             ? InventoryService.instance.getStockSummary()
             : Future.value(<String, dynamic>{}),
-        roles.canApproveExpenses || roles.canPayExpenses
+        roles.canApproveExpenses
             ? ExpenseService.instance.getExpenseStats()
             : Future.value(<String, dynamic>{}),
         roles.hasPermission('purchases.manage') ||

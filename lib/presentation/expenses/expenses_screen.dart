@@ -631,72 +631,74 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                             : (value) =>
                                 setModalState(() => categoryId = value),
                       ),
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: TextButton.icon(
-                          icon: const Icon(Icons.add),
-                          label: const Text('Créer une catégorie'),
-                          onPressed: submitting
-                              ? null
-                              : () async {
-                                  var label = '';
-                                  final value = await showDialog<String>(
-                                    context: context,
-                                    builder: (dialog) => AlertDialog(
-                                      title: const Text('Nouvelle catégorie'),
-                                      content: TextField(
-                                          maxLength: 100,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Nom de la catégorie',
-                                            counterText: '',
-                                          ),
-                                          onChanged: (input) =>
-                                              label = input.trim()),
-                                      actions: [
-                                        TextButton(
-                                            onPressed: () =>
-                                                Navigator.pop(dialog),
-                                            child: const Text('Annuler')),
-                                        FilledButton(
-                                            onPressed: () =>
-                                                Navigator.pop(dialog, label),
-                                            child: const Text('Créer')),
-                                      ],
-                                    ),
-                                  );
-                                  if (value == null ||
-                                      value.isEmpty ||
-                                      !context.mounted) {
-                                    return;
-                                  }
-                                  setModalState(() => submitting = true);
-                                  try {
-                                    final id = await _expenseService
-                                        .createCategory(value);
-                                    final updated =
-                                        await _expenseService.getCategories();
-                                    if (context.mounted) {
-                                      setModalState(() {
-                                        categories
-                                          ..clear()
-                                          ..addAll(updated);
-                                        categoryId = id;
-                                        submitting = false;
-                                      });
+                      if (RoleService.instance
+                          .hasPermission('categories.create'))
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            icon: const Icon(Icons.add),
+                            label: const Text('Créer une catégorie'),
+                            onPressed: submitting
+                                ? null
+                                : () async {
+                                    var label = '';
+                                    final value = await showDialog<String>(
+                                      context: context,
+                                      builder: (dialog) => AlertDialog(
+                                        title: const Text('Nouvelle catégorie'),
+                                        content: TextField(
+                                            maxLength: 100,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Nom de la catégorie',
+                                              counterText: '',
+                                            ),
+                                            onChanged: (input) =>
+                                                label = input.trim()),
+                                        actions: [
+                                          TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(dialog),
+                                              child: const Text('Annuler')),
+                                          FilledButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(dialog, label),
+                                              child: const Text('Créer')),
+                                        ],
+                                      ),
+                                    );
+                                    if (value == null ||
+                                        value.isEmpty ||
+                                        !context.mounted) {
+                                      return;
                                     }
-                                  } catch (_) {
-                                    if (context.mounted) {
-                                      setModalState(() => submitting = false);
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(const SnackBar(
-                                        content: Text(
-                                            'Création de la catégorie impossible.'),
-                                      ));
+                                    setModalState(() => submitting = true);
+                                    try {
+                                      final id = await _expenseService
+                                          .createCategory(value);
+                                      final updated =
+                                          await _expenseService.getCategories();
+                                      if (context.mounted) {
+                                        setModalState(() {
+                                          categories
+                                            ..clear()
+                                            ..addAll(updated);
+                                          categoryId = id;
+                                          submitting = false;
+                                        });
+                                      }
+                                    } catch (_) {
+                                      if (context.mounted) {
+                                        setModalState(() => submitting = false);
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(const SnackBar(
+                                          content: Text(
+                                              'Création de la catégorie impossible.'),
+                                        ));
+                                      }
                                     }
-                                  }
-                                },
+                                  },
+                          ),
                         ),
-                      ),
                       SizedBox(height: 1.5.h),
                       TextField(
                         onChanged: (value) => descriptionInput = value,

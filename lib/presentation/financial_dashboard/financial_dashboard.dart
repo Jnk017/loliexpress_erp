@@ -114,7 +114,11 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
     return KPIWidget(
       title: title,
       value: value == null
-          ? (days || percentage ? 'Données insuffisantes' : 'Indisponible')
+          ? (days
+              ? 'Aucune facture soldée'
+              : percentage
+                  ? 'Données insuffisantes'
+                  : 'Indisponible')
           : percentage
               ? ReportFormat.percent(value)
               : days
@@ -239,7 +243,7 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                   _kpi('Créances ouvertes actuelles', 'receivables',
                       Icons.schedule_outlined,
                       compare: false),
-                  _kpi('Dépenses et achats', 'expensesAndPurchases',
+                  _kpi('Charges réglées', 'totalExpenses',
                       Icons.payments_outlined),
                   _kpi('Achats hors annulations', 'purchases',
                       Icons.shopping_bag_outlined),
@@ -331,9 +335,7 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
           title: const Text('Définitions des indicateurs'),
           scrollable: true,
           content: Text(
-            'Dépenses et achats\n'
-            '${_money(_data?['totalExpenses'] as num?)} de charges réglées et '
-            '${_money(_data?['purchases'] as num?)} d’achats.\n\n'
+            'Achats et charges réglées sont présentés séparément.\n\n'
             'Marge nette\n'
             '(Revenu net − coût des marchandises vendues − charges réglées) ÷ revenu net.\n\n'
             'Recouvrement et DSO\n'

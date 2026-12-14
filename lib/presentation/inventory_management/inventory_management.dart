@@ -77,7 +77,11 @@ class _InventoryManagementState extends State<InventoryManagement>
         _stockMessage('Créez ou activez un entrepôt avant de gérer le stock.');
         return;
       }
-      if (transfer && _locations.length < 3) {
+      final destinations = transfer
+          ? await _inventory.getStockTransferDestinations()
+          : const <String, String>{};
+      if (!mounted) return;
+      if (transfer && destinations.length < 2) {
         _stockMessage('Le transfert nécessite deux entrepôts actifs.');
         return;
       }
@@ -139,14 +143,16 @@ class _InventoryManagementState extends State<InventoryManagement>
                               DropdownMenuItem(
                                   value: entry.key, child: Text(entry.value)),
                         ],
-                        onChanged: (value) => updateDialog(() {
-                          source = value;
-                          selected = null;
-                          unit = null;
-                          quantityText = '';
-                          error = null;
-                          if (destination == source) destination = null;
-                        }),
+                        onChanged: _locations.length == 2
+                            ? null
+                            : (value) => updateDialog(() {
+                                  source = value;
+                                  selected = null;
+                                  unit = null;
+                                  quantityText = '';
+                                  error = null;
+                                  if (destination == source) destination = null;
+                                }),
                       ),
                       if (transfer)
                         DropdownButtonFormField<String>(
@@ -156,8 +162,8 @@ class _InventoryManagementState extends State<InventoryManagement>
                           decoration: const InputDecoration(
                               labelText: 'Entrepôt de destination'),
                           items: [
-                            for (final entry in _locations.entries)
-                              if (entry.key.isNotEmpty && entry.key != source)
+                            for (final entry in destinations.entries)
+                              if (entry.key != source)
                                 DropdownMenuItem(
                                     value: entry.key, child: Text(entry.value)),
                           ],

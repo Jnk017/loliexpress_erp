@@ -1,3 +1,4 @@
+import '../../services/role_service.dart';
 import '../../widgets/master_change_workflow.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/material.dart';
@@ -320,7 +321,7 @@ class _PersonnelScreenState extends State<PersonnelScreen> {
                 ),
                 const SizedBox(height: AppTheme.spaceMedium),
                 if (_categoriesTab) ...[
-                  if (_admin)
+                  if (RoleService.instance.hasPermission('categories.create'))
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: FilledButton.icon(

@@ -1,3 +1,4 @@
+import '../../../services/role_service.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -474,13 +475,15 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
                       _buildBarcodeField(theme),
                       SizedBox(height: 2.h),
                       _buildCategoryDropdown(),
-                      TextButton.icon(
-                        onPressed: _busy ? null : _addCategory,
-                        icon: const Icon(Icons.add),
-                        label: Text(_isAddingCategory
-                            ? 'Création…'
-                            : 'Ajouter une catégorie'),
-                      ),
+                      if (RoleService.instance
+                          .hasPermission('categories.create'))
+                        TextButton.icon(
+                          onPressed: _busy ? null : _addCategory,
+                          icon: const Icon(Icons.add),
+                          label: Text(_isAddingCategory
+                              ? 'Création…'
+                              : 'Ajouter une catégorie'),
+                        ),
                       const SizedBox(height: AppTheme.spaceMedium),
                       _buildSupplierDropdown(),
                       TextButton.icon(

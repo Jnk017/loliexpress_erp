@@ -2,6 +2,7 @@ import '../../widgets/cash_count_grid.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import '../../widgets/treasury_account_picker.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -629,7 +630,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         final bytes = await _buildInvoicePdf(
             issuedInvoice: invoice, issuedOrder: orderDetails);
         if (action == 'pdf') {
-          await Printing.sharePdf(bytes: bytes, filename: filename);
+          if (mounted) await _previewInvoicePdf(filename, bytes);
         } else {
           await SharePlus.instance.share(ShareParams(files: [
             XFile.fromData(bytes, name: filename, mimeType: 'application/pdf'),
@@ -1437,16 +1438,21 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     final dueDate = issuedInvoice == null
         ? _dueDate
         : _invoicePdfDate(issuedInvoice['due_date'] as String, manual != null);
+    final orderCustomer = issuedOrder?['customers'] as Map?;
     final customer = issuedOrder == null
         ? _selectedCustomerData!
         : {
-            'name': (issuedOrder['customers'] as Map?)?['company_name'] ?? '',
-            'address': '',
-            'email': '',
-            'phone': '',
+            'name': orderCustomer?['company_name'] ?? '',
+            'address': {
+              for (final key in ['address', 'quartier', 'commune', 'city'])
+                if (orderCustomer?[key] case final String value)
+                  if (value.trim().isNotEmpty) value.trim(),
+            }.join(', '),
+            'email': orderCustomer?['email'] ?? '',
+            'phone': orderCustomer?['phone'] ?? '',
           };
     final items = manual != null
-        ? [
+        ? <Map<String, dynamic>>[
             for (final line in manual['lines'] as List)
               <String, dynamic>{
                 'productName': "${line['product_name']} · ${line['unit']}",
@@ -1461,17 +1467,28 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
             : (await Supabase.instance.client
                     .from('invoice_lines')
                     .select('original_qty,net_unit_price,net_line_total,'
-                        'order_items(product_id,products(name))')
+                        'order_items(product_id,sale_unit,base_units_per_sale_unit,sale_stock_unit,products(name))')
                     .eq('invoice_id', issuedInvoice['id'] as String)
                     .order('order_item_id'))
                 .map((line) {
                 final orderItem = line['order_items'] as Map?;
+                final name =
+                    (orderItem?['products'] as Map?)?['name'] ?? 'Article';
+                final baseQuantity = (line['original_qty'] as num).toInt();
+                final factor =
+                    (orderItem?['base_units_per_sale_unit'] as num?)?.toInt() ??
+                        1;
+                final packaged = factor > 0 &&
+                    baseQuantity % factor == 0 &&
+                    orderItem?['sale_unit'] is String;
+                final unit = packaged
+                    ? (orderItem?['sale_unit'])
+                    : (orderItem?['sale_stock_unit']);
                 return <String, dynamic>{
-                  'productName': (orderItem?['products'] as Map?)?['name'] ??
-                      orderItem?['product_id'] ??
-                      'Article',
-                  'quantity': line['original_qty'],
-                  'unitPrice': (line['net_unit_price'] as num).toDouble(),
+                  'productName': unit == null ? '$name' : '$name · $unit',
+                  'quantity': packaged ? baseQuantity ~/ factor : baseQuantity,
+                  'unitPrice': (line['net_unit_price'] as num).toDouble() *
+                      (packaged ? factor : 1),
                   'taxRate': 0.0,
                   'frozenTotal': (line['net_line_total'] as num).toDouble(),
                 };
@@ -1493,24 +1510,44 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         ? _notesController.text
         : issuedInvoice['notes'] as String? ?? '';
     final pdf = pw.Document();
+    final brand =
+        await rootBundle.load('assets/images/loliexpress_brand_logo.png');
+    final logo = pw.MemoryImage(
+        brand.buffer.asUint8List(brand.offsetInBytes, brand.lengthInBytes));
+    const navy = PdfColor.fromInt(0xFF1A1F36);
+    const ruby = PdfColor.fromInt(0xFFB01940);
+    final exported = _formatDate(DateTime.now());
 
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         maxPages: 100,
+        footer: (page) => pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text('Document généré par LoliExpress ERP · $exported',
+                style: const pw.TextStyle(fontSize: 8, color: navy)),
+            pw.Text('${page.pageNumber} / ${page.pagesCount}',
+                style: const pw.TextStyle(fontSize: 8, color: navy)),
+          ],
+        ),
         build: (pw.Context context) {
           return [
             // Header
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Column(
+                pw.Image(logo, width: 64, height: 64),
+                pw.SizedBox(width: 12),
+                pw.Expanded(
+                    child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
                       presentation['company_name'] as String? ?? 'LoliExpress',
                       style: pw.TextStyle(
-                        fontSize: 24,
+                        fontSize: 19,
+                        color: navy,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
@@ -1518,12 +1555,29 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                     for (final key in [
                       'company_address',
                       'company_phone',
-                      'tax_identifier'
+                      'sender_email',
+                      'company_website',
                     ])
-                      if (presentation[key] is String)
-                        pw.Text(presentation[key] as String),
+                      if (presentation[key] case final String value)
+                        if (value.trim().isNotEmpty) pw.Text(value),
+                    for (final (key, label) in [
+                      ('rccm', 'RCCM'),
+                      ('tax_identifier', 'NIF'),
+                      ('id_nat', 'Id Nat')
+                    ])
+                      if (presentation[key] case final String value)
+                        if (value.trim().isNotEmpty) pw.Text('$label · $value'),
+                    pw.Text(
+                      (presentation['company_slogan'] as String?)
+                                  ?.trim()
+                                  .isNotEmpty ==
+                              true
+                          ? presentation['company_slogan'] as String
+                          : 'Grandir ensemble !',
+                      style: const pw.TextStyle(color: ruby),
+                    ),
                   ],
-                ),
+                )),
                 pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
@@ -1579,17 +1633,21 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
               border: pw.TableBorder.all(),
               children: [
                 pw.TableRow(
-                  decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+                  decoration: const pw.BoxDecoration(color: navy),
                   children: [
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(8),
                       child: pw.Text('Produit',
-                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                          style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(8),
                       child: pw.Text('Qté',
-                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                          style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(8),
@@ -1597,22 +1655,29 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                           issuedInvoice == null
                               ? 'Prix unitaire'
                               : 'Prix unitaire net',
-                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                          style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(8),
                       child: pw.Text('TVA',
-                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                          style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(8),
                       child: pw.Text(
                           issuedInvoice == null ? 'Total' : 'Total net',
-                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                          style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontWeight: pw.FontWeight.bold)),
                     ),
                   ],
                 ),
-                ...items.map((item) {
+                ...items.indexed.map((entry) {
+                  final (index, item) = entry;
                   final quantity = item['quantity'] as int;
                   final unitPrice = item['unitPrice'] as double;
                   final taxRate = item['taxRate'] as double;
@@ -1622,6 +1687,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                       item['frozenTotal'] as double? ?? subtotal + tax;
 
                   return pw.TableRow(
+                    decoration: pw.BoxDecoration(
+                        color:
+                            index.isOdd ? PdfColors.grey100 : PdfColors.white),
                     children: [
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(8),
@@ -1633,8 +1701,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(8),
-                        child:
-                            pw.Text('${_formatCurrency(unitPrice)} $currency'),
+                        child: pw.Text(
+                            '${_formatCurrency(unitPrice)} $currency',
+                            textAlign: pw.TextAlign.right),
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(8),
@@ -1642,7 +1711,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                       ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(8),
-                        child: pw.Text('${_formatCurrency(total)} $currency'),
+                        child: pw.Text('${_formatCurrency(total)} $currency',
+                            textAlign: pw.TextAlign.right),
                       ),
                     ],
                   );
@@ -1668,9 +1738,10 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                           'Livraison à domicile: ${_formatCurrency(fee)} $currency'),
                     pw.SizedBox(height: 8),
                     pw.Text(
-                      'Total: ${_formatCurrency(totalAmount)} $currency',
+                      'Total TTC: ${_formatCurrency(totalAmount)} $currency',
                       style: pw.TextStyle(
                         fontSize: 18,
+                        color: ruby,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
@@ -1698,6 +1769,23 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
               pw.SizedBox(height: 8),
               pw.Text(notes),
             ],
+            if (issuedInvoice?['id'] case final String id) ...[
+              pw.SizedBox(height: 16),
+              pw.Row(children: [
+                pw.BarcodeWidget(
+                    barcode: pw.Barcode.qrCode(),
+                    data: id,
+                    width: 53,
+                    height: 53,
+                    drawText: false),
+                pw.SizedBox(width: 8),
+                pw.Text('Référence de vérification ERP · $invoiceNumber',
+                    style: const pw.TextStyle(fontSize: 9, color: navy)),
+              ]),
+            ],
+            if (presentation['payment_instructions']
+                case final String instructions)
+              if (instructions.trim().isNotEmpty) pw.Text(instructions),
             if (presentation['pdf_footer'] is String) ...[
               pw.SizedBox(height: 16),
               pw.Text(presentation['pdf_footer'] as String),
@@ -1821,6 +1909,11 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
           children: [
             ListTile(title: Text('Facture $number créée')),
             ListTile(
+              leading: const Icon(Icons.picture_as_pdf_outlined),
+              title: const Text('Voir le PDF'),
+              onTap: () => Navigator.pop(sheet, 'preview'),
+            ),
+            ListTile(
               leading: const Icon(Icons.ios_share_outlined),
               title: const Text('Partager le PDF'),
               onTap: () => Navigator.pop(sheet, 'share'),
@@ -1842,6 +1935,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       if (!mounted) return;
       if (option == 'print') {
         await Printing.layoutPdf(name: '$number.pdf', onLayout: (_) => bytes);
+      } else if (option == 'preview') {
+        await _previewInvoicePdf('$number.pdf', bytes);
       } else {
         await Printing.sharePdf(bytes: bytes, filename: '$number.pdf');
       }
@@ -1853,6 +1948,22 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       if (mounted) setState(() => _isProcessing = false);
     }
   }
+
+  Future<void> _previewInvoicePdf(String filename, Uint8List bytes) =>
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: const Text('Aperçu de la facture')),
+            body: PdfPreview(
+              build: (_) => bytes,
+              pdfFileName: filename,
+              canChangeOrientation: false,
+              canChangePageFormat: false,
+              canDebug: false,
+            ),
+          ),
+        ),
+      );
 
   String _formatDate(DateTime date) {
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';

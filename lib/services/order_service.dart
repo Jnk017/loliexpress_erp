@@ -33,7 +33,7 @@ class OrderService {
       return await _client
           .from('sales_orders')
           .select(
-              '*, customers(company_name, contact_person), order_items(*, products(name, sku, unit_price))')
+              '*, customers(company_name, contact_person, address, quartier, commune, city, phone, email), order_items(*, products(name, sku, unit_price))')
           .eq('id', id)
           .maybeSingle();
     } catch (e) {

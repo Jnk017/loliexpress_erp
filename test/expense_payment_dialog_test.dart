@@ -117,8 +117,10 @@ void main() {
   testWidgets(
       'creating a category selects it and the submit button stays above the keyboard',
       (tester) async {
-    RoleService.instance
-        .setRole('warehouse_staff', permissions: {'finance.expenses.request'});
+    RoleService.instance.setRole('manager', permissions: {
+      'finance.expenses.request',
+      'categories.create',
+    });
     addTearDown(() => RoleService.instance.setRole(null));
     await tester.binding.setSurfaceSize(const Size(360, 520));
     addTearDown(() => tester.binding.setSurfaceSize(null));

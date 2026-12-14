@@ -51,6 +51,10 @@ class CashFlowChartWidget extends StatelessWidget {
       points[1].add(FlSpot(index.toDouble(), outgoing));
       points[2].add(FlSpot(index.toDouble(), net));
     }
+    final values = points.expand((series) => series).map((point) => point.y);
+    final low = values.fold<double>(0, math.min);
+    final high = values.fold<double>(0, math.max);
+    final yPadding = math.max(1.0, (high - low) * .08);
     const names = ['Entrées', 'Sorties', 'Solde cumulé'];
     return Card(
       margin: EdgeInsets.zero,
@@ -78,10 +82,15 @@ class CashFlowChartWidget extends StatelessWidget {
                   Text(names[i], style: theme.textTheme.bodySmall),
                 ]),
             ]),
+            const SizedBox(height: 8),
+            Text('Solde cumulé final · ${ReportFormat.money(net, currency)}',
+                style: theme.textTheme.labelMedium),
             const SizedBox(height: 12),
             SizedBox(
               height: 210,
               child: LineChart(LineChartData(
+                minY: low - yPadding,
+                maxY: high + yPadding,
                 minX: 0,
                 maxX: math.max(1, days - 1).toDouble(),
                 borderData: FlBorderData(show: false),
@@ -104,6 +113,7 @@ class CashFlowChartWidget extends StatelessWidget {
                       sideTitles: SideTitles(
                     showTitles: true,
                     reservedSize: 26,
+                    maxIncluded: days <= 4,
                     interval: math.max(1, (days / 4).ceil()).toDouble(),
                     getTitlesWidget: (value, _) => value >= days
                         ? const SizedBox.shrink()

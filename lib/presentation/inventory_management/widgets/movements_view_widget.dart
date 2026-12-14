@@ -31,40 +31,44 @@ class _MovementsViewWidgetState extends State<MovementsViewWidget> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(
-    future: _movements,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState == ConnectionState.waiting) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (snapshot.hasError) {
-        return ScreenStateView.error(
-          message: 'Impossible de charger les mouvements.',
-          onAction: _refresh,
-        );
-      }
-      final rows = snapshot.data ?? [];
-      return RefreshIndicator(
-        onRefresh: _refresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.only(bottom: 88 + MediaQuery.paddingOf(context).bottom),
-          children: [
-            if (rows.isEmpty) ScreenStateView(
-              icon: Icons.swap_horiz,
-              message: 'Aucun mouvement enregistré.',
-              actionLabel: 'Actualiser',
+  Widget build(BuildContext context) =>
+      FutureBuilder<List<Map<String, dynamic>>>(
+        future: _movements,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return ScreenStateView.error(
+              message: 'Impossible de charger les mouvements.',
               onAction: _refresh,
+            );
+          }
+          final rows = snapshot.data ?? [];
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.only(
+                  bottom: 88 + MediaQuery.paddingOf(context).bottom),
+              children: [
+                if (rows.isEmpty)
+                  ScreenStateView(
+                    icon: Icons.swap_horiz,
+                    message: 'Aucun mouvement enregistré.',
+                    actionLabel: 'Actualiser',
+                    onAction: _refresh,
+                  ),
+                for (final row in rows) _movementTile(row),
+              ],
             ),
-            for (final row in rows) _movementTile(row),
-          ],
-        ),
+          );
+        },
       );
-    },
-  );
 
   Widget _movementTile(Map<String, dynamic> row) {
-    final date = DateTime.tryParse(row['created_at'] as String? ?? '')?.toLocal();
+    final date =
+        DateTime.tryParse(row['created_at'] as String? ?? '')?.toLocal();
     final type = switch (row['movement_type']) {
       'in' => 'Entrée',
       'out' => 'Sortie',
@@ -73,6 +77,16 @@ class _MovementsViewWidgetState extends State<MovementsViewWidget> {
       'return' => 'Retour',
       _ => row['movement_type'] as String,
     };
+    final quantity = (row['quantity'] as num?)?.toInt() ?? 0;
+    final delta = row['movement_type'] == 'out' ? -quantity.abs() : quantity;
+    final theme = Theme.of(context);
+    final deltaColor = delta > 0
+        ? (theme.brightness == Brightness.dark
+            ? const Color(0xFF9DDBAF)
+            : const Color(0xFF236B40))
+        : delta < 0
+            ? theme.colorScheme.error
+            : theme.colorScheme.onSurfaceVariant;
     return ListTile(
       title: Text((row['products'] as Map?)?['name'] as String? ?? 'Produit'),
       subtitle: Text([
@@ -81,7 +95,11 @@ class _MovementsViewWidgetState extends State<MovementsViewWidget> {
         if (date != null) DateFormat('dd/MM/yyyy HH:mm').format(date),
         row['notes'],
       ].whereType<String>().join(' · ')),
-      trailing: Text('${row['quantity']}'),
+      trailing: Text(
+        '${delta > 0 ? '+' : ''}${NumberFormat.decimalPattern('fr').format(delta)}',
+        semanticsLabel: 'Variation du stock : $delta',
+        style: theme.textTheme.labelLarge?.copyWith(color: deltaColor),
+      ),
     );
   }
 }
