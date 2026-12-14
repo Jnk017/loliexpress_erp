@@ -1,5 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/invoice_payment_settings.dart';
+
 class CompanySettingsService {
   const CompanySettingsService();
 
@@ -10,8 +12,34 @@ class CompanySettingsService {
     return Map<String, dynamic>.from(result as Map);
   }
 
+  Future<InvoicePaymentSettings> loadInvoicePaymentSettings() async {
+    final row =
+        await _client.from('invoice_payment_settings').select().single();
+    return InvoicePaymentSettings.fromRow(row);
+  }
+
+  Future<void> saveInvoicePaymentSettings(
+      InvoicePaymentSettings settings) async {
+    await _client
+        .from('invoice_payment_settings')
+        .update({
+          'enabled_modes': settings.modes,
+          'allowed_days': settings.days,
+          'default_mode': settings.defaultMode,
+          'default_days': settings.defaultDays,
+          'terms': settings.terms,
+        })
+        .eq('singleton', true)
+        .select('singleton')
+        .single();
+  }
+
+  Future<Map<String, dynamic>> loadDocumentDefaults() async =>
+      Map<String, dynamic>.from(
+          await _client.rpc('get_document_defaults') as Map);
+
   Future<String> loadOrderCurrency() async {
-    final defaults = await _client.rpc('get_document_defaults') as Map;
+    final defaults = await loadDocumentDefaults();
     final currency = defaults['default_currency'];
     return currency == 'USD' ? 'USD' : 'CDF';
   }

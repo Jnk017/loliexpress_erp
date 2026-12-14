@@ -108,22 +108,25 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
   Widget _kpi(String title, String key, IconData icon,
       {bool percentage = false, bool days = false, bool compare = true}) {
     final value = _data?[key] as num?;
+    final noReceivables = _data?['receivables'] == 0;
     final prior = _previous?[key] as num?;
     final change =
         compare && value != prior ? ReportFormat.change(value, prior) : null;
     return KPIWidget(
       title: title,
-      value: value == null
-          ? (days
-              ? 'Aucune facture soldée'
+      value: days && noReceivables && (value == null || value == 0)
+          ? 'Aucune créance'
+          : value == null
+              ? (days
+                  ? 'Aucune facture soldée'
+                  : percentage
+                      ? 'Données insuffisantes'
+                      : 'Indisponible')
               : percentage
-                  ? 'Données insuffisantes'
-                  : 'Indisponible')
-          : percentage
-              ? ReportFormat.percent(value)
-              : days
-                  ? '${value.toStringAsFixed(1).replaceAll('.', ',')} j'
-                  : _money(value),
+                  ? ReportFormat.percent(value)
+                  : days
+                      ? '${value.toStringAsFixed(1).replaceAll('.', ',')} j'
+                      : _money(value),
       icon: icon,
       change: change,
       isPositive: change?.startsWith('+') ?? false,
@@ -475,7 +478,8 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                       _showCashReconciliation();
                     },
                     child: const Text('Rapprocher les caisses')),
-                if (RoleService.instance.canManageUsers)
+                if (RoleService.instance
+                    .hasPermission('treasury.accounts.open'))
                   TextButton(
                       onPressed: () async {
                         Navigator.pop(dialog);

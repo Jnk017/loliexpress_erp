@@ -357,7 +357,9 @@ class _PurchasesScreenState extends State<PurchasesScreen>
         final requestId = newRequestId();
         final account = await pickTreasuryAccount(
             context, bill['currency'] as String,
-            incoming: false, includeMobileMoney: true);
+            incoming: false,
+            includeMobileMoney: true,
+            document: (kind: 'supplier_bill', id: bill['id'] as String));
         if (!mounted || account == null) return;
         await _submitPurchaseOperation(
           'Règlement fournisseur',

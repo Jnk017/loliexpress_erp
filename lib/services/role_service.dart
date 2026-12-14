@@ -275,7 +275,35 @@ class RoleService {
     '/settings-configuration',
   };
 
+  bool get usesCashierDashboard =>
+      hasPermission('sales.pos') &&
+      !hasPermission('finance.reports') &&
+      !canApproveExpenses;
+
   List<BottomNavItem> getBottomNavItems() {
+    if (usesCashierDashboard) {
+      return [
+        const BottomNavItem(
+            icon: Icons.point_of_sale,
+            label: 'Caisse',
+            route: '/main-dashboard'),
+        for (final item in const [
+          BottomNavItem(
+              icon: Icons.shopping_cart_outlined,
+              label: 'Ventes',
+              route: '/sales-order-processing'),
+          BottomNavItem(
+              icon: Icons.people_outline,
+              label: 'Clients',
+              route: '/customer-management'),
+          BottomNavItem(
+              icon: Icons.warehouse_outlined,
+              label: 'Stock',
+              route: '/inventory-management'),
+        ])
+          if (canAccess(item.route)) item,
+      ];
+    }
     switch (_currentRole) {
       case UserRole.admin:
         return [

@@ -8,14 +8,39 @@ Future<TreasuryAccount?> pickTreasuryAccount(
   String currency, {
   required bool incoming,
   bool includeMobileMoney = false,
+  ({String kind, String id})? document,
 }) async {
   final client = Supabase.instance.client;
-  final accounts = Future.wait([
-    client.from('cash_registers').select('id,name,current_balance')
-        .eq('currency', currency).eq('is_active', true).order('name'),
-    client.from('bank_accounts').select('id,account_name,current_balance,account_channel')
-        .eq('currency', currency).eq('is_active', true).order('account_name'),
-  ]);
+  final accounts = document == null
+      ? Future.wait([
+          client
+              .from('cash_registers')
+              .select('id,name,current_balance')
+              .eq('currency', currency)
+              .eq('is_active', true)
+              .order('name'),
+          client
+              .from('bank_accounts')
+              .select('id,account_name,current_balance,account_channel')
+              .eq('currency', currency)
+              .eq('is_active', true)
+              .order('account_name'),
+        ])
+      : client.rpc('list_document_payment_accounts', params: {
+          'p_document_kind': document.kind,
+          'p_document_id': document.id,
+          'p_currency': currency,
+        }).then((result) {
+          final rows = List<Map<String, dynamic>>.from(result as List);
+          return [
+            for (final cash in [true, false])
+              [
+                for (final row in rows)
+                  if ((row['account_channel'] == 'cash') == cash)
+                    {...row, if (!cash) 'account_name': row['name']},
+              ],
+          ];
+        });
   return showDialog<TreasuryAccount>(
     context: context,
     builder: (dialogContext) => SimpleDialog(
@@ -25,7 +50,8 @@ Future<TreasuryAccount?> pickTreasuryAccount(
           future: accounts,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return const ListTile(title: Text('Impossible de charger les comptes.'));
+              return const ListTile(
+                  title: Text('Impossible de charger les comptes.'));
             }
             if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -47,7 +73,10 @@ Future<TreasuryAccount?> pickTreasuryAccount(
                     method: method.key,
                     rows: method.key == 'cash'
                         ? groups[0]
-                        : groups[1].where((row) => row['account_channel'] == method.key).toList(),
+                        : groups[1]
+                            .where(
+                                (row) => row['account_channel'] == method.key)
+                            .toList(),
                   ),
               ],
             );
@@ -89,7 +118,8 @@ Widget _accountGroup(
             kind: cash ? 'cash' : 'bank',
             method: method,
           )),
-          child: Text("${row[cash ? 'name' : 'account_name']} · ${row['current_balance']} $currency"),
+          child: Text(
+              "${row[cash ? 'name' : 'account_name']} · ${row['current_balance']} $currency"),
         ),
     ],
   );

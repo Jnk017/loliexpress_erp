@@ -1,3 +1,4 @@
+import 'widgets/invoice_payment_settings_dialog.dart';
 import 'widgets/mariel_settings_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
@@ -8,6 +9,7 @@ import '../../services/auth_service.dart';
 import '../../services/company_settings_service.dart';
 import '../../services/inventory_service.dart';
 import '../../services/theme_service.dart';
+import '../../services/role_service.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../../widgets/custom_bottom_bar.dart';
 import '../../widgets/treasury_account_form.dart';
@@ -108,6 +110,9 @@ class _SettingsConfigurationScreenState
                   'company_name': 'Raison sociale',
                   'company_address': 'Adresse',
                   'company_phone': 'Téléphone',
+                  'company_email': 'E-mail société',
+                  'company_website': 'Site web',
+                  'company_slogan': 'Slogan',
                 }),
               ),
               SettingsItemWidget(
@@ -116,7 +121,9 @@ class _SettingsConfigurationScreenState
                 subtitle: 'TVA à 0 % et prix TTC',
                 onTap: () =>
                     _editCompanySettings('TVA à 0 % · Prix TTC', const {
-                  'tax_identifier': 'Identifiant fiscal',
+                  'tax_identifier': 'NIF',
+                  'rccm': 'RCCM',
+                  'id_nat': 'Id Nat',
                 }),
               ),
               SettingsItemWidget(
@@ -141,6 +148,12 @@ class _SettingsConfigurationScreenState
                   },
                 ),
               SettingsItemWidget(
+                icon: Icons.event_available_outlined,
+                title: 'Conditions de paiement',
+                subtitle: 'Modes, délais et conditions générales',
+                onTap: () => editInvoicePaymentSettings(context),
+              ),
+              SettingsItemWidget(
                 icon: Icons.picture_as_pdf,
                 title: 'Modèle PDF',
                 subtitle:
@@ -148,6 +161,7 @@ class _SettingsConfigurationScreenState
                 onTap: () => _editCompanySettings('Modèle PDF', const {
                   'pdf_title': 'Titre du document',
                   'pdf_footer': 'Pied de page',
+                  'payment_instructions': 'Coordonnées Banque / Mobile Money',
                 }),
               ),
               SettingsItemWidget(
@@ -160,7 +174,7 @@ class _SettingsConfigurationScreenState
                   'sender_email': 'Adresse e-mail',
                 }),
               ),
-              if (_userRole == 'admin')
+              if (RoleService.instance.hasPermission('treasury.accounts.open'))
                 SettingsItemWidget(
                   icon: Icons.account_balance_wallet_outlined,
                   title: 'Compte de trésorerie',

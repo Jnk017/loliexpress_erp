@@ -2,6 +2,9 @@ import 'dart:async';
 
 import '../../widgets/master_change_workflow.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../widgets/forex_action.dart';
 
 import '../../widgets/responsive_card_grid.dart';
 import '../../widgets/workspace_action_card.dart';
@@ -43,6 +46,9 @@ class _MainDashboardState extends State<MainDashboard>
 
   List<Map<String, dynamic>> _kpiData = [];
   List<Map<String, dynamic>>? _salesEvolution;
+  List<Map<String, dynamic>> _recentCashReceipts = [];
+  bool get _cashierDashboard => RoleService.instance.usesCashierDashboard;
+
   bool get _salesRepDashboard =>
       RoleService.instance.hasPermission('orders.assigned') &&
       !RoleService.instance.hasPermission('sales.backoffice');
@@ -88,6 +94,53 @@ class _MainDashboardState extends State<MainDashboard>
     }
   }
 
+  Future<void> _loadCashierDashboard() async {
+    final result =
+        await Supabase.instance.client.rpc('get_cashier_dashboard') as Map;
+    if (!mounted) return;
+    final currencies =
+        List<Map<String, dynamic>>.from(result['currencies'] as List);
+    setState(() {
+      _kpiData = [
+        for (final row in currencies) ...[
+          {
+            'title': 'Encaissements espèces · Aujourd’hui',
+            'value': ReportFormat.money(
+                row['received'] as num, row['currency'] as String),
+            'change': ReportFormat.change(
+                row['received'] as num, row['previous'] as num),
+            'subtitle': 'Comparaison avec hier',
+            'icon': 'payments',
+          },
+          {
+            'title': 'Solde de caisse',
+            'value': ReportFormat.money(
+                row['balance'] as num, row['currency'] as String),
+            'subtitle':
+                'Fond de caisse · ${ReportFormat.money(row['opening'] as num, row['currency'] as String)}',
+            'icon': 'account_balance_wallet',
+          },
+        ],
+        {
+          'title': 'Factures à encaisser',
+          'value': '${result['invoices']}',
+          'icon': 'receipt_long',
+          'route': '/invoice-generation',
+        },
+        {
+          'title': 'Opérations de change du jour',
+          'value': '${result['forex']}',
+          'icon': 'currency_exchange',
+        },
+      ];
+      _recentCashReceipts =
+          List<Map<String, dynamic>>.from(result['recent'] as List);
+      _isLoading = false;
+      _isSyncing = false;
+      _lastSyncTime = DateTime.now();
+    });
+  }
+
   Future<void> _loadDashboardData() async {
     setState(() {
       _isLoading = true;
@@ -95,6 +148,10 @@ class _MainDashboardState extends State<MainDashboard>
     });
 
     try {
+      if (_cashierDashboard) {
+        await _loadCashierDashboard();
+        return;
+      }
       if (_salesRepDashboard) {
         await _loadSalesRepDashboard();
         return;
@@ -256,7 +313,7 @@ class _MainDashboardState extends State<MainDashboard>
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: CustomAppBar(
-        title: 'Tableau de bord',
+        title: _cashierDashboard ? 'Caisse' : 'Tableau de bord',
         root: true,
         variant: CustomAppBarVariant.sync,
         showSyncStatus: false,
@@ -332,9 +389,13 @@ class _MainDashboardState extends State<MainDashboard>
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          const SliverPadding(
-            padding: EdgeInsets.symmetric(horizontal: AppTheme.spaceLarge),
-            sliver: SliverToBoxAdapter(child: RoleWorkspacePanel()),
+          SliverPadding(
+            padding:
+                const EdgeInsets.symmetric(horizontal: AppTheme.spaceLarge),
+            sliver: SliverToBoxAdapter(
+                child: _cashierDashboard
+                    ? _buildCashierActions(theme)
+                    : const RoleWorkspacePanel()),
           ),
           SliverToBoxAdapter(
             child: Column(
@@ -345,17 +406,19 @@ class _MainDashboardState extends State<MainDashboard>
                   lastSyncTime: _lastSyncTime,
                 ),
                 SizedBox(height: 2.h),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 4.w),
-                  child: TabBar(
-                    controller: _tabController,
-                    isScrollable: true,
-                    labelColor: theme.colorScheme.primary,
-                    unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
-                    indicatorColor: theme.colorScheme.primary,
-                    tabs: _visibleTabs.map((t) => Tab(text: t.label)).toList(),
+                if (!_cashierDashboard)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4.w),
+                    child: TabBar(
+                      controller: _tabController,
+                      isScrollable: true,
+                      labelColor: theme.colorScheme.primary,
+                      unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
+                      indicatorColor: theme.colorScheme.primary,
+                      tabs:
+                          _visibleTabs.map((t) => Tab(text: t.label)).toList(),
+                    ),
                   ),
-                ),
                 SizedBox(height: 2.h),
                 if (RoleService.instance.currentRole == UserRole.admin) ...[
                   _buildAdministrationSection(theme),
@@ -377,15 +440,24 @@ class _MainDashboardState extends State<MainDashboard>
                       value: kpi['value'],
                       currency: kpi['currency'],
                       subtitle: kpi['subtitle'],
-                      change: '',
-                      isPositive: true,
+                      change: kpi['change'] as String? ?? '',
+                      isPositive:
+                          (kpi['change'] as String?)?.startsWith('+') ?? false,
                       icon: kpi['icon'],
-                      onTap: () => Navigator.pushNamed(context, kpi['route']),
+                      onTap: kpi['route'] is String
+                          ? () => Navigator.pushNamed(
+                              context, kpi['route'] as String)
+                          : null,
                     ),
                 ],
               ),
             ),
           ),
+          if (_cashierDashboard)
+            SliverPadding(
+              padding: const EdgeInsets.all(AppTheme.spaceLarge),
+              sliver: SliverToBoxAdapter(child: _buildRecentReceipts(theme)),
+            ),
           if (_salesEvolution case final daily?)
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -399,6 +471,71 @@ class _MainDashboardState extends State<MainDashboard>
       ),
     );
   }
+
+  Widget _buildCashierActions(ThemeData theme) {
+    final roles = RoleService.instance;
+    const actions = [
+      (
+        'Nouvelle vente',
+        '/sales-order-processing',
+        Icons.shopping_cart_outlined
+      ),
+      (
+        'Factures et encaissements',
+        '/invoice-generation',
+        Icons.receipt_long_outlined
+      ),
+      ('Clients', '/customer-management', Icons.people_outline),
+      ('Catalogue', '/product-catalog', Icons.list_alt_outlined),
+      ('Demander une dépense', '/expenses', Icons.payments_outlined),
+      ('Stock', '/inventory-management', Icons.warehouse_outlined),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Espace de travail', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        ResponsiveCardGrid(children: [
+          for (final (title, route, icon) in actions)
+            if (roles.canAccess(route))
+              WorkspaceActionCard(
+                label: title,
+                icon: Icon(icon),
+                onPressed: () => Navigator.pushNamed(context, route),
+              ),
+          if (roles.hasPermission('fx.counter'))
+            WorkspaceActionCard(
+              label: 'Change et billetage',
+              icon: const Icon(Icons.currency_exchange),
+              onPressed: () async {
+                if (await showCashExchangeDialog(context) == true && mounted) {
+                  await _refreshData();
+                }
+              },
+            ),
+        ]),
+      ],
+    );
+  }
+
+  Widget _buildRecentReceipts(ThemeData theme) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Derniers encaissements espèces',
+              style: theme.textTheme.titleMedium),
+          if (_recentCashReceipts.isEmpty)
+            const ListTile(
+                title: Text('Aucun encaissement enregistré sur ce site.')),
+          for (final row in _recentCashReceipts)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(row['name'] as String),
+              subtitle: Text(ReportFormat.date(row['created_at'])),
+              trailing: Text(ReportFormat.money(
+                  row['amount'] as num, row['currency'] as String)),
+            ),
+        ],
+      );
 
   Widget _buildAdministrationSection(ThemeData theme) {
     final items = [

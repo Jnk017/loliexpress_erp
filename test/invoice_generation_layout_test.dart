@@ -60,6 +60,9 @@ void main() {
           'customers' when request.method == 'POST' => {
               'id': 'new-customer',
               'company_name': 'Client pilote',
+              'address': '12, avenue du Dépôt, Kinshasa',
+              'email': 'client@example.test',
+              'phone': '+243 000 000 000',
             },
           'products' => [
               {
@@ -79,11 +82,38 @@ void main() {
           'issue_manual_invoice' => {
               'invoice': {
                 'id': issues.last['p_request_id'],
-                'invoice_number': 'FAC-REAL'
+                'invoice_number': 'FAC-REAL',
+                'invoice_date': '2026-12-14T00:00:00Z',
+                'due_date': '2027-01-28T00:00:00Z',
+                'currency': 'CDF',
+                'subtotal': 9000,
+                'total_amount': 9000,
+                'payment_mode': 'term',
+                'company_presentation': {
+                  'company_name': 'LoliExpress',
+                  'company_website': 'loliexpress.com',
+                  'company_email': 'contact@example.test',
+                  'company_slogan': 'Grandir ensemble !',
+                  'tax_identifier': 'NIF DÉMO',
+                  'rccm': 'RCCM DÉMO',
+                  'id_nat': 'ID DÉMO',
+                  'payment_instructions': 'Banque · Compte de démonstration',
+                }
               },
               'lines': lines,
             },
-          'get_company_settings' => {'default_currency': 'CDF'},
+          'get_document_defaults' => {'default_currency': 'CDF'},
+          'invoice_payment_settings' => {
+              'enabled_modes': ['cash', 'delivery', 'term'],
+              'allowed_days': [15, 45, 90],
+              'default_mode': 'term',
+              'default_days': 45,
+              'terms': {
+                'cash': 'Au comptant',
+                'delivery': 'À la remise',
+                'term': 'Pénalités contractuelles'
+              },
+            },
           'user_profiles' => {
               'role': 'admin',
               'is_active': true,
@@ -261,9 +291,31 @@ void main() {
     expect(issues.first, issues.last);
     expect(issues.last['p_customer_id'], 'new-customer');
     expect(issues.last['p_payload']['expected_total'], 9000);
+    expect(issues.last['p_payload']['payment_mode'], 'term');
+    expect(issues.last['p_payload']['payment_days'], 45);
     expect(issues.last['p_payload']['items'].single['unit'], 'Paquet');
     expect(find.text('Facture FAC-REAL créée'), findsOneWidget);
     expect(find.text('Partager le PDF'), findsOneWidget);
     expect(find.text('Imprimer'), findsOneWidget);
+    Uint8List? pdf;
+    const printing = MethodChannel('net.nfet.printing');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(printing,
+        (call) async {
+      if (call.method != 'sharePdf') return null;
+      final args = call.arguments as Map;
+      expect(args['name'], 'FAC-REAL.pdf');
+      pdf = args['doc'] as Uint8List;
+      return 1;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(printing, null));
+    await tester.tap(find.text('Partager le PDF'));
+    await tester.pumpAndSettle();
+    expect(pdf, isNotNull);
+    expect(ascii.decode(pdf!.take(5).toList()), '%PDF-');
+    if (output != null) {
+      File('${File(output).parent.path}/facture-pilote.pdf')
+          .writeAsBytesSync(pdf!);
+    }
   });
 }

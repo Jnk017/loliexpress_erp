@@ -53,6 +53,7 @@ void main() {
     expect(service.requests.where((row) => !row.$3).single.$1.endDate,
         service.requests.where((row) => row.$3).single.$1.startDate);
     expect(find.text('Trésorerie totale'), findsOneWidget);
+    expect(find.text('Mobile Money · 0 CDF'), findsOneWidget);
     expect(find.text('Nouvelle opération').hitTestable(), findsOneWidget);
     final chart = tester.widget<LineChart>(find.byType(LineChart));
     expect(chart.data.lineBarsData[2].spots.last.y, -1380500);
@@ -195,6 +196,13 @@ class _AccountingFixture extends FinancialDashboardService {
           'channel': 'mobile_money',
           'currency': 'USD',
           'balance': 150
+        },
+        {
+          'id': 'm-cdf',
+          'name': 'Compte mobile CDF',
+          'channel': 'mobile_money',
+          'currency': 'CDF',
+          'balance': 0,
         },
         {
           'id': 'u',

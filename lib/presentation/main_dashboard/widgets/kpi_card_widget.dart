@@ -11,7 +11,7 @@ class KpiCardWidget extends StatelessWidget {
   final String change;
   final bool isPositive;
   final String icon;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const KpiCardWidget({
     super.key,
@@ -64,7 +64,9 @@ class KpiCardWidget extends StatelessWidget {
                 const SizedBox(height: AppTheme.spaceSmall),
                 Text(change,
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
+                      color: isPositive
+                          ? AppTheme.positive(context)
+                          : colors.error,
                     )),
               ],
             ],

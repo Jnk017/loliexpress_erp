@@ -23,7 +23,7 @@ class _ProductCatalogState extends State<ProductCatalog> {
   final TextEditingController _searchController = TextEditingController();
   final ProductService _productService = ProductService.instance;
 
-  bool get _b2b => RoleService.instance.hasPermission('customer.portal');
+  bool get _b2b => RoleService.instance.hasPermission('compat.b2b_customer');
   bool _isLoading = true;
   bool _hasError = false;
   String _errorMessage = '';

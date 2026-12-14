@@ -2,6 +2,7 @@ import '../../widgets/cash_count_grid.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import '../../widgets/treasury_account_picker.dart';
 import 'package:pdf/pdf.dart';
@@ -13,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/app_export.dart';
 import '../../core/request_id.dart';
+import '../../models/invoice_payment_settings.dart';
 import '../../services/customer_service.dart';
 import '../../services/role_service.dart';
 import '../customer_management/customer_form.dart';
@@ -27,7 +29,6 @@ import './widgets/invoice_header_widget.dart';
 import './widgets/invoice_summary_widget.dart';
 import './widgets/line_items_widget.dart';
 import './widgets/notes_widget.dart';
-import './widgets/payment_terms_widget.dart';
 
 class InvoiceGeneration extends StatefulWidget {
   const InvoiceGeneration({super.key, this.paymentInvoiceId});
@@ -74,9 +75,21 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       _canIssueInvoice;
   Map<String, dynamic>? _selectedCustomerData;
   DateTime _issueDate = DateTime.now();
-  String? _paymentCondition;
-  bool get _immediate => _paymentCondition != null;
-  DateTime _dueDate = DateTime.now().add(const Duration(days: 30));
+  InvoicePaymentSettings? _paymentSettings;
+  bool _paymentSettingsFailed = false;
+  String _paymentMode = 'term';
+  DateTime? _deliveryDate;
+  String? get _paymentCondition => switch (_paymentMode) {
+        'cash' => 'Comptant',
+        'delivery' => 'Cash à la livraison',
+        _ => null,
+      };
+  DateTime get _dueDate => switch (_paymentMode) {
+        'cash' => _issueDate,
+        'delivery' => _deliveryDate ?? _issueDate,
+        _ => DateTime(
+            _issueDate.year, _issueDate.month, _issueDate.day + _paymentDays),
+      };
   String _currency = 'CDF';
   bool _currencyChosen = false;
   String _paymentMethod = 'Virement bancaire';
@@ -96,6 +109,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     super.initState();
     _generateInvoiceNumber();
     _loadDefaultInvoiceCurrency();
+    _loadInvoicePaymentSettings();
     _loadInvoicePermissions().then((_) {
       if (mounted && widget.paymentInvoiceId != null) {
         if (_canIssueInvoice) {
@@ -105,13 +119,29 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         }
       }
     });
-    _termsController.text =
-        'Paiement à effectuer dans les $_paymentDays jours suivant la date de facturation. Pénalités de retard applicables selon les conditions générales de vente.';
+  }
+
+  Future<void> _loadInvoicePaymentSettings() async {
+    setState(() => _paymentSettingsFailed = false);
+    try {
+      final settings =
+          await const CompanySettingsService().loadInvoicePaymentSettings();
+      if (!mounted) return;
+      setState(() {
+        _paymentSettings = settings;
+        _paymentMode = settings.defaultMode;
+        _paymentDays = settings.defaultDays;
+        _termsController.text = settings.terms[_paymentMode] ?? '';
+      });
+    } catch (_) {
+      if (mounted) setState(() => _paymentSettingsFailed = true);
+    }
   }
 
   Future<void> _loadDefaultInvoiceCurrency() async {
     try {
-      final settings = await const CompanySettingsService().load();
+      final settings =
+          await const CompanySettingsService().loadDocumentDefaults();
       if (mounted && !_currencyChosen && _lineItems.isEmpty) {
         setState(() => _currency = settings['default_currency'] as String);
       }
@@ -190,7 +220,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       var reference = '';
       final account = await pickTreasuryAccount(
           context, invoice['currency'] as String,
-          incoming: true, includeMobileMoney: true);
+          incoming: true,
+          includeMobileMoney: true,
+          document: (kind: 'invoice', id: invoice['invoice_id'] as String));
       if (!mounted || account == null) return;
       final cash = account.kind == 'cash';
       final requestId = newRequestId();
@@ -531,6 +563,11 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
 
   Future<void> _issueFromOrder() async {
     if (_isProcessing || !_validateDeliveryFee()) return;
+    if (_paymentSettings == null) {
+      _showErrorSnackBar(
+          'Chargez les conditions de paiement avant de facturer.');
+      return;
+    }
     final dueDate = _dueDate;
     final homeDelivery = _homeDelivery;
     final fee = _readDeliveryFee()!;
@@ -601,7 +638,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         dueDate: dueDate,
         homeDelivery: homeDelivery,
         deliveryFee: fee,
-        paymentCondition: _paymentCondition,
+        paymentMode: _paymentMode,
+        paymentDays: _paymentMode == 'term' ? _paymentDays : 0,
       );
       if (!mounted) return;
       final action = await showDialog<String>(
@@ -640,6 +678,12 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         if (mounted) {
           _showErrorSnackBar('Facture émise. Le PDF n’a pas pu être ouvert.');
         }
+      }
+    } on PostgrestException catch (error) {
+      if (mounted) {
+        _showErrorSnackBar(error.message.contains('Schedule the delivery')
+            ? 'Planifiez la livraison avant d’émettre une facture payable à la livraison.'
+            : 'La facture n’a pas pu être émise.');
       }
     } catch (_) {
       if (mounted) _showErrorSnackBar('La facture n’a pas pu être émise.');
@@ -901,20 +945,18 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     final selectedDate = await showDatePicker(
       context: context,
       initialDate: isIssueDate ? _issueDate : _dueDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
+      firstDate: isIssueDate ? DateTime(2020) : DateUtils.dateOnly(_issueDate),
+      lastDate: isIssueDate ? DateTime.now() : DateTime(2030, 12, 31),
     );
-
-    if (selectedDate != null) {
-      setState(() {
-        if (isIssueDate) {
-          _issueDate = selectedDate;
-          _dueDate = _issueDate.add(Duration(days: _paymentDays));
-        } else {
-          _dueDate = selectedDate;
-        }
-      });
-    }
+    if (!mounted || selectedDate == null) return;
+    setState(() {
+      if (isIssueDate) {
+        _issueDate = selectedDate;
+        if (_deliveryDate?.isBefore(_issueDate) ?? false) _deliveryDate = null;
+      } else {
+        _deliveryDate = selectedDate;
+      }
+    });
   }
 
   Future<void> _selectCurrency() async {
@@ -966,27 +1008,10 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     }
   }
 
-  Future<void> _selectPaymentDays() async {
-    final days = [15, 30, 45, 60, 90];
-    final selected = await showModalBottomSheet<int>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _buildOptionSelector(
-        title: 'Délai de paiement',
-        options: days.map((d) => '$d jours').toList(),
-        values: days,
-      ),
-    );
-
-    if (selected != null) {
-      setState(() {
-        _paymentDays = selected;
-        _dueDate = _issueDate.add(Duration(days: _paymentDays));
-        _termsController.text =
-            'Paiement à effectuer dans les $_paymentDays jours suivant la date de facturation. Pénalités de retard applicables selon les conditions générales de vente.';
+  void _setPaymentMode(String mode) => setState(() {
+        _paymentMode = mode;
+        _termsController.text = _paymentSettings?.terms[mode] ?? '';
       });
-    }
-  }
 
   Widget _buildOptionSelector<T>({
     required String title,
@@ -1427,7 +1452,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     final storedPresentation = issuedInvoice?['company_presentation'];
     final presentation = storedPresentation is Map
         ? Map<String, dynamic>.from(storedPresentation)
-        : await const CompanySettingsService().load();
+        : await const CompanySettingsService().loadDocumentDefaults();
     final currency = issuedInvoice?['currency'] as String? ?? _currency;
     final invoiceNumber =
         issuedInvoice?['invoice_number'] as String? ?? _invoiceNumber;
@@ -1467,7 +1492,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
             : (await Supabase.instance.client
                     .from('invoice_lines')
                     .select('original_qty,net_unit_price,net_line_total,'
-                        'order_items(product_id,sale_unit,base_units_per_sale_unit,sale_stock_unit,products(name))')
+                        'order_items(product_id,sale_unit,base_units_per_sale_unit,sale_stock_unit,discount_percent,products(name))')
                     .eq('invoice_id', issuedInvoice['id'] as String)
                     .order('order_item_id'))
                 .map((line) {
@@ -1487,6 +1512,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                 return <String, dynamic>{
                   'productName': unit == null ? '$name' : '$name · $unit',
                   'quantity': packaged ? baseQuantity ~/ factor : baseQuantity,
+                  'discountRate': orderItem?['discount_percent'] as num? ?? 0,
                   'unitPrice': (line['net_unit_price'] as num).toDouble() *
                       (packaged ? factor : 1),
                   'taxRate': 0.0,
@@ -1505,11 +1531,31 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     final homeDelivery =
         issuedInvoice?['home_delivery'] as bool? ?? _homeDelivery;
     final terms = manual?['terms'] as String? ??
-        (issuedInvoice == null ? _termsController.text : '');
+        (issuedInvoice?['payment_terms'] as String? ??
+            issuedInvoice?['payment_condition'] as String? ??
+            _termsController.text);
     final notes = issuedInvoice == null
         ? _notesController.text
         : issuedInvoice['notes'] as String? ?? '';
-    final pdf = pw.Document();
+    final showLineDiscount =
+        items.any((line) => (line['discountRate'] as num? ?? 0) > 0);
+    Future<pw.Font> loadPdfFont(String path) async {
+      final asset = await rootBundle.load(path);
+      // The PDF font parser expects a buffer beginning at the font header.
+      final bytes = Uint8List.fromList(
+        asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes),
+      );
+      return pw.Font.ttf(ByteData.sublistView(bytes));
+    }
+
+    final fonts = await Future.wait([
+      loadPdfFont('assets/fonts/Inter-Regular.ttf'),
+      loadPdfFont('assets/fonts/Inter-Bold.ttf'),
+    ]);
+    final pdf = pw.Document(
+        theme: pw.ThemeData.withFont(base: fonts[0], bold: fonts[1]));
+    final vat = (issuedInvoice?['tax_amount'] as num?)?.toDouble() ??
+        (issuedInvoice == null ? _calculateTax() : 0.0);
     final brand =
         await rootBundle.load('assets/images/loliexpress_brand_logo.png');
     final logo = pw.MemoryImage(
@@ -1555,7 +1601,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                     for (final key in [
                       'company_address',
                       'company_phone',
-                      'sender_email',
+                      'company_email',
                       'company_website',
                     ])
                       if (presentation[key] case final String value)
@@ -1597,37 +1643,36 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
               ],
             ),
             pw.SizedBox(height: 32),
-            // Customer Info
             pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Column(
+                pw.Expanded(
+                    child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text(
-                      'Facturé à:',
-                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                    ),
+                    pw.Text('Facturé à',
+                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
                     pw.SizedBox(height: 8),
-                    pw.Text(customer['name'] as String),
-                    pw.Text(customer['address'] as String),
-                    pw.Text(customer['email'] as String),
-                    pw.Text(customer['phone'] as String),
+                    for (final key in ['name', 'address', 'email', 'phone'])
+                      if (customer[key] case final String value)
+                        if (value.trim().isNotEmpty) pw.Text(value),
                   ],
-                ),
+                )),
+                pw.SizedBox(width: 16),
                 pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
-                    pw.Text('Date d\'émission: ${_formatDate(issueDate)}'),
-                    pw.Text('Date d\'échéance: ${_formatDate(dueDate)}'),
-                    if (issuedInvoice == null)
-                      pw.Text(
-                          "Mode de paiement: ${manual?['payment_method'] ?? _paymentMethod}"),
+                    pw.Text('Émise le ${_formatDate(issueDate)}'),
+                    pw.Text('Échéance le ${_formatDate(dueDate)}'),
+                    if (InvoicePaymentSettings.labels[
+                            issuedInvoice?['payment_mode'] ?? _paymentMode]
+                        case final String label)
+                      pw.Text(label),
                   ],
                 ),
               ],
             ),
-            pw.SizedBox(height: 32),
+            pw.SizedBox(height: 24),
             // Line Items Table
             pw.Table(
               border: pw.TableBorder.all(),
@@ -1659,6 +1704,14 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                               color: PdfColors.white,
                               fontWeight: pw.FontWeight.bold)),
                     ),
+                    if (showLineDiscount)
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(8),
+                        child: pw.Text('Remise',
+                            style: pw.TextStyle(
+                                color: PdfColors.white,
+                                fontWeight: pw.FontWeight.bold)),
+                      ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(8),
                       child: pw.Text('TVA',
@@ -1705,6 +1758,12 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                             '${_formatCurrency(unitPrice)} $currency',
                             textAlign: pw.TextAlign.right),
                       ),
+                      if (showLineDiscount)
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.all(8),
+                          child: pw.Text('${item['discountRate'] ?? 0}%',
+                              textAlign: pw.TextAlign.right),
+                        ),
                       pw.Padding(
                         padding: const pw.EdgeInsets.all(8),
                         child: pw.Text('${taxRate.toStringAsFixed(0)}%'),
@@ -1729,8 +1788,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                   children: [
                     pw.Text(
                         'Sous-total: ${_formatCurrency(subtotal)} $currency'),
-                    pw.Text(
-                        'TVA: ${_formatCurrency(_calculateTax())} $currency'),
+                    pw.Text('TVA: ${_formatCurrency(vat)} $currency'),
                     if (discount > 0)
                       pw.Text('Remise: ${_formatCurrency(discount)} $currency'),
                     if (homeDelivery)
@@ -1809,6 +1867,15 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     }
     if (!_canIssueManual) return;
     if (!_validateDeliveryFee()) return;
+    if (_paymentSettings == null) {
+      _showErrorSnackBar(
+          'Chargez les conditions de paiement avant de créer la facture.');
+      return;
+    }
+    if (_paymentMode == 'delivery' && _deliveryDate == null) {
+      _showErrorSnackBar('Sélectionnez la date de livraison prévue.');
+      return;
+    }
     final customerId = _selectedCustomerData?['id'] as String?;
     if (customerId == null) {
       _showErrorSnackBar('Veuillez sélectionner un client');
@@ -1826,7 +1893,11 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
           'p_currency': _currency,
           'p_payload': {
             'issue_date': _sqlDate(_issueDate),
-            'due_date': _sqlDate(_immediate ? _issueDate : _dueDate),
+            'due_date': _sqlDate(_dueDate),
+            'payment_mode': _paymentMode,
+            'payment_days': _paymentMode == 'term' ? _paymentDays : 0,
+            if (_paymentMode == 'delivery')
+              'delivery_date': _sqlDate(_deliveryDate!),
             'payment_condition': _paymentCondition,
             'payment_method': _paymentMethod,
             'terms': _termsController.text,
@@ -1940,7 +2011,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
       } else {
         await Printing.sharePdf(bytes: bytes, filename: '$number.pdf');
       }
-    } catch (_) {
+    } catch (error) {
+      debugPrint(
+          'Échec de la génération ou de l’ouverture du PDF : ${error.runtimeType}');
       if (mounted) {
         _showErrorSnackBar('Facture créée. Le PDF n’a pas pu être ouvert.');
       }
@@ -1952,8 +2025,29 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
   Future<void> _previewInvoicePdf(String filename, Uint8List bytes) =>
       Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) => Scaffold(
-            appBar: AppBar(title: const Text('Aperçu de la facture')),
+          builder: (previewContext) => Scaffold(
+            appBar: AppBar(
+              title: const Text('Aperçu de la facture'),
+              actions: [
+                IconButton(
+                  tooltip: 'Télécharger le PDF',
+                  icon: const Icon(Icons.download_outlined),
+                  onPressed: () async {
+                    try {
+                      await FilePicker.platform
+                          .saveFile(fileName: filename, bytes: bytes);
+                    } catch (_) {
+                      if (!previewContext.mounted) return;
+                      ScaffoldMessenger.of(previewContext).showSnackBar(
+                        const SnackBar(
+                            content:
+                                Text('Téléchargement impossible. Réessayez.')),
+                      );
+                    }
+                  },
+                ),
+              ],
+            ),
             body: PdfPreview(
               build: (_) => bytes,
               pdfFileName: filename,
@@ -2090,55 +2184,71 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                   ),
                 ),
                 const SizedBox(height: AppTheme.spaceLarge),
-                DropdownButtonFormField<String>(
-                  initialValue: _paymentCondition ?? 'Délai convenu',
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                      labelText: 'Conditions de paiement'),
-                  items: [
-                    for (final condition in [
-                      'Délai convenu',
-                      'Comptant',
-                      'Cash à la livraison'
-                    ])
-                      DropdownMenuItem(
-                        value: condition,
-                        child: Text(condition, overflow: TextOverflow.ellipsis),
-                      )
-                  ],
-                  onChanged: _isProcessing
-                      ? null
-                      : (condition) {
-                          setState(() {
-                            _paymentCondition =
-                                condition == 'Délai convenu' ? null : condition;
-                            _dueDate = _immediate
-                                ? _issueDate
-                                : _issueDate.add(Duration(days: _paymentDays));
-                            _termsController.text = _paymentCondition ??
-                                'Paiement à effectuer dans les $_paymentDays jours suivant la facturation.';
-                          });
-                        },
-                ),
+                if (_paymentSettings case final settings?) ...[
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(settings),
+                    initialValue: _paymentMode,
+                    isExpanded: true,
+                    decoration:
+                        const InputDecoration(labelText: 'Mode de paiement'),
+                    items: [
+                      for (final mode in settings.modes)
+                        DropdownMenuItem(
+                          value: mode,
+                          child: Text(InvoicePaymentSettings.labels[mode]!),
+                        ),
+                    ],
+                    onChanged: (mode) {
+                      if (mode != null) _setPaymentMode(mode);
+                    },
+                  ),
+                  if (_paymentMode == 'term')
+                    DropdownButtonFormField<int>(
+                      initialValue: _paymentDays,
+                      decoration:
+                          const InputDecoration(labelText: 'Délai de paiement'),
+                      items: [
+                        for (final day in settings.days)
+                          DropdownMenuItem(
+                              value: day, child: Text('$day jours')),
+                      ],
+                      onChanged: (day) {
+                        if (day != null) setState(() => _paymentDays = day);
+                      },
+                    ),
+                  if (_paymentMode == 'delivery')
+                    TextButton.icon(
+                      onPressed: () => _selectDate(false),
+                      icon: const Icon(Icons.event_outlined),
+                      label: Text(_deliveryDate == null
+                          ? 'Choisir la date de livraison'
+                          : 'Livraison prévue le ${_formatDate(_deliveryDate!)}'),
+                    ),
+                  if (_termsController.text.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(_termsController.text),
+                    ),
+                ] else if (_paymentSettingsFailed)
+                  TextButton(
+                    onPressed: _loadInvoicePaymentSettings,
+                    child: const Text('Recharger les conditions de paiement'),
+                  )
+                else
+                  const LinearProgressIndicator(),
                 InvoiceDetailsWidget(
                   issueDate: _issueDate,
                   dueDate: _dueDate,
                   currency: _currency,
                   paymentMethod: _paymentMethod,
                   onIssueDateTap: () => _selectDate(true),
-                  onDueDateTap: () {
-                    if (!_immediate) _selectDate(false);
-                  },
+                  onDueDateTap: _paymentMode == 'delivery'
+                      ? () => _selectDate(false)
+                      : null,
                   onCurrencyTap: _selectCurrency,
                   onPaymentMethodTap: _selectPaymentMethod,
                 ),
                 SizedBox(height: 2.h),
-                SizedBox(height: 2.h),
-                PaymentTermsWidget(
-                  termsController: _termsController,
-                  paymentDays: _paymentDays,
-                  onPaymentDaysTap: _selectPaymentDays,
-                ),
                 SizedBox(height: 2.h),
                 NotesWidget(notesController: _notesController),
                 SwitchListTile(
