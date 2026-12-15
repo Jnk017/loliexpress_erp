@@ -117,7 +117,7 @@ void main() {
                 },
               ],
             };
-          case 'order_unit_price':
+          case 'quote_order_sale_price':
             body = fixture['unit_price'];
           case 'create_order_with_items':
             requestOrder = jsonDecode(request.body) as Map<String, dynamic>;
@@ -260,7 +260,7 @@ void main() {
       'quantity': 2,
       'unit': unit,
       'base_units_per_sale_unit': 1,
-      'unit_price': fixture['unit_price'],
+      'sale_unit_price': fixture['unit_price'],
     });
     expect(
         find.textContaining(order['order_number'] as String), findsOneWidget);

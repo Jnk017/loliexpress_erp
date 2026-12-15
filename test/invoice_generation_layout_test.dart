@@ -26,8 +26,8 @@ void main() {
       'quantity': 2,
       'unit': 'Paquet',
       'base_quantity': 24,
-      'unit_price': 4500,
-      'line_total': 9000
+      'unit_price': 4100,
+      'line_total': 8200
     }
   ];
   setUpAll(() async {
@@ -86,8 +86,8 @@ void main() {
                 'invoice_date': '2026-12-14T00:00:00Z',
                 'due_date': '2027-01-28T00:00:00Z',
                 'currency': 'CDF',
-                'subtotal': 9000,
-                'total_amount': 9000,
+                'subtotal': 8200,
+                'total_amount': 8200,
                 'payment_mode': 'term',
                 'company_presentation': {
                   'company_name': 'LoliExpress',
@@ -239,7 +239,7 @@ void main() {
     await tester.pumpAndSettle();
     for (final (label, value) in [
       ('Nom de l’entreprise *', 'Client pilote'),
-      ('Téléphone *', '0990000000'),
+      ('Téléphone *', '0982000000'),
       ('Adresse *', 'Avenue de recette'),
     ]) {
       await tester.enterText(find.widgetWithText(TextFormField, label), value);
@@ -266,7 +266,7 @@ void main() {
     await tester.tap(find.text('Confirmer'));
     await tester.pumpAndSettle();
     expect(find.textContaining('2 Paquet'), findsOneWidget);
-    expect(find.text('9\u202f000 CDF'), findsOneWidget);
+    expect(find.text('8\u202f200 CDF'), findsOneWidget);
     expect(find.text('Partager le PDF'), findsNothing);
     if (output != null) {
       await tester.ensureVisible(order);
@@ -290,10 +290,11 @@ void main() {
     expect(issues, hasLength(2));
     expect(issues.first, issues.last);
     expect(issues.last['p_customer_id'], 'new-customer');
-    expect(issues.last['p_payload']['expected_total'], 9000);
+    expect(issues.last['p_payload']['expected_total'], 8200);
     expect(issues.last['p_payload']['payment_mode'], 'term');
     expect(issues.last['p_payload']['payment_days'], 45);
     expect(issues.last['p_payload']['items'].single['unit'], 'Paquet');
+    expect(issues.last['p_payload']['items'].single['unit_price'], 4100);
     expect(find.text('Facture FAC-REAL créée'), findsOneWidget);
     expect(find.text('Partager le PDF'), findsOneWidget);
     expect(find.text('Imprimer'), findsOneWidget);

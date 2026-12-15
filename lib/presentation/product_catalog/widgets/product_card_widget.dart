@@ -116,6 +116,12 @@ class ProductCardWidget extends StatelessWidget {
                         '$formattedPrice ${product['currency'] ?? 'CDF'}${product['negotiated'] == true ? ' · Tarif négocié' : ''}',
                         style: theme.textTheme.titleSmall,
                       ),
+                      for (final offer
+                          in (product['packaged_prices'] as List? ?? const []))
+                        Text(
+                          '${offer['unit']} · ${NumberFormat.decimalPattern('fr').format(offer['price'])} ${offer['currency']} · Tarif négocié',
+                          style: theme.textTheme.bodySmall,
+                        ),
                       const SizedBox(height: AppTheme.spaceSmall),
                       DecoratedBox(
                         decoration: BoxDecoration(

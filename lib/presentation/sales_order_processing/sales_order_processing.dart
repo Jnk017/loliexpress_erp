@@ -199,6 +199,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       unitPrice = await OrderService.instance.getOrderUnitPrice(
         customerId: customerId,
         productId: product['id'] as String,
+        unit: product['stockUnit'] as String,
         currency: currency,
       );
     } catch (_) {
@@ -220,7 +221,6 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     final existingIndex = _orderItems.indexWhere(
       (item) => item['productId'] == product['id'],
     );
-
     if (existingIndex >= 0 &&
         !_quantityFits((_orderItems[existingIndex]['quantity'] as int) + 1,
             _orderItems[existingIndex]['saleFactor'] as int, stock)) {
@@ -231,7 +231,6 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       if (existingIndex >= 0) {
         final currentQty = _orderItems[existingIndex]['quantity'] as int;
         _orderItems[existingIndex]['quantity'] = currentQty + 1;
-        _orderItems[existingIndex]['unitPrice'] = unitPrice;
         _cartPulse++;
       } else {
         _orderItems.add({
@@ -268,7 +267,10 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
         (stock == null || baseQuantity <= stock);
   }
 
-  void _handleSaleUnitChange(int index, String unit) {
+  Future<void> _handleSaleUnitChange(int index, String unit) async {
+    if (_repricing || _isProcessing) return;
+    final customer = _selectedCustomer?['id'] as String?;
+    if (customer == null) return;
     final item = _orderItems[index];
     final factor = (item['saleUnits'] as Map<String, int>)[unit]!;
     final stock = item['maxStock'] as int?;
@@ -276,10 +278,31 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       _showStockAlert(item['name'] as String, stock ?? 100000);
       return;
     }
-    setState(() {
-      item['saleUnit'] = unit;
-      item['saleFactor'] = factor;
-    });
+    setState(() => _repricing = true);
+    try {
+      final price = await OrderService.instance.getOrderUnitPrice(
+        customerId: customer,
+        productId: item['productId'] as String,
+        unit: unit,
+        currency: _orderCurrency,
+      );
+      if (!mounted || !_orderItems.contains(item)) return;
+      if (!_quantityFits(item['quantity'] as int, factor, stock)) return;
+      setState(() {
+        item['saleUnit'] = unit;
+        item['saleFactor'] = factor;
+        item['unitPrice'] = price;
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Tarif du conditionnement indisponible.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _repricing = false);
+    }
   }
 
   void _handleQuantityChange(int index, int newQuantity) {
@@ -387,9 +410,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     return _orderItems.fold(0.0, (sum, item) {
       final quantity = item['quantity'] as int;
       final unitPrice = item['unitPrice'] as double;
-      return sum +
-          (quantity * (item['saleFactor'] as int) * unitPrice * 100).round() /
-              100;
+      return sum + (quantity * unitPrice * 100).round() / 100;
     });
   }
 
@@ -630,6 +651,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
             customerId: customer['id'] as String,
             productId: item['productId'] as String,
             currency: targetCurrency,
+            unit: item['saleUnit'] as String,
           ),
       ]);
       if (!mounted) return;
@@ -786,7 +808,7 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
           .map((item) => {
                 'product_id': item['productId'] as String,
                 'quantity': item['quantity'] as int,
-                'unit_price': item['unitPrice'] as double,
+                'sale_unit_price': item['unitPrice'] as double,
                 'unit': item['saleUnit'] as String,
                 'base_units_per_sale_unit': item['saleFactor'] as int,
               })

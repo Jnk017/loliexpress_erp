@@ -90,7 +90,7 @@ class ProductService {
       offset: offset,
     );
     if (products.isEmpty) return products;
-    final rows = await _client.rpc('get_b2b_catalog_offers', params: {
+    final rows = await _client.rpc('get_b2b_packaged_catalog_offers', params: {
       'p_product_ids': [for (final product in products) product['id']],
     }) as List;
     final offers = {for (final offer in rows) offer['product_id']: offer};
@@ -105,6 +105,7 @@ class ProductService {
           'currency': offers[product['id']]['currency'],
           'negotiated': offers[product['id']]['negotiated'],
           'b2b_in_stock': offers[product['id']]['in_stock'],
+          'packaged_prices': offers[product['id']]['packaged_prices'],
         },
     ];
   }

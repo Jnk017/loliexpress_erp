@@ -101,7 +101,8 @@ class LineItemsWidget extends StatelessWidget {
     final quantity = item['quantity'] as int;
     final unitPrice = item['unitPrice'] as double;
     final taxRate = item['taxRate'] as double;
-    final subtotal = quantity * unitPrice;
+    final subtotal =
+        (item['lineTotal'] as num?)?.toDouble() ?? quantity * unitPrice;
     final tax = subtotal * (taxRate / 100);
     final total = subtotal + tax;
 

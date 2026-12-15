@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:loliexpress_erp/presentation/customer_management/widgets/customer_pricing.dart';
 import 'package:loliexpress_erp/presentation/main_dashboard/main_dashboard.dart';
 import 'package:loliexpress_erp/presentation/product_catalog/product_catalog.dart';
 import 'package:loliexpress_erp/services/role_service.dart';
@@ -22,6 +23,8 @@ void main() {
   final calls = <String>[];
   Map<String, dynamic>? opening;
   var emptyCatalog = false;
+  Map<String, dynamic>? tariff;
+  final priceWrites = <Map<String, dynamic>>[];
   final captures = Platform.environment['UAT_CAPTURES'];
 
   setUpAll(() async {
@@ -49,7 +52,36 @@ void main() {
         if (endpoint == 'open_treasury_account') {
           opening = jsonDecode(request.body) as Map<String, dynamic>;
         }
-        final response = switch (endpoint) {
+        if (endpoint == 'set_customer_packaged_price') {
+          final change = jsonDecode(request.body) as Map<String, dynamic>;
+          priceWrites.add(change);
+          tariff = change['p_price'] == null
+              ? null
+              : {
+                  'product_id': change['p_product_id'],
+                  'product_name': 'Eau minérale',
+                  'sale_unit': change['p_unit'],
+                  'currency': change['p_currency'],
+                  'price': change['p_price'],
+                  'catalog_price': 630000,
+                  'catalog_currency': 'CDF',
+                };
+        }
+        final Object? response = switch (endpoint) {
+          'list_customer_packaged_prices' => [if (tariff != null) tariff],
+          'set_customer_packaged_price' => null,
+          'get_b2b_packaged_catalog_offers' => [
+              {
+                'product_id': 'product-1',
+                'unit_price': 375,
+                'currency': 'CDF',
+                'negotiated': false,
+                'in_stock': true,
+                'packaged_prices': [
+                  {'unit': 'Palette', 'price': 500000, 'currency': 'CDF'}
+                ],
+              },
+            ],
           'list_accessible_warehouses' => [
               {'id': 'site-1', 'name': 'ISPT KIN'},
               {'id': 'site-2', 'name': 'UCCM'},
@@ -90,6 +122,11 @@ void main() {
                 'sku': 'EAU',
                 'currency': 'CDF',
                 'unit_price': 375,
+                'unit_of_measure': 'Bouteille',
+                'inventory_packaging': {
+                  'base_unit': 'Bouteille',
+                  'packages': {'Palette': 1680}
+                },
                 'inventory_stock': [
                   {'warehouse_id': 'site-1', 'quantity': 24},
                 ],
@@ -107,6 +144,8 @@ void main() {
     calls.clear();
     RoleService.instance.setRole(null);
     emptyCatalog = false;
+    tariff = null;
+    priceWrites.clear();
   });
   tearDownAll(() => Supabase.instance.dispose());
 
@@ -151,8 +190,64 @@ void main() {
     expect(find.text('Eau minérale'), findsOneWidget);
     expect(find.text('Ajouter un produit'), findsOneWidget);
     expect(find.text('Passer une commande'), findsNothing);
-    expect(calls, isNot(contains('get_b2b_catalog_offers')));
+    expect(calls, isNot(contains('get_b2b_packaged_catalog_offers')));
     await capture(tester, key, 'catalogue-admin');
+  });
+
+  testWidgets('Admin adds, edits and removes a negotiated package price',
+      (tester) async {
+    final key = GlobalKey();
+    await render(tester,
+        const Scaffold(body: CustomerPricing(customerId: 'client')), key);
+    expect(find.text('Aucun tarif négocié.'), findsOneWidget);
+    await tester.tap(find.text('Ajouter un tarif'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Rechercher un produit'), 'Eau');
+    await tester.tap(find.byTooltip('Rechercher'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eau minérale'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bouteille'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Palette').last);
+    await tester.pumpAndSettle();
+    final amount = find.widgetWithText(TextFormField, 'Prix négocié');
+    await tester.enterText(amount, '500000');
+    await tester.tap(find.text('Enregistrer'));
+    await tester.pumpAndSettle();
+    expect(priceWrites.single, containsPair('p_unit', 'Palette'));
+    expect(priceWrites.single, containsPair('p_price', 500000));
+    expect(find.textContaining('Catalogue'), findsOneWidget);
+    await capture(tester, key, 'grille-tarifaire-admin');
+
+    await tester.tap(find.byTooltip('Actions du tarif'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Modifier'));
+    await tester.pumpAndSettle();
+    await tester.enterText(amount, '510000');
+    await tester.tap(find.text('Enregistrer'));
+    await tester.pumpAndSettle();
+    expect(priceWrites.last, containsPair('p_price', 510000));
+    await tester.tap(find.byTooltip('Actions du tarif'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Supprimer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Supprimer'));
+    await tester.pumpAndSettle();
+    expect(priceWrites.last, containsPair('p_price', null));
+    expect(find.text('Aucun tarif négocié.'), findsOneWidget);
+  });
+
+  testWidgets('B2B catalogue displays the negotiated palette', (tester) async {
+    RoleService.instance.setRole('b2b_customer',
+        permissions: {'customer.portal', 'compat.b2b_customer'});
+    final key = GlobalKey();
+    await render(tester, const ProductCatalog(), key);
+    expect(calls, contains('get_b2b_packaged_catalog_offers'));
+    expect(find.textContaining('Palette ·'), findsOneWidget);
+    expect(find.textContaining('Tarif négocié'), findsOneWidget);
+    await capture(tester, key, 'catalogue-b2b-tarif');
   });
 
   testWidgets('Admin sees a genuine empty catalogue', (tester) async {

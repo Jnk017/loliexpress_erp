@@ -256,6 +256,7 @@ class _ProductCatalogState extends State<ProductCatalog> {
       'price': product['unit_price'] ?? product['price'] ?? 0,
       if (_b2b) 'b2bAvailability': product['b2b_in_stock'],
       'negotiated': product['negotiated'] == true,
+      if (_b2b) 'packaged_prices': product['packaged_prices'],
       'currency': product['currency'] ?? 'CDF',
       'category': product['product_categories'] is Map
           ? product['product_categories']['name'] ?? 'Non classé'

@@ -48,7 +48,7 @@ class OrderService {
           .select(
               '''id, order_number, order_date, currency, subtotal, discount_amount, tax_amount, total_amount,
                   customers(company_name), order_items(quantity, unit_price, line_total, sale_quantity,
-                  sale_unit, sale_stock_unit, base_units_per_sale_unit, products(name))''')
+                  sale_unit, sale_stock_unit, base_units_per_sale_unit, sale_unit_price, products(name))''')
           .eq('id', id)
           .maybeSingle();
     } catch (e) {
@@ -59,9 +59,11 @@ class OrderService {
   Future<double> getOrderUnitPrice({
     required String customerId,
     required String productId,
+    required String unit,
     String currency = 'CDF',
   }) async {
-    final result = await _client.rpc('order_unit_price', params: {
+    final result = await _client.rpc('quote_order_sale_price', params: {
+      'p_unit': unit,
       'p_customer_id': customerId,
       'p_product_id': productId,
       'p_currency': currency,
@@ -144,6 +146,8 @@ class OrderService {
                     if (item['base_units_per_sale_unit'] != null)
                       'base_units_per_sale_unit':
                           item['base_units_per_sale_unit'],
+                    if (item['sale_unit_price'] != null)
+                      'sale_unit_price': item['sale_unit_price'],
                     if (item['unit_price'] != null)
                       'unit_price': item['unit_price'],
                   })

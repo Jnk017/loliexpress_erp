@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/customer_service.dart';
 import '../../services/role_service.dart';
 import 'customer_form.dart';
+import 'widgets/customer_pricing.dart';
 
 class CustomerProfile extends StatefulWidget {
   const CustomerProfile({super.key, required this.customerId});
@@ -181,6 +182,8 @@ class _CustomerProfileState extends State<CustomerProfile> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (RoleService.instance.hasPermission('orders.discount'))
+                    CustomerPricing(customerId: widget.customerId),
                   _section(customer['company_name'] as String, [
                     Text(customer['is_active'] == false
                         ? 'Client inactif'

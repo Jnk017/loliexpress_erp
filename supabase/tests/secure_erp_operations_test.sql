@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
-SELECT plan(86);
+SELECT plan(107);
 
 -- Deterministic identities for all application roles plus isolation controls.
 INSERT INTO auth.users (
@@ -309,6 +309,170 @@ SELECT ok((SELECT count(*) FROM public.user_profiles) >= 9,'admin reads all prof
 SELECT ok((SELECT count(*) FROM public.customers) >= 2,'admin reads all customers');
 SELECT ok((SELECT count(*) FROM public.security_events) >= 0,'admin can read security events');
 RESET ROLE;
+
+-- Packaged negotiated pricing through the production RPCs.
+UPDATE public.products SET unit_price=375,
+ inventory_packaging=jsonb_build_object('base_unit',unit_of_measure,'packages','{"Palette":1680,"Paquet":12}'::jsonb)
+WHERE id='30000000-0000-0000-0000-000000000001';
+INSERT INTO public.exchange_rates(currency_pair,rate,buyer_rate,seller_rate,effective_at)
+VALUES('USD/CDF',2300,2275,2325,now())
+ON CONFLICT(currency_pair) DO UPDATE SET rate=excluded.rate,buyer_rate=excluded.buyer_rate,
+  seller_rate=excluded.seller_rate,effective_at=excluded.effective_at;
+INSERT INTO auth.users(id,email,email_confirmed_at)
+VALUES('10000000-0000-0000-0000-000000000010','priced-cashier@test.local',now());
+SELECT public.admin_update_user_access('10000000-0000-0000-0000-000000000010','Tariff cashier',
+  NULL,NULL,NULL,ARRAY['cashier'],ARRAY['40000000-0000-0000-0000-000000000001'::uuid]);
+SET LOCAL ROLE authenticated;
+SELECT lives_ok($$SELECT public.set_customer_packaged_price(
+ '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
+ 'Palette','CDF',500000)$$,'admin saves an exact packaged tariff');
+SELECT results_eq($$SELECT price,catalog_price FROM public.list_customer_packaged_prices(
+ '20000000-0000-0000-0000-000000000001')$$,
+ $$VALUES (500000::numeric,630000::numeric)$$,'admin sees negotiated and public package prices');
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000007',true);
+SET LOCAL ROLE authenticated;
+SELECT results_eq($$SELECT (packaged_prices->0->>'price')::numeric
+ FROM public.get_b2b_packaged_catalog_offers(ARRAY['30000000-0000-0000-0000-000000000001'::uuid])$$,
+ $$VALUES (500000::numeric)$$,'B2B catalogue shows its own negotiated palette');
+SELECT throws_ok($$SELECT public.quote_order_sale_price(
+ '20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001',
+ 'Palette','CDF')$$,'42501',NULL,'B2B cannot ask for another customer price');
+SELECT is((public.create_order_with_items(
+ '20000000-0000-0000-0000-000000000001',
+ '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1,"unit":"Palette"}]',
+ 'negotiated B2B','CDF')).total_amount,500000::numeric,'B2B order totals exactly 500000 CDF');
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',true);
+SET LOCAL ROLE authenticated;
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000010',true);
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$SELECT public.set_customer_packaged_price(
+ '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
+ 'Palette','CDF',1)$$,'42501',NULL,'cashier can consume but cannot set a negotiated tariff');
+SELECT is((public.create_order_with_items(
+ '20000000-0000-0000-0000-000000000001',
+ '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":2,"unit":"Palette","sale_unit_price":500000}]',
+ 'negotiated POS','CDF')).total_amount,1000000::numeric,'POS prices two palettes without rounding the bottle price');
+SELECT is((public.create_order_with_items(
+ '20000000-0000-0000-0000-000000000001',
+ '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":7,"unit":"Palette"}]',
+ 'negotiated USD POS','USD',2300)).total_amount,1521.74::numeric,
+ 'CDF tariff converts at the order rate and rounds after multiplying by seven');
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',true);
+SET LOCAL ROLE authenticated;
+SELECT is(public.quote_order_sale_price(
+ '20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001',
+ 'Palette','CDF'),630000::numeric,'another customer receives public pricing');
+SELECT is((public.issue_manual_invoice(gen_random_uuid(),'20000000-0000-0000-0000-000000000001','CDF',
+ jsonb_build_object('issue_date',(now() AT TIME ZONE 'Africa/Kinshasa')::date,'payment_mode','cash',
+ 'home_delivery',false,'delivery_fee',0,'expected_total',500000,
+ 'items','[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1,"unit":"Palette","unit_price":500000}]'::jsonb)
+ )->'invoice'->>'total_amount')::numeric,500000::numeric,'manual B2B invoice is issued with the packaged tariff');
+SELECT lives_ok($$SELECT public.set_customer_packaged_price(
+ '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
+ 'Palette','CDF',510000)$$,'editing a package tariff succeeds');
+SELECT lives_ok($$SELECT public.set_customer_packaged_price(
+ '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
+ 'Palette','USD',225)$$,'explicit USD tariff can coexist with CDF tariff');
+SELECT is(public.quote_order_sale_price(
+ '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
+ 'Palette','USD'),225::numeric,'exact-currency price takes precedence');
+SELECT lives_ok($$SELECT public.set_customer_packaged_price(
+ '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
+ 'Palette','USD',NULL), public.set_customer_packaged_price(
+ '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
+ 'Palette','CDF',NULL)$$,'admin can remove both packaged tariffs');
+SELECT is(public.quote_order_sale_price(
+ '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
+ 'Palette','CDF'),630000::numeric,'catalogue price resumes after removal');
+RESET ROLE;
+SELECT results_eq($$SELECT i.quantity,i.sale_unit_price,i.line_total
+ FROM public.order_items i JOIN public.sales_orders o ON o.id=i.order_id
+ WHERE o.notes='negotiated B2B'$$,
+ $$VALUES (1680,500000::numeric,500000::numeric)$$,'historical order retains the exact tariff after edits and deletion');
+SELECT ok(EXISTS(SELECT 1 FROM public.audit_logs WHERE table_name='customer_packaged_prices'
+ AND user_id='10000000-0000-0000-0000-000000000001' AND action_type='update'
+ AND (old_values->>'price')::numeric=500000 AND (new_values->>'price')::numeric=510000),
+ 'price audit records actor and both values');
+SELECT ok(EXISTS(SELECT 1 FROM public.manual_invoice_details
+ WHERE snapshot->'invoice'->>'customer_id'='20000000-0000-0000-0000-000000000001'
+   AND (snapshot->'lines'->0->>'unit_price')::numeric=500000
+   AND (snapshot->'lines'->0->>'line_total')::numeric=500000),
+ 'manual invoice snapshot persists after editing and deleting the tariff');
+SELECT results_eq($$SELECT action_type::text FROM public.audit_logs
+ WHERE table_name='customer_packaged_prices' AND user_id='10000000-0000-0000-0000-000000000001'
+   AND coalesce(new_values,old_values)->>'currency'='CDF'
+ ORDER BY action_type::text$$,$$VALUES ('delete'),('insert'),('update')$$,
+ 'tariff audit captures creation, update and deletion');
+SELECT is(500000::numeric - public.inventory_weighted_issue(500000,1680,1680),0::numeric,
+ 'a palette sold at its weighted acquisition value has zero gross margin');
+
+-- Deliver the same negotiated order against the weighted cost of a received palette.
+DO $$
+DECLARE
+  product constant uuid := '30000000-0000-0000-0000-000000000001';
+  site constant uuid := '40000000-0000-0000-0000-000000000001';
+  supplier constant uuid := '80000000-0000-0000-0000-000000000001';
+  sale uuid := (SELECT id FROM public.sales_orders WHERE notes='negotiated B2B');
+  remaining integer := (SELECT quantity FROM public.inventory_stock WHERE product_id=product AND warehouse_id=site);
+  purchase uuid := gen_random_uuid();
+  purchase_line uuid := gen_random_uuid();
+  invoice uuid;
+  mission uuid;
+  receipt constant uuid := '88000000-0000-0000-0000-000000000001';
+  admin constant uuid := '10000000-0000-0000-0000-000000000001';
+  driver constant uuid := '10000000-0000-0000-0000-000000000006';
+  day date := (now() AT TIME ZONE 'Africa/Kinshasa')::date;
+  period date := date_trunc('month',day)::date;
+  proof text := admin::text || '/' || receipt::text || '.pdf';
+  base text := (SELECT unit_of_measure FROM public.products WHERE id=product);
+  cash constant uuid := '86000000-0000-0000-0000-000000000001';
+  report_before jsonb;
+  report_after jsonb;
+  line record;
+BEGIN
+  PERFORM public.adjust_stock(product,site,-remaining,'Reset test quantity before priced receipt');
+  INSERT INTO public.purchases(id,supplier_id,purchase_date,total_amount,currency,exchange_rate,status,payment_status,warehouse_id)
+    VALUES(purchase,supplier,now(),500000,'CDF',1,'pending','pending',site);
+  INSERT INTO public.purchase_items(id,purchase_id,product_id,quantity,unit_cost,total_cost,purchase_unit,stock_unit,base_units_per_purchase_unit)
+    VALUES(purchase_line,purchase,product,1,500000,500000,'Palette',base,1680);
+  PERFORM public.receive_purchase_item(purchase_line,site,1,gen_random_uuid());
+  PERFORM public.transition_order_status(sale,'confirmed');
+  PERFORM public.transition_order_status(sale,'processing');
+  PERFORM public.transition_order_status(sale,'shipped');
+  UPDATE public.sales_orders SET payment_type='credit' WHERE id=sale;
+  invoice := (public.issue_order_invoice(sale,now()+interval '30 days')).id;
+  mission := public.plan_order_delivery(sale,driver,site,'Recette palette',day);
+  PERFORM set_config('request.jwt.claim.sub',driver::text,true);
+  IF public.confirm_delivery_mission(mission)->>'success' IS DISTINCT FROM 'true'
+    THEN RAISE EXCEPTION 'Negotiated sale delivery failed'; END IF;
+  PERFORM set_config('request.jwt.claim.sub',admin::text,true);
+
+  SELECT amount,cost INTO STRICT line
+  FROM public.report_accounting_lines(now()-interval '1 hour',now()+interval '1 hour','CDF')
+  WHERE kind='sale' AND id=invoice;
+  IF line.amount IS DISTINCT FROM 500000::numeric OR line.cost IS DISTINCT FROM 500000::numeric
+    THEN RAISE EXCEPTION 'Negotiated sale or CMP did not reconcile: %',line; END IF;
+
+  PERFORM public.activate_supplier_rebate(supplier,period);
+  PERFORM public.register_supplier_bill_with_tax_details(purchase,'RPC-PALETTE-BILL',day,510000,day,500000,10000);
+  INSERT INTO storage.objects(bucket_id,name,owner) VALUES('supplier-rebate-proofs',proof,admin);
+  report_before := public.get_report_profit(now()-interval '1 hour',now()+interval '1 hour','CDF');
+  PERFORM public.receive_supplier_rebate(receipt,supplier,period,'CDF',25000,proof,'cash',cash);
+  PERFORM public.receive_supplier_rebate(receipt,supplier,period,'CDF',25000,proof,'cash',cash);
+  report_after := public.get_report_profit(now()-interval '1 hour',now()+interval '1 hour','CDF');
+  IF report_after IS DISTINCT FROM report_before OR NOT EXISTS (
+    SELECT 1 FROM public.supplier_rebate_receipts WHERE id=receipt AND amount=25000 AND expected_at_receipt=25000
+  ) OR (SELECT count(*) FROM public.operational_treasury_postings
+        WHERE source_id=receipt AND signed_amount=25000) <> 1 THEN
+    RAISE EXCEPTION 'Rebate failed to reconcile independently of sales';
+  END IF;
+END;
+$$;
+SELECT pass('invoice and weighted stock cost both equal 500000 CDF; 25000 CDF rebate posted once outside the sales result');
 
 SELECT * FROM finish();
 ROLLBACK;

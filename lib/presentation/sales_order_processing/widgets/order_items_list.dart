@@ -103,7 +103,7 @@ class OrderItemsList extends StatelessWidget {
     final quantity = item["quantity"] as int;
     final factor = item['saleFactor'] as int;
     final units = item['saleUnits'] as Map<String, int>;
-    final unitPrice = (item["unitPrice"] as double) * factor;
+    final unitPrice = item["unitPrice"] as double;
     final total = quantity * unitPrice;
 
     return Slidable(

@@ -1,6 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -8,6 +12,7 @@ import 'package:loliexpress_erp/presentation/sales_order_processing/sales_order_
 import 'package:loliexpress_erp/services/order_print_service.dart';
 import 'package:loliexpress_erp/services/role_service.dart';
 import 'package:loliexpress_erp/widgets/editable_quantity.dart';
+import 'package:loliexpress_erp/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sizer/sizer.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -70,9 +75,13 @@ void main() {
             body = [
               {'id': warehouse, 'name': 'ISPT KIN'}
             ];
-          case '/rest/v1/rpc/order_unit_price':
+          case '/rest/v1/rpc/quote_order_sale_price':
             final params = jsonDecode(request.body) as Map;
-            body = params['p_customer_id'] == 'new-client' ? 700 : 750;
+            body = params['p_unit'] == 'Paquet'
+                ? 8200
+                : params['p_customer_id'] == 'new-client'
+                    ? 700
+                    : 750;
           case '/rest/v1/rpc/create_order_with_items':
             orderPayload = jsonDecode(request.body) as Map<String, dynamic>;
             body = {'id': 'order', 'order_number': 'ORD-TEST-001'};
@@ -86,6 +95,7 @@ void main() {
     RoleService.instance.setRole('admin', permissions: {
       'customers.full',
       'sales.backoffice',
+      'sales.pos',
       'orders.discount',
       'stock.read',
     });
@@ -101,9 +111,29 @@ void main() {
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(450, 920));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(Sizer(
-        builder: (_, __, ___) =>
-            const MaterialApp(home: SalesOrderProcessing())));
+    final key = GlobalKey();
+    final output = Platform.environment['POS_PRICING_CAPTURE'];
+    if (output != null) {
+      await tester.runAsync(() async {
+        await (FontLoader('Inter')
+              ..addFont(rootBundle.load('assets/fonts/Inter-Regular.ttf')))
+            .load();
+        final iconFile = File(Platform.environment['INVOICE_CAPTURE_ICONS']!);
+        await (FontLoader('MaterialIcons')
+              ..addFont(iconFile.readAsBytes().then(ByteData.sublistView)))
+            .load();
+      });
+    }
+    await tester.pumpWidget(RepaintBoundary(
+      key: key,
+      child: Sizer(
+        builder: (_, __, ___) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          debugShowCheckedModeBanner: false,
+          home: const SalesOrderProcessing(),
+        ),
+      ),
+    ));
     await tester.pumpAndSettle();
     expect(find.text('Étape 1 sur 4 · Client'), findsOneWidget);
     expect(find.text('Aquafina'), findsNothing);
@@ -145,7 +175,18 @@ void main() {
         of: find.byType(EditableQuantity), matching: find.byType(TextField));
     await tester.enterText(quantity, '2');
     await tester.pumpAndSettle();
-    expect(find.text('8400.00 CDF × 2'), findsOneWidget);
+    expect(find.text('8200.00 CDF × 2'), findsOneWidget);
+    if (output != null) {
+      await tester.runAsync(() async {
+        final boundary =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await boundary.toImage();
+        final bytes = (await image.toByteData(format: ImageByteFormat.png))!;
+        await File(output).writeAsBytes(bytes.buffer.asUint8List());
+        image.dispose();
+      });
+    }
+
     await tester.enterText(
         find.widgetWithText(TextField, 'Remise (CDF)'), '200');
     await tester.pumpAndSettle();
@@ -161,7 +202,7 @@ void main() {
       'quantity': 2,
       'unit': 'Paquet',
       'base_units_per_sale_unit': 12,
-      'unit_price': 700.0,
+      'sale_unit_price': 8200.0,
     });
     expect(find.text('Imprimer le bon de commande'), findsOneWidget);
   });

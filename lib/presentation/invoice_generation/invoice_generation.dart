@@ -743,7 +743,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     return _lineItems.fold(0.0, (sum, item) {
       final quantity = item['quantity'] as int;
       final unitPrice = item['unitPrice'] as double;
-      return sum + (quantity * unitPrice);
+      return sum +
+          ((item['lineTotal'] as num?)?.toDouble() ?? quantity * unitPrice);
     });
   }
 
@@ -1104,6 +1105,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
               'quantity': row['quantity'],
               'unit': row['unit'],
               'unitPrice': (row['unit_price'] as num).toDouble(),
+              'lineTotal': row['line_total'],
               'taxRate': 0.0,
             })
         .toList();

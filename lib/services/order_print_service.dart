@@ -61,8 +61,9 @@ class OrderPrintService {
                 (line['products'] as Map?)?['name'] ?? 'Article',
                 line['sale_unit'] ?? line['sale_stock_unit'] ?? 'Pièce',
                 line['sale_quantity'] ?? line['quantity'],
-                money((line['unit_price'] as num) *
-                    (line['base_units_per_sale_unit'] as num? ?? 1)),
+                money(line['sale_unit_price'] as num? ??
+                    (line['unit_price'] as num) *
+                        (line['base_units_per_sale_unit'] as num? ?? 1)),
                 money(line['line_total'] as num),
               ],
           ],
