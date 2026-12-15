@@ -320,7 +320,9 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
     final status = ticket['status'];
     final label = switch (status) {
       'ordered' => 'À préparer',
-      'prepared' => 'Préparé',
+      'preparing' => 'En préparation',
+      'prepared' => 'Prêt',
+      'served' => 'Servi',
       'sold' => 'Encaissé',
       'cancelled' => 'Annulé',
       'lost' => 'Perte restaurant',
@@ -342,33 +344,41 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
             if (ticket['prepared_cost_cdf'] case final num cost)
               Text('Coût des intrants : ${cost.toStringAsFixed(2)} CDF'),
             if (ticket['loss_reason'] case final String reason) Text(reason),
-            if (status == 'ordered' || status == 'prepared')
-              Wrap(
-                spacing: AppTheme.spaceSmall,
-                children: [
-                  if (status == 'ordered') ...[
-                    FilledButton(
-                        onPressed: _pending
-                            ? null
-                            : () => _transition(ticket, 'prepare'),
-                        child: const Text('Préparer')),
-                    TextButton(
-                        onPressed: _pending
-                            ? null
-                            : () => _transition(ticket, 'cancel'),
-                        child: const Text('Annuler le ticket')),
-                  ] else ...[
-                    FilledButton(
-                        onPressed:
-                            _pending ? null : () => _transition(ticket, 'sell'),
-                        child: const Text('Encaisser')),
-                    TextButton(
-                        onPressed:
-                            _pending ? null : () => _transition(ticket, 'lose'),
-                        child: const Text('Déclarer une perte')),
-                  ],
+            Wrap(
+              spacing: AppTheme.spaceSmall,
+              children: [
+                if (status == 'ordered') ...[
+                  FilledButton(
+                    onPressed:
+                        _pending ? null : () => _transition(ticket, 'prepare'),
+                    child: const Text('Préparer'),
+                  ),
+                  TextButton(
+                    onPressed:
+                        _pending ? null : () => _transition(ticket, 'cancel'),
+                    child: const Text('Annuler le ticket'),
+                  ),
                 ],
-              ),
+                if (status == 'preparing')
+                  FilledButton(
+                    onPressed:
+                        _pending ? null : () => _transition(ticket, 'ready'),
+                    child: const Text('Marquer prêt'),
+                  ),
+                if (status == 'prepared' || status == 'served')
+                  FilledButton(
+                    onPressed:
+                        _pending ? null : () => _transition(ticket, 'sell'),
+                    child: const Text('Encaisser'),
+                  ),
+                if (status == 'preparing' || status == 'prepared')
+                  TextButton(
+                    onPressed:
+                        _pending ? null : () => _transition(ticket, 'lose'),
+                    child: const Text('Déclarer une perte'),
+                  ),
+              ],
+            ),
           ],
         ),
       ),

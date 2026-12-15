@@ -290,6 +290,11 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
       ),
       (title: 'Personnel', route: '/personnel', icon: Icons.badge_outlined),
       (
+        title: 'Restaurant',
+        route: '/restaurant-management',
+        icon: Icons.restaurant_outlined
+      ),
+      (
         title: 'Livraisons',
         route: '/delivery-tracking',
         icon: Icons.local_shipping_outlined

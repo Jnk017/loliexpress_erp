@@ -28,6 +28,10 @@ import '../presentation/supplier_rebates/supplier_rebates_screen.dart';
 import '../presentation/splash_screen/splash_screen.dart';
 import '../presentation/purchases/purchases_screen.dart';
 import '../presentation/expenses/expenses_screen.dart';
+import '../presentation/personnel/personnel_screen.dart';
+import '../presentation/restaurant/restaurant_screen.dart';
+import '../presentation/restaurant/restaurant_workflow_screen.dart';
+import '../widgets/screen_state_view.dart';
 import '../presentation/user_role_management/user_role_management.dart';
 
 class AppRoutes {
@@ -71,6 +75,12 @@ class AppRoutes {
         adminDashboard: (context) => const AdminDashboard(),
         aiAssistant: (context) => const AiAssistantScreen(),
         financialDashboard: (context) => const FinancialDashboard(),
+        '/personnel': (context) => const PersonnelScreen(),
+        '/restaurant-management': (context) => const RestaurantScreen(),
+        '/restaurant-pos': (context) =>
+            const RestaurantWorkflowScreen(kitchen: false),
+        '/restaurant-kds': (context) =>
+            const RestaurantWorkflowScreen(kitchen: true),
         '/supplier-rebates': (context) => const SupplierRebatesScreen(),
         splash: (context) => const SplashScreen(),
         invoiceGeneration: (context) {
@@ -91,8 +101,14 @@ class AppRoutes {
         productCatalog: (context) => const ProductCatalog(),
         customerPortal: (context) => const CustomerPortal(),
         documentsScreen: (context) {
-          final args = ModalRoute.of(context)!.settings.arguments
-              as Map<String, dynamic>;
+          final args = ModalRoute.of(context)?.settings.arguments;
+          if (args is! Map ||
+              args['entityType'] is! String ||
+              args['entityId'] is! String ||
+              args['entityName'] is! String) {
+            return _missingContext(
+                context, 'Ouvrez les documents depuis leur fiche.');
+          }
           return DocumentsScreen(
             entityType: args['entityType'],
             entityId: args['entityId'],
@@ -111,8 +127,14 @@ class AppRoutes {
         automationRulesManager: (context) => const AutomationRulesManager(),
         incidentManagementCenter: (context) => const IncidentManagementCenter(),
         incidentInvestigationWorkspace: (context) {
-          final args = ModalRoute.of(context)!.settings.arguments
-              as Map<String, dynamic>;
+          final args = ModalRoute.of(context)?.settings.arguments;
+          if (args is! Map ||
+              args['incidentId'] is! String ||
+              args['incidentTitle'] is! String ||
+              args['severity'] is! String) {
+            return _missingContext(context,
+                'Sélectionnez un incident dans le centre de sécurité.');
+          }
           return IncidentInvestigationWorkspaceScreen(
             incidentId: args['incidentId'],
             incidentTitle: args['incidentTitle'],
@@ -123,4 +145,21 @@ class AppRoutes {
         expenses: (context) => const ExpensesScreen(),
         productDetail: (context) => const ProductCatalog(),
       };
+  static Widget _missingContext(BuildContext context, String message) =>
+      Scaffold(
+        appBar: AppBar(title: const Text('Sélection requise')),
+        body: ScreenStateView(
+          icon: Icons.link_off_outlined,
+          message: message,
+          actionLabel: 'Retour',
+          onAction: () {
+            if (!Navigator.of(context).canPop()) {
+              Navigator.of(context)
+                  .pushNamedAndRemoveUntil(initial, (_) => false);
+            } else {
+              Navigator.of(context).pop();
+            }
+          },
+        ),
+      );
 }

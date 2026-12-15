@@ -32,7 +32,9 @@ class CustomBottomBar extends StatelessWidget {
   });
 
   static List<CustomBottomBarItem> _itemsFromRole() {
-    final roleItems = RoleService.instance.getBottomNavItems();
+    final roles = RoleService.instance;
+    final roleItems =
+        roles.getBottomNavItems().where((item) => roles.canAccess(item.route));
     return roleItems
         .map((item) => CustomBottomBarItem(
               icon: item.icon,
@@ -112,13 +114,15 @@ class CustomBottomBar extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: isSelected ? null : () {
-            if (onTap != null) {
-              onTap!(index);
-            } else {
-              Navigator.pushReplacementNamed(context, item.route);
-            }
-          },
+          onTap: isSelected
+              ? null
+              : () {
+                  if (onTap != null) {
+                    onTap!(index);
+                  } else {
+                    Navigator.pushReplacementNamed(context, item.route);
+                  }
+                },
           borderRadius: BorderRadius.circular(12),
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 4),

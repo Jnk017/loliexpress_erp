@@ -1,5 +1,3 @@
-import '../restaurant/restaurant_screen.dart';
-import '../../widgets/workspace_action_card.dart';
 import 'widgets/b2b_support_inbox.dart';
 import '../../widgets/master_change_workflow.dart';
 import '../../widgets/session_account_action.dart';
@@ -188,14 +186,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     const MasterChangeReviewTile(workspace: true),
                   if (RoleService.instance.hasPermission('documents.admin'))
                     const B2bSupportInboxAction(),
-                  if (RoleService.instance.canAccess('/restaurant-management'))
-                    WorkspaceActionCard(
-                      icon: const Icon(Icons.restaurant_outlined),
-                      label: 'Restaurant',
-                      onPressed: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                              builder: (_) => const RestaurantScreen())),
-                    ),
                 ],
               ),
               const SizedBox(height: 12),

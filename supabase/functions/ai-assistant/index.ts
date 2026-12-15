@@ -8,7 +8,7 @@ const allowedProviders = new Set([
   "https://generativelanguage.googleapis.com/v1beta/openai",
   openRouterUrl,
 ]);
-const topics = ["open_orders", "receivables", "stock", "deliveries", "expenses"] as const;
+const topics = ["open_orders", "receivables", "stock", "deliveries", "expenses", "kitchen", "purchases"] as const;
 type Topic = typeof topics[number];
 
 const reply = (body: Record<string, unknown>, status = 200) =>
@@ -16,6 +16,8 @@ const reply = (body: Record<string, unknown>, status = 200) =>
 
 export function recognize(question: string): Topic | undefined {
   const normalized = question.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  if (/cuisine|restaurant|ticket|plat|preparation/.test(normalized)) return "kitchen";
+  if (/achat|approvisionnement|commande.*fournisseur/.test(normalized)) return "purchases";
   if (/colis|tournee|mission|livrais|livrer/.test(normalized)) return "deliveries";
   if (/factur|creanc|impay|encaisse|doit|devoir|regler|a payer/.test(normalized)) return "receivables";
   if (/command|livrai|expedi/.test(normalized)) return "open_orders";
@@ -59,6 +61,8 @@ async function classify(question: string, tools: readonly Topic[]): Promise<Topi
             stock: "Compter les lignes de stock non vides",
             expenses: "Totaliser les dépenses payées du mois en cours par devise",
             deliveries: "Compter les missions de livraison en cours affectées au livreur connecté",
+            kitchen: "Compter les tickets restaurant en cours sur le périmètre de la cuisine ou du service",
+            purchases: "Compter les achats fournisseurs restant à réceptionner",
           }[name], parameters: { type: "object", properties: {}, additionalProperties: false } },
         })),
       }),
@@ -138,13 +142,15 @@ Deno.serve(async (request) => {
       if (!has("users.manage_roles")) return reply({ error: "forbidden" }, 403);
       return await openRouterSettings(action, input.api_key);
     }
-    const customer = has("customer.portal");
+    const customer = has("compat.b2b_customer");
     const tools: Topic[] = customer ? ["open_orders", "receivables"] : [
       ...(has("orders.assigned", "sales.pos", "sales.backoffice", "orders.fulfill", "invoices.accounting.read") ? ["open_orders" as const] : []),
       ...(has("invoices.accounting.read", "finance.reports") ? ["receivables" as const] : []),
       ...(has("finance.reports") ? ["expenses" as const] : []),
       ...(has("stock.read") ? ["stock" as const] : []),
       ...(has("deliveries.assigned") ? ["deliveries" as const] : []),
+      ...(has("restaurant.pos", "restaurant.kds") ? ["kitchen" as const] : []),
+      ...(has("purchases.manage", "purchases.receive") ? ["purchases" as const] : []),
     ];
     const topic = await classify(question, tools);
     const formatter = new Intl.NumberFormat("fr", { maximumFractionDigits: 2 });
@@ -167,6 +173,21 @@ Deno.serve(async (request) => {
       if (error) return reply({ error: "unavailable" }, 503);
       if (!data) return denied();
       return reply({ answer: `Missions en cours qui vous sont affectées : ${formatter.format(Number(data.missions))}.` });
+    }
+    if (topic === "kitchen") {
+      if (!has("restaurant.kds", "restaurant.pos")) return denied();
+      const { data, error } = await user.rpc("get_restaurant_workflow", {
+        p_screen: has("restaurant.kds") ? "kds" : "pos",
+      });
+      if (error || !Array.isArray(data?.tickets)) return reply({ error: "unavailable" }, 503);
+      return reply({ answer: `Tickets restaurant en cours sur votre périmètre : ${formatter.format(data.tickets.length)}.` });
+    }
+    if (topic === "purchases") {
+      if (!has("purchases.manage", "purchases.receive")) return denied();
+      const { count, error } = await user.from("purchases")
+        .select("id", { count: "exact", head: true }).not("status", "in", "(received,cancelled)");
+      if (error || count === null) return reply({ error: "unavailable" }, 503);
+      return reply({ answer: `Achats restant à réceptionner sur votre périmètre : ${formatter.format(count)}.` });
     }
     if (topic === "open_orders") {
       if (!has("orders.assigned", "sales.pos", "sales.backoffice", "orders.fulfill", "invoices.accounting.read")) return denied();
@@ -213,9 +234,12 @@ Deno.serve(async (request) => {
       const totals = Object.fromEntries(reports.map(({ data }, index) => [currencies[index], data.totalExpenses]));
       return reply({ answer: `Dépenses payées du mois sur votre périmètre : ${amount(totals)}.` });
     }
+    const requested = recognize(question);
+    if (requested && !tools.includes(requested)) return denied();
     const suggestions = {
       open_orders: "les commandes en cours", receivables: "les factures impayées",
       expenses: "les dépenses payées du mois", stock: "le stock disponible", deliveries: "vos missions et colis à livrer",
+      kitchen: "les tickets restaurant en cours", purchases: "les achats à réceptionner",
     };
     return reply({ answer: tools.length
       ? `Je peux consulter ${new Intl.ListFormat("fr").format(tools.map((tool) => suggestions[tool]))} pour votre compte. Sur quel sujet souhaitez-vous des informations ?`

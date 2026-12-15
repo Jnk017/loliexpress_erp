@@ -951,11 +951,8 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
 
   Future<void> _loadDefaultCurrency() async {
     try {
-      final settings = await const CompanySettingsService().load();
-      if (mounted &&
-          _editing &&
-          !_currencySelected &&
-          settings['default_currency'] == 'USD') {
+      final currency = await const CompanySettingsService().loadOrderCurrency();
+      if (mounted && _editing && !_currencySelected && currency == 'USD') {
         setState(() => _selectedCurrency = 'USD');
       }
     } catch (_) {
