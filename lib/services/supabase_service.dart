@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SupabaseService {
@@ -15,6 +16,11 @@ class SupabaseService {
     defaultValue: '',
   );
 
+  static const androidAuthCallback = 'com.loliexpress.erp://auth/callback';
+  static const webAuthCallback = String.fromEnvironment('AUTH_REDIRECT_URL');
+  static bool get usesAndroidCallback =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
   // Initialize Supabase - call this in main()
   static Future<void> initialize() async {
     if (supabaseUrl.isEmpty || supabaseAnonKey.isEmpty) {
@@ -26,6 +32,11 @@ class SupabaseService {
     await Supabase.initialize(
       url: supabaseUrl,
       anonKey: supabaseAnonKey,
+      authOptions: FlutterAuthClientOptions(
+        authFlowType:
+            usesAndroidCallback ? AuthFlowType.implicit : AuthFlowType.pkce,
+        detectSessionInUri: !usesAndroidCallback,
+      ),
       realtimeClientOptions: const RealtimeClientOptions(
         eventsPerSecond: 10,
       ),

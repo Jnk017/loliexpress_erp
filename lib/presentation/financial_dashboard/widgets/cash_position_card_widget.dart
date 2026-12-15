@@ -1,171 +1,93 @@
 import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
 
-import '../../../core/app_export.dart';
+import '../../../models/report_format.dart';
 
 class CashPositionCardWidget extends StatelessWidget {
-  final Map<String, dynamic> data;
-  final VoidCallback? onTap;
+  const CashPositionCardWidget(
+      {super.key, required this.accounts, required this.onTap});
 
-  const CashPositionCardWidget({
-    super.key,
-    required this.data,
-    this.onTap,
-  });
+  final List<Map<String, dynamic>> accounts;
+  final VoidCallback onTap;
+
+  static const channels = [
+    ('cash', 'Caisse', Icons.payments_outlined),
+    ('bank_transfer', 'Banque', Icons.account_balance_outlined),
+    ('mobile_money', 'Mobile Money', Icons.phone_android_outlined),
+  ];
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final amount = data["amount"] as num;
-    final currency = data["currency"] as String;
-    final change = data["change"] as num;
-    final trend = data["trend"] as String;
-
-    return GestureDetector(
-      onTap: onTap,
-      onLongPress: () => _showContextMenu(context),
-      child: Container(
-        padding: EdgeInsets.all(4.w),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: theme.shadowColor.withValues(alpha: 0.08),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer
-                        .withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: CustomIconWidget(
-                    iconName: 'account_balance_wallet',
-                    color: theme.colorScheme.primary,
-                    size: 20,
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: trend == 'up'
-                        ? AppTheme.successLight.withValues(alpha: 0.1)
-                        : AppTheme.errorLight.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CustomIconWidget(
-                        iconName:
-                            trend == 'up' ? 'arrow_upward' : 'arrow_downward',
-                        color: trend == 'up'
-                            ? AppTheme.successLight
-                            : AppTheme.errorLight,
-                        size: 12,
-                      ),
-                      const SizedBox(width: 2),
-                      Text(
-                        '${change.abs()}%',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: trend == 'up'
-                              ? AppTheme.successLight
-                              : AppTheme.errorLight,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: 2.h),
-            Text(
-              'Trésorerie',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            SizedBox(height: 0.5.h),
-            Text(
-              _formatCurrency(amount, currency),
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-                fontSize: 18.sp,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+    final colors = theme.colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                Expanded(
+                    child: Text('Trésorerie totale',
+                        style: theme.textTheme.titleMedium)),
+                const Icon(Icons.chevron_right),
+              ]),
+              if (accounts.isEmpty)
+                const Text('Aucun compte actif dans votre périmètre.')
+              else
+                for (final currency in ['CDF', 'USD'])
+                  if (accounts
+                      .any((account) => account['currency'] == currency))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: _currency(context, colors, currency),
+                    ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  String _formatCurrency(num amount, String currency) {
-    final formatted = amount.toStringAsFixed(0).replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]} ',
-        );
-    return '$formatted $currency';
-  }
-
-  void _showContextMenu(BuildContext context) {
+  Widget _currency(BuildContext context, ColorScheme colors, String currency) {
     final theme = Theme.of(context);
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: theme.colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    final rows = accounts.where((account) => account['currency'] == currency);
+    final totals = <String, num>{};
+    for (final row in rows) {
+      final channel = row['channel'] as String;
+      totals.update(channel, (balance) => balance + (row['balance'] as num),
+          ifAbsent: () => row['balance'] as num);
+    }
+    final total = totals.values.fold<num>(0, (sum, value) => sum + value);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(ReportFormat.money(total, currency),
+            style: theme.textTheme.titleLarge?.copyWith(
+              color: total == 0 ? colors.onSurfaceVariant : null,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            )),
+        Wrap(
+          spacing: 16,
+          runSpacing: 4,
           children: [
-            ListTile(
-              leading: CustomIconWidget(
-                iconName: 'file_download',
-                color: theme.colorScheme.onSurface,
-                size: 24,
-              ),
-              title: Text('Exporter', style: theme.textTheme.bodyLarge),
-              onTap: () => Navigator.pop(context),
-            ),
-            ListTile(
-              leading: CustomIconWidget(
-                iconName: 'notifications',
-                color: theme.colorScheme.onSurface,
-                size: 24,
-              ),
-              title:
-                  Text('Définir une alerte', style: theme.textTheme.bodyLarge),
-              onTap: () => Navigator.pop(context),
-            ),
-            ListTile(
-              leading: CustomIconWidget(
-                iconName: 'history',
-                color: theme.colorScheme.onSurface,
-                size: 24,
-              ),
-              title:
-                  Text('Voir l\'historique', style: theme.textTheme.bodyLarge),
-              onTap: () => Navigator.pop(context),
-            ),
+            for (final (key, label, icon) in channels)
+              if (totals.containsKey(key))
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(icon, size: 16, color: colors.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  Flexible(
+                      child: Text(
+                    '$label · ${ReportFormat.money(totals[key], currency)}',
+                    style: theme.textTheme.bodySmall,
+                  )),
+                ]),
           ],
         ),
-      ),
+      ],
     );
   }
 }

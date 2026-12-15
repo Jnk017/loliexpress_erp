@@ -20,6 +20,8 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
   String _errorMessage = '';
   List<Map<String, dynamic>> _orders = [];
 
+  String? _selectedStatus;
+
   @override
   void initState() {
     super.initState();
@@ -120,7 +122,7 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
                 onPressed: () =>
                     Navigator.pushNamed(context, '/product-catalog'),
                 icon: const Icon(Icons.add),
-                label: const Text('Nouvelle Commande'),
+                label: const Text('Passer une commande'),
               ),
             ],
           ),
@@ -128,6 +130,11 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
       );
     }
 
+    final visibleOrders = _selectedStatus == null
+        ? _orders
+        : _orders
+            .where((order) => order['order_status'] == _selectedStatus)
+            .toList();
     return RefreshIndicator(
       onRefresh: _loadOrders,
       color: theme.colorScheme.primary,
@@ -154,10 +161,10 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
                         },
                         icon: CustomIconWidget(
                           iconName: 'add',
-                          color: theme.colorScheme.onPrimary,
+                          color: AppTheme.loliexpressWhite,
                           size: 18,
                         ),
-                        label: const Text('Nouvelle Commande'),
+                        label: const Text('Passer une commande'),
                         style: ElevatedButton.styleFrom(
                           padding: EdgeInsets.symmetric(
                             horizontal: 4.w,
@@ -173,15 +180,18 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
               ),
             ),
           ),
+          if (visibleOrders.isEmpty)
+            const SliverToBoxAdapter(
+                child: Center(child: Text('Aucune commande pour ce filtre.'))),
           SliverPadding(
             padding: EdgeInsets.symmetric(horizontal: 4.w),
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate(
                 (context, index) {
-                  final order = _orders[index];
+                  final order = visibleOrders[index];
                   return _buildOrderCard(context, order);
                 },
-                childCount: _orders.length,
+                childCount: visibleOrders.length,
               ),
             ),
           ),
@@ -200,18 +210,22 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
       {'label': 'Toutes', 'count': _orders.length},
       {
         'label': 'En attente',
+        'status': 'pending',
         'count': _orders.where((o) => o['order_status'] == 'pending').length
       },
       {
         'label': 'Confirmées',
+        'status': 'confirmed',
         'count': _orders.where((o) => o['order_status'] == 'confirmed').length
       },
       {
         'label': 'Expédiées',
+        'status': 'shipped',
         'count': _orders.where((o) => o['order_status'] == 'shipped').length
       },
       {
         'label': 'Livrées',
+        'status': 'delivered',
         'count': _orders.where((o) => o['order_status'] == 'delivered').length
       },
     ];
@@ -224,22 +238,23 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
         separatorBuilder: (context, index) => SizedBox(width: 2.w),
         itemBuilder: (context, index) {
           final filter = filters[index];
-          final isSelected = index == 0;
+          final status = filter['status'] as String?;
+          final isSelected = status == _selectedStatus;
 
           return FilterChip(
             label: Text(
               '${filter['label']} (${filter['count']})',
               style: theme.textTheme.labelMedium?.copyWith(
                 color: isSelected
-                    ? theme.colorScheme.onPrimary
+                    ? AppTheme.loliexpressWhite
                     : theme.colorScheme.onSurface,
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
             selected: isSelected,
-            onSelected: (selected) {},
+            onSelected: (_) => setState(() => _selectedStatus = status),
             backgroundColor: theme.colorScheme.surface,
-            selectedColor: theme.colorScheme.primary,
+            selectedColor: AppTheme.loliexpressRed,
             side: BorderSide(
               color: isSelected
                   ? theme.colorScheme.primary
@@ -267,8 +282,8 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
         children: [
           SlidableAction(
             onPressed: (context) => _reorderAction(order),
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: theme.colorScheme.onPrimary,
+            backgroundColor: AppTheme.loliexpressRed,
+            foregroundColor: AppTheme.loliexpressWhite,
             icon: Icons.refresh,
             label: 'Recommander',
           ),
@@ -575,7 +590,7 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
                                 },
                                 icon: CustomIconWidget(
                                   iconName: 'local_shipping',
-                                  color: theme.colorScheme.onPrimary,
+                                  color: AppTheme.loliexpressWhite,
                                   size: 18,
                                 ),
                                 label: const Text('Suivre'),

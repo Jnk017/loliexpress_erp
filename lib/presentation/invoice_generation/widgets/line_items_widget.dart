@@ -7,6 +7,7 @@ import '../../../widgets/custom_icon_widget.dart';
 /// Line items section with product list and add product button
 class LineItemsWidget extends StatelessWidget {
   final List<Map<String, dynamic>> lineItems;
+  final String currency;
   final VoidCallback onAddProduct;
   final Function(int) onEditItem;
   final Function(int) onRemoveItem;
@@ -14,6 +15,7 @@ class LineItemsWidget extends StatelessWidget {
   const LineItemsWidget({
     super.key,
     required this.lineItems,
+    required this.currency,
     required this.onAddProduct,
     required this.onEditItem,
     required this.onRemoveItem,
@@ -60,18 +62,17 @@ class LineItemsWidget extends StatelessWidget {
             ],
           ),
           SizedBox(height: 2.h),
-          lineItems.isEmpty
-              ? _buildEmptyState(context)
-              : ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: lineItems.length,
-                  separatorBuilder: (context, index) => SizedBox(height: 2.h),
-                  itemBuilder: (context, index) {
-                    final item = lineItems[index];
-                    return _buildLineItem(context, item, index);
-                  },
-                ),
+          if (lineItems.isNotEmpty)
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: lineItems.length,
+              separatorBuilder: (context, index) => SizedBox(height: 2.h),
+              itemBuilder: (context, index) {
+                final item = lineItems[index];
+                return _buildLineItem(context, item, index);
+              },
+            ),
           SizedBox(height: 2.h),
           // Add Product Button
           SizedBox(
@@ -83,43 +84,11 @@ class LineItemsWidget extends StatelessWidget {
                 color: theme.colorScheme.primary,
                 size: 20,
               ),
-              label: const Text('Ajouter un produit'),
+              label: const Text('Ajouter un article'),
               style: OutlinedButton.styleFrom(
                 padding: EdgeInsets.symmetric(vertical: 1.5.h),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Container(
-      padding: EdgeInsets.all(6.w),
-      child: Column(
-        children: [
-          CustomIconWidget(
-            iconName: 'inventory_2',
-            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-            size: 48,
-          ),
-          SizedBox(height: 2.h),
-          Text(
-            'Aucun article ajouté',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          SizedBox(height: 1.h),
-          Text(
-            'Ajoutez des produits à votre facture',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            textAlign: TextAlign.center,
           ),
         ],
       ),
@@ -184,7 +153,7 @@ class LineItemsWidget extends StatelessWidget {
                         ),
                         SizedBox(height: 0.5.h),
                         Text(
-                          'Qté: $quantity × ${_formatCurrency(unitPrice)} FC',
+                          "$quantity ${item['unit'] ?? ''} × ${_formatCurrency(unitPrice)} $currency",
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -197,7 +166,7 @@ class LineItemsWidget extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
-                        '${_formatCurrency(total)} FC',
+                        '${_formatCurrency(total)} $currency',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                           color: theme.colorScheme.primary,

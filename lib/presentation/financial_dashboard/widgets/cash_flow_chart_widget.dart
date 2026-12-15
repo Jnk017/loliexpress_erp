@@ -1,253 +1,152 @@
-import 'package:flutter/material.dart';
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
-import 'package:sizer/sizer.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
-class CashFlowChartWidget extends StatefulWidget {
-  final List<Map<String, dynamic>> data;
+import '../../../models/report_format.dart';
+import '../../../models/report_period.dart';
+import '../../../theme/app_theme.dart';
 
+class CashFlowChartWidget extends StatelessWidget {
   const CashFlowChartWidget({
     super.key,
     required this.data,
+    required this.period,
+    required this.currency,
   });
 
-  @override
-  State<CashFlowChartWidget> createState() => _CashFlowChartWidgetState();
-}
-
-class _CashFlowChartWidgetState extends State<CashFlowChartWidget> {
-  int? _touchedIndex;
+  final List<Map<String, dynamic>> data;
+  final ReportPeriod period;
+  final String currency;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    return Container(
-      padding: EdgeInsets.all(4.w),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: theme.shadowColor.withValues(alpha: 0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Flux de Trésorerie',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color:
-                      theme.colorScheme.primaryContainer.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  '7 derniers jours',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: 3.h),
-          SizedBox(
-            height: 200,
-            child: Semantics(
-              label: "Graphique des flux de trésorerie des 7 derniers jours",
-              child: LineChart(
-                LineChartData(
-                  gridData: FlGridData(
-                    show: true,
-                    drawVerticalLine: false,
-                    horizontalInterval: 500000,
-                    getDrawingHorizontalLine: (value) {
-                      return FlLine(
-                        color: theme.colorScheme.outline.withValues(alpha: 0.1),
-                        strokeWidth: 1,
-                      );
-                    },
-                  ),
-                  titlesData: FlTitlesData(
-                    show: true,
-                    rightTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    topTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    bottomTitles: AxisTitles(
+    final palette = [
+      AppTheme.positive(context),
+      AppTheme.loliexpressRed,
+      theme.colorScheme.onSurface,
+    ];
+    final dayStart =
+        DateTime.utc(period.start.year, period.start.month, period.start.day);
+    final end = DateTime.utc(period.endExclusive.year,
+        period.endExclusive.month, period.endExclusive.day);
+    final days = end.difference(dayStart).inDays;
+    final points = [<FlSpot>[], <FlSpot>[], <FlSpot>[]];
+    final byDay = {for (final row in data) row['day']: row};
+    final date = DateFormat('dd/MM');
+    var net = 0.0;
+    for (var index = 0; index < days; index++) {
+      final key = dayStart
+          .add(Duration(days: index))
+          .toIso8601String()
+          .split('T')
+          .first;
+      final row = byDay[key];
+      final incoming = (row?['incoming'] as num?)?.toDouble() ?? 0;
+      final outgoing = (row?['outgoing'] as num?)?.toDouble() ?? 0;
+      net += incoming - outgoing;
+      points[0].add(FlSpot(index.toDouble(), incoming));
+      points[1].add(FlSpot(index.toDouble(), outgoing));
+      points[2].add(FlSpot(index.toDouble(), net));
+    }
+    final values = points.expand((series) => series).map((point) => point.y);
+    final low = values.fold<double>(0, math.min);
+    final high = values.fold<double>(0, math.max);
+    final yPadding = math.max(1.0, (high - low) * .08);
+    const names = ['Entrées', 'Sorties', 'Solde cumulé'];
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Flux de trésorerie · $currency',
+              style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text('Le solde cumulé des flux part de zéro au début de la période.',
+              style: theme.textTheme.bodySmall),
+          const SizedBox(height: 16),
+          if (data.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Text(
+                  'Aucune entrée ni sortie enregistrée dans cette devise sur la période.'),
+            )
+          else ...[
+            Wrap(spacing: 14, runSpacing: 4, children: [
+              for (var i = 0; i < names.length; i++)
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.horizontal_rule, size: 16, color: palette[i]),
+                  const SizedBox(width: 4),
+                  Text(names[i], style: theme.textTheme.bodySmall),
+                ]),
+            ]),
+            const SizedBox(height: 8),
+            Text('Solde cumulé final · ${ReportFormat.money(net, currency)}',
+                style: theme.textTheme.labelMedium),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 210,
+              child: LineChart(LineChartData(
+                minY: low - yPadding,
+                maxY: high + yPadding,
+                minX: 0,
+                maxX: math.max(1, days - 1).toDouble(),
+                borderData: FlBorderData(show: false),
+                gridData: const FlGridData(drawVerticalLine: false),
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(),
+                  rightTitles: const AxisTitles(),
+                  leftTitles: AxisTitles(
                       sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 30,
-                        interval: 1,
-                        getTitlesWidget: (value, meta) {
-                          if (value.toInt() >= 0 &&
-                              value.toInt() < widget.data.length) {
-                            final date = DateTime.parse(
-                                widget.data[value.toInt()]["date"] as String);
-                            return Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: Text(
-                                '${date.day}/${date.month}',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            );
-                          }
-                          return const SizedBox.shrink();
-                        },
-                      ),
+                    showTitles: true,
+                    reservedSize: 51,
+                    minIncluded: false,
+                    maxIncluded: false,
+                    getTitlesWidget: (value, _) => Text(
+                      NumberFormat.compact(locale: 'fr').format(value),
+                      style: theme.textTheme.labelSmall,
                     ),
-                    leftTitles: AxisTitles(
+                  )),
+                  bottomTitles: AxisTitles(
                       sideTitles: SideTitles(
-                        showTitles: true,
-                        interval: 1000000,
-                        reservedSize: 50,
-                        getTitlesWidget: (value, meta) {
-                          return Text(
-                            '${(value / 1000000).toStringAsFixed(1)}M',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  borderData: FlBorderData(
-                    show: true,
-                    border: Border(
-                      bottom: BorderSide(
-                        color: theme.colorScheme.outline.withValues(alpha: 0.2),
-                      ),
-                      left: BorderSide(
-                        color: theme.colorScheme.outline.withValues(alpha: 0.2),
-                      ),
-                    ),
-                  ),
-                  minX: 0,
-                  maxX: (widget.data.length - 1).toDouble(),
-                  minY: 0,
-                  maxY: 3000000,
-                  lineTouchData: LineTouchData(
-                    enabled: true,
-                    touchCallback:
-                        (FlTouchEvent event, LineTouchResponse? touchResponse) {
-                      if (!event.isInterestedForInteractions ||
-                          touchResponse == null ||
-                          touchResponse.lineBarSpots == null) {
-                        setState(() {
-                          _touchedIndex = null;
-                        });
-                        return;
-                      }
-                      setState(() {
-                        _touchedIndex =
-                            touchResponse.lineBarSpots!.first.x.toInt();
-                      });
-                    },
-                    getTouchedSpotIndicator:
-                        (LineChartBarData barData, List<int> spotIndexes) {
-                      return spotIndexes.map((spotIndex) {
-                        return TouchedSpotIndicatorData(
-                          FlLine(
-                            color: theme.colorScheme.primary,
-                            strokeWidth: 2,
-                            dashArray: [5, 5],
-                          ),
-                          FlDotData(
-                            getDotPainter: (spot, percent, barData, index) {
-                              return FlDotCirclePainter(
-                                radius: 6,
-                                color: theme.colorScheme.surface,
-                                strokeWidth: 3,
-                                strokeColor: theme.colorScheme.primary,
-                              );
-                            },
-                          ),
-                        );
-                      }).toList();
-                    },
+                    showTitles: true,
+                    reservedSize: 26,
+                    maxIncluded: days <= 4,
+                    interval: math.max(1, (days / 4).ceil()).toDouble(),
+                    getTitlesWidget: (value, _) => value >= days
+                        ? const SizedBox.shrink()
+                        : Text(
+                            date.format(
+                                dayStart.add(Duration(days: value.toInt()))),
+                            style: theme.textTheme.labelSmall),
+                  )),
+                ),
+                lineTouchData: LineTouchData(
                     touchTooltipData: LineTouchTooltipData(
-                      getTooltipColor: (touchedSpot) =>
-                          theme.colorScheme.primary,
-                      tooltipRoundedRadius: 8,
-                      getTooltipItems: (List<LineBarSpot> touchedBarSpots) {
-                        return touchedBarSpots.map((barSpot) {
-                          final amount = barSpot.y;
-                          return LineTooltipItem(
-                            '${(amount / 1000000).toStringAsFixed(2)}M CDF',
-                            theme.textTheme.labelMedium!.copyWith(
-                              color: theme.colorScheme.onPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          );
-                        }).toList();
-                      },
-                    ),
-                  ),
-                  lineBarsData: [
-                    LineChartBarData(
-                      spots: widget.data.asMap().entries.map((entry) {
-                        return FlSpot(
-                          entry.key.toDouble(),
-                          (entry.value["amount"] as num).toDouble(),
-                        );
-                      }).toList(),
-                      isCurved: true,
-                      gradient: LinearGradient(
-                        colors: [
-                          theme.colorScheme.primary,
-                          theme.colorScheme.primary.withValues(alpha: 0.7),
-                        ],
+                  fitInsideHorizontally: true,
+                  fitInsideVertically: true,
+                  getTooltipItems: (spots) => [
+                    for (final spot in spots)
+                      LineTooltipItem(
+                        '${names[spot.barIndex]} · ${ReportFormat.money(spot.y, currency)}',
+                        const TextStyle(color: Colors.white),
                       ),
-                      barWidth: 3,
-                      isStrokeCapRound: true,
-                      dotData: FlDotData(
-                        show: true,
-                        getDotPainter: (spot, percent, barData, index) {
-                          return FlDotCirclePainter(
-                            radius: _touchedIndex == index ? 6 : 4,
-                            color: theme.colorScheme.surface,
-                            strokeWidth: 2,
-                            strokeColor: theme.colorScheme.primary,
-                          );
-                        },
-                      ),
-                      belowBarData: BarAreaData(
-                        show: true,
-                        gradient: LinearGradient(
-                          colors: [
-                            theme.colorScheme.primary.withValues(alpha: 0.2),
-                            theme.colorScheme.primary.withValues(alpha: 0.05),
-                          ],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                        ),
-                      ),
-                    ),
                   ],
-                ),
-              ),
+                )),
+                lineBarsData: [
+                  for (var i = 0; i < points.length; i++)
+                    LineChartBarData(
+                        spots: points[i],
+                        color: palette[i],
+                        barWidth: 2,
+                        dotData: FlDotData(show: days == 1)),
+                ],
+              )),
             ),
-          ),
-        ],
+          ],
+        ]),
       ),
     );
   }

@@ -12,6 +12,11 @@ class AuthService {
 
   Stream<AuthState> get authStateChanges => _client.auth.onAuthStateChange;
 
+  Future<Set<String>> getEffectivePermissions() async {
+    final result = await _client.rpc('get_my_permissions');
+    return (result as List).cast<String>().toSet();
+  }
+
   Future<AuthResponse> signIn(
       {required String email, required String password}) async {
     try {
@@ -99,7 +104,10 @@ class AuthService {
     await _client.auth.updateUser(UserAttributes(password: password));
     final user = currentUser;
     if (user != null) {
-      await _client.rpc('complete_password_setup');
+      final complete = await _client.rpc('complete_password_setup');
+      if (complete != true) {
+        throw StateError('Changement de mot de passe non confirmé.');
+      }
     }
   }
 

@@ -1,0 +1,57 @@
+{
+  "passed": true,
+  "phase": "draft_pdf",
+  "pdf_bytes": 4874,
+  "pdf_sha256": "e869cad7faf27049f48e4edf6a6544f19c443b32f83a2db55edce97a0716e373",
+  "draft_pdf_text_verified": true,
+  "base_sha": "5558bd310b4c663d1123bd929a98f725c593f651",
+  "application_sha": "3447d3b",
+  "web_main_sha256": "5a57d0b69d17e10d17519fd2ddcbd853af18642a8f622c31f1f993fa8386f74f",
+  "frozen_invoice_pdf_lines_sql": true,
+  "returns_assertions_passed": 5,
+  "fixtures_removed": true,
+  "issued_pdf_with_lines_chromium": "PASS",
+  "issued_pdf_local_attempt": {
+    "target": "loli-invoice-pdf-qa",
+    "cli_version": "2.79.0",
+    "postgres_image": "17.6.1.095",
+    "registries": [
+      "public.ecr.aws",
+      "docker.io"
+    ],
+    "startup": "FAIL",
+    "blocker": "Docker could not register the PostgreSQL image layer: no space left on device",
+    "chromium": "NOT_RUN"
+  },
+  "issued_pdf_local_recovery": {
+    "released_space": "regenerable Android Gradle wrapper and dependency caches",
+    "image_import": "PASS",
+    "image_size_bytes": 1229002254,
+    "container_start": "FAIL",
+    "storage_driver": "vfs",
+    "error": "no space left on device during creation of the PostgreSQL init layer",
+    "import_removed": true,
+    "chromium": "NOT_RUN"
+  },
+  "issued_pdf_gate": {
+    "passed": true,
+    "sha": "e27f3e2573414c473f5de5cf2522a6bc3c2a8a95",
+    "phase": "issued_pdf",
+    "issue_http": 200,
+    "invoice_number": "INV-2026-00059",
+    "invoice_lines_http": 200,
+    "pdf_bytes": 4489,
+    "pdf_sha256": "61ccf360f7c71631b8b08782c78348be5c7d54a37e218934a4f51b129ff76d68",
+    "issued_pdf_text_verified": true,
+    "environment": "loliexpress-gate-test",
+    "date_utc": "2026-12-01",
+    "web_main_sha256": "5a57d0b69d17e10d17519fd2ddcbd853af18642a8f622c31f1f993fa8386f74f",
+    "quantity": 2,
+    "net_unit_cdf": 20,
+    "total_cdf": 40,
+    "cleanup": "verified",
+    "immutability_guard": "enabled",
+    "cleanup_maintenance_version": "20261201064001",
+    "immutability_regression_after_cleanup": true
+  }
+}

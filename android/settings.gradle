@@ -18,8 +18,14 @@ pluginManagement {
 
 plugins {
     id "dev.flutter.flutter-plugin-loader" version "1.0.0"
-    id "com.android.application" version "8.9.1" apply false
+    id "com.android.application" version "8.13.2" apply false
     id "org.jetbrains.kotlin.android" version "2.3.10" apply false
 }
 
 include ":app"
+
+// Report the effective memory profile so hosted logs expose stale workspaces
+// and user-level Gradle overrides without printing environment variables.
+def gradleVm = java.lang.management.ManagementFactory.runtimeMXBean.inputArguments
+def gradleMemory = gradleVm.findAll { it.startsWith('-Xmx') || it.startsWith('-XX:MaxMetaspaceSize=') }
+logger.lifecycle("LoliExpress Kotlin build: strategy=${providers.gradleProperty('kotlin.compiler.execution.strategy').orElse('default').get()}, workers=${gradle.startParameter.maxWorkerCount}, Gradle JVM=${gradleMemory.join(' ')}")

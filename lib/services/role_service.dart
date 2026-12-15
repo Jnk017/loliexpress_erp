@@ -20,9 +20,69 @@ class RoleService {
   UserRole _currentRole = UserRole.unknown;
   UserRole get currentRole => _currentRole;
 
+  Set<String> _permissions = const {};
+  bool hasPermission(String permission) => _permissions.contains(permission);
+
+  static const _routesByPermission = {
+    '/admin-dashboard': ['security.admin'],
+    '/main-dashboard': [
+      'sales.pos',
+      'sales.backoffice',
+      'orders.assigned',
+      'finance.reports'
+    ],
+    '/customer-management': [
+      'customers.full',
+      'customers.assigned',
+      'customers.manage'
+    ],
+    '/customer-portal': ['customer.portal'],
+    '/sales-order-processing': [
+      'sales.pos',
+      'orders.assigned',
+      'sales.backoffice',
+      'customer.portal'
+    ],
+    '/product-catalog': [
+      'catalog.read',
+      'sales.pos',
+      'stock.manage',
+      'customer.portal'
+    ],
+    '/inventory-management': ['stock.read'],
+    '/purchases': ['purchases.manage', 'purchases.receive', 'purchases.settle'],
+    '/personnel': ['personnel.manage'],
+    '/restaurant-management': ['restaurant.manage'],
+    '/restaurant-pos': ['restaurant.pos'],
+    '/restaurant-kds': ['restaurant.kds'],
+    '/expenses': [
+      'finance.expenses.request',
+      'finance.expenses.approve',
+      'finance.expenses.pay',
+      'finance.expenses.pay_site_cash'
+    ],
+    '/reports-analytics': ['finance.reports'],
+    '/financial-dashboard': ['finance.reports'],
+    '/supplier-rebates': ['finance.rebates'],
+    '/delivery-tracking': ['deliveries.assigned', 'deliveries.manage'],
+    '/settings-configuration': ['settings.manage'],
+    '/invoice-generation': [
+      'invoices.manage',
+      'invoices.issue_order',
+      'invoices.accounting.read'
+    ],
+  };
+
   Future<void> refreshRole() async {
-    final roleStr = await AuthService.instance.getUserRole();
-    _currentRole = _parseRole(roleStr);
+    final auth = AuthService.instance;
+    final currentId = auth.currentUser?.id;
+    setRole(null);
+    if (currentId == null) return;
+    final role = await auth.getUserRole();
+    final permissions = await auth.getEffectivePermissions();
+    if (auth.currentUser?.id == currentId) {
+      setRole(role, permissions: permissions);
+    }
   }
 
   UserRole _parseRole(String? role) {
@@ -46,11 +106,23 @@ class RoleService {
     }
   }
 
-  void setRole(String? roleStr) {
+  void setRole(String? roleStr, {Set<String> permissions = const {}}) {
+    _permissions = Set.unmodifiable(permissions);
     _currentRole = _parseRole(roleStr);
   }
 
   bool canAccess(String route) {
+    if (_permissions.isNotEmpty) {
+      if (const [
+        '/ai-assistant',
+        '/notifications-screen',
+        '/notifications-center'
+      ].contains(route)) {
+        return true;
+      }
+      final required = _routesByPermission[route];
+      if (required != null) return required.any(hasPermission);
+    }
     switch (_currentRole) {
       case UserRole.admin:
         return true;
@@ -71,7 +143,9 @@ class RoleService {
     }
   }
 
-  bool get canEditPrices => _currentRole == UserRole.admin;
+  bool get canEditPrices => _permissions.isNotEmpty
+      ? hasPermission('catalog.manage')
+      : _currentRole == UserRole.admin;
   bool get canViewFinancials =>
       _currentRole == UserRole.admin || _currentRole == UserRole.comptable;
   bool get canViewProfitReports =>
@@ -86,11 +160,28 @@ class RoleService {
       _currentRole == UserRole.salesRep ||
       _currentRole == UserRole.customer;
   bool get canApprovePurchases => _currentRole == UserRole.admin;
-  bool get canApproveExpenses => _currentRole == UserRole.admin;
-  bool get canPayExpenses => _currentRole == UserRole.comptable;
+  bool get canApproveExpenses => hasPermission('finance.expenses.approve');
+  bool get canPayExpenses =>
+      hasPermission('finance.expenses.pay') ||
+      hasPermission('finance.expenses.pay_site_cash');
   bool get canCreatePurchases => _currentRole == UserRole.acheteur;
 
   String getHomeRoute() {
+    if (_permissions.isNotEmpty) {
+      for (final route in [
+        '/admin-dashboard',
+        '/main-dashboard',
+        '/restaurant-pos',
+        '/restaurant-kds',
+        if (hasPermission('purchases.manage')) '/purchases',
+        '/inventory-management',
+        '/delivery-tracking',
+        '/customer-portal',
+      ]) {
+        if (canAccess(route)) return route;
+      }
+      return '/login-screen';
+    }
     switch (_currentRole) {
       case UserRole.admin:
         return '/admin-dashboard';
@@ -127,6 +218,7 @@ class RoleService {
   };
 
   static const _warehouseRoutes = {
+    '/purchases',
     '/inventory-management',
     '/barcode-scanner',
     '/notifications-screen',
@@ -183,7 +275,35 @@ class RoleService {
     '/settings-configuration',
   };
 
+  bool get usesCashierDashboard =>
+      hasPermission('sales.pos') &&
+      !hasPermission('finance.reports') &&
+      !canApproveExpenses;
+
   List<BottomNavItem> getBottomNavItems() {
+    if (usesCashierDashboard) {
+      return [
+        const BottomNavItem(
+            icon: Icons.point_of_sale,
+            label: 'Caisse',
+            route: '/main-dashboard'),
+        for (final item in const [
+          BottomNavItem(
+              icon: Icons.shopping_cart_outlined,
+              label: 'Ventes',
+              route: '/sales-order-processing'),
+          BottomNavItem(
+              icon: Icons.people_outline,
+              label: 'Clients',
+              route: '/customer-management'),
+          BottomNavItem(
+              icon: Icons.warehouse_outlined,
+              label: 'Stock',
+              route: '/inventory-management'),
+        ])
+          if (canAccess(item.route)) item,
+      ];
+    }
     switch (_currentRole) {
       case UserRole.admin:
         return [

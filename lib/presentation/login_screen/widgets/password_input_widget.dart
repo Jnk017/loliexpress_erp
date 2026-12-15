@@ -1,8 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
-
-import '../../../core/app_export.dart';
-import '../../../widgets/custom_icon_widget.dart';
 
 /// Password input widget for login screen
 /// Includes visibility toggle functionality
@@ -36,43 +32,43 @@ class _PasswordInputWidgetState extends State<PasswordInputWidget> {
       children: [
         Text(
           'Mot de passe',
-          style: theme.textTheme.titleSmall?.copyWith(
+          style: theme.textTheme.labelLarge?.copyWith(
             color: theme.colorScheme.onSurface,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
           ),
         ),
-        SizedBox(height: 1.h),
-        TextField(
-          controller: widget.controller,
-          obscureText: _obscurePassword,
-          textInputAction: TextInputAction.done,
-          onChanged: widget.onChanged,
-          onSubmitted: (_) => widget.onSubmitted?.call(),
-          style: theme.textTheme.bodyMedium,
-          decoration: InputDecoration(
-            hintText: 'Entrez votre mot de passe',
-            prefixIcon: Padding(
-              padding: EdgeInsets.all(3.w),
-              child: CustomIconWidget(
-                iconName: 'lock_outline',
-                size: 20,
-                color: theme.colorScheme.onSurfaceVariant,
+        const SizedBox(height: 8),
+        Semantics(
+          label: 'Mot de passe',
+          child: TextField(
+            controller: widget.controller,
+            autofillHints: const [AutofillHints.password],
+            obscureText: _obscurePassword,
+            textInputAction: TextInputAction.done,
+            onChanged: widget.onChanged,
+            onSubmitted: (_) => widget.onSubmitted?.call(),
+            style: theme.textTheme.bodyMedium,
+            decoration: InputDecoration(
+              prefixIcon: Icon(Icons.lock_outline, size: 20),
+              suffixIcon: IconButton(
+                tooltip: _obscurePassword
+                    ? 'Afficher le mot de passe'
+                    : 'Masquer le mot de passe',
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 20,
+                ),
+                onPressed: () {
+                  setState(() {
+                    _obscurePassword = !_obscurePassword;
+                  });
+                },
               ),
+              errorText: widget.errorText,
+              errorMaxLines: 2,
             ),
-            suffixIcon: IconButton(
-              icon: CustomIconWidget(
-                iconName: _obscurePassword ? 'visibility_off' : 'visibility',
-                size: 20,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              onPressed: () {
-                setState(() {
-                  _obscurePassword = !_obscurePassword;
-                });
-              },
-            ),
-            errorText: widget.errorText,
-            errorMaxLines: 2,
           ),
         ),
       ],

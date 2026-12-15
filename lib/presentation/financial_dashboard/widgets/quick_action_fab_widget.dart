@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../../core/app_export.dart';
-import '../../../widgets/custom_icon_widget.dart';
 
 class QuickActionFabWidget extends StatefulWidget {
   final VoidCallback onRecordExpense;
@@ -78,7 +77,7 @@ class _QuickActionFabWidgetState extends State<QuickActionFabWidget>
           SizedBox(height: 2.h),
           _buildActionButton(
             context: context,
-            label: 'Créer un reçu',
+            label: 'Encaisser une facture',
             icon: Icons.description,
             onPressed: () {
               _toggleExpanded();
@@ -101,13 +100,13 @@ class _QuickActionFabWidgetState extends State<QuickActionFabWidget>
         ],
         FloatingActionButton(
           onPressed: _toggleExpanded,
-          backgroundColor: theme.colorScheme.primary,
+          backgroundColor: AppTheme.loliexpressRed,
           child: AnimatedRotation(
             turns: _isExpanded ? 0.125 : 0,
             duration: const Duration(milliseconds: 250),
             child: CustomIconWidget(
               iconName: _isExpanded ? 'close' : 'add',
-              color: theme.colorScheme.onPrimary,
+              color: AppTheme.loliexpressWhite,
               size: 28,
             ),
           ),

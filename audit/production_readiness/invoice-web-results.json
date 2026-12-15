@@ -1,0 +1,64 @@
+{
+  "environment": "Supabase Gate",
+  "date_utc": "2026-11-30",
+  "web_main_sha256": "eaf180aa0946b0e639a8a57441ed8b4b202a31e8607605409ae3cdfda1e19f21",
+  "chromium": {
+    "draft": {
+      "passed": true,
+      "sha": "9aff6245906276ecb9306aaca0cd183c90861d8a",
+      "phase": "draft",
+      "draft_http": 200,
+      "draft_update_http": 200,
+      "same_draft": true
+    },
+    "issuance_and_cash": {
+      "passed": true,
+      "sha": "9aff6245906276ecb9306aaca0cd183c90861d8a",
+      "phase": "payment",
+      "issue_http": 200,
+      "invoice_number": "INV-2026-00056",
+      "payment_http": 200
+    },
+    "bank_transfer": {
+      "passed": true,
+      "sha": "9aff6245906276ecb9306aaca0cd183c90861d8a",
+      "invoice_number": "INV-2026-00056",
+      "phase": "payment",
+      "payment_http": 200,
+      "payment_method": "bank_transfer"
+    },
+    "mobile_money": {
+      "passed": true,
+      "sha": "9aff6245906276ecb9306aaca0cd183c90861d8a",
+      "invoice_number": "INV-2026-00056",
+      "phase": "payment",
+      "payment_http": 200,
+      "payment_method": "mobile_money"
+    }
+  },
+  "accountant_source_policy_verified": true,
+  "postgresql": {
+    "drafts": 1,
+    "matching_drafts": 1,
+    "currency": "CDF",
+    "total_amount": 25,
+    "amount_paid": 25,
+    "outstanding": 0,
+    "invoice_status": "paid",
+    "order_payment_status": "paid",
+    "invoice_lines": 0,
+    "payment_count": 3,
+    "receipts": {
+      "cash": 10,
+      "bank_transfer": 5,
+      "mobile_money": 10
+    },
+    "closing_balances": {
+      "cash": 110,
+      "bank_transfer": 55,
+      "mobile_money": 40
+    },
+    "reconciled": true
+  },
+  "cleanup": "verified"
+}

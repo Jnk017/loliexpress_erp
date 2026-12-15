@@ -73,7 +73,7 @@ class UserAnalyticsService {
     int? timeSeconds,
   }) async {
     try {
-      await _supabase.rpc('update_feature_usage_stats', params: {
+      await _supabase.rpc('record_my_feature_usage', params: {
         'p_user_id': userId,
         'p_feature_name': featureName,
         'p_module_name': moduleName,
@@ -293,7 +293,7 @@ class UserAnalyticsService {
       final endDate = DateTime.now().toIso8601String();
 
       final response =
-          await _supabase.rpc('get_user_productivity_metrics', params: {
+          await _supabase.rpc('audit_user_productivity', params: {
         'p_user_id': userId,
         'p_start_date': startDate,
         'p_end_date': endDate,
@@ -375,43 +375,10 @@ class UserAnalyticsService {
   Future<List<Map<String, dynamic>>> getAllUsersAnalyticsSummary({
     int daysBack = 30,
   }) async {
-    try {
-      final startDate =
-          DateTime.now().subtract(Duration(days: daysBack)).toIso8601String();
-
-      // Get all users with their session counts
-      final response = await _supabase.rpc('get_all_users_summary', params: {
-        'p_start_date': startDate,
-      });
-
-      return List<Map<String, dynamic>>.from(response ?? []);
-    } catch (e) {
-      // Fallback to basic query if function doesn't exist
-      try {
-        final users = await _supabase
-            .from('user_profiles')
-            .select('id, full_name, role, email');
-
-        List<Map<String, dynamic>> summary = [];
-        for (var user in users as List<dynamic>) {
-          final userId = user['id'] as String;
-          final metrics = await getUserProductivityMetrics(
-              userId: userId, daysBack: daysBack);
-
-          summary.add({
-            'user_id': userId,
-            'full_name': user['full_name'],
-            'role': user['role'],
-            'email': user['email'],
-            'total_sessions': metrics['total_sessions'],
-            'productivity_score': metrics['productivity_score'],
-          });
-        }
-
-        return summary;
-      } catch (e) {
-        return [];
-      }
-    }
+    final startDate = DateTime.now().subtract(Duration(days: daysBack));
+    final response = await _supabase.rpc('get_all_users_summary', params: {
+      'p_start_date': startDate.toUtc().toIso8601String(),
+    });
+    return List<Map<String, dynamic>>.from(response as List);
   }
 }

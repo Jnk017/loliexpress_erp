@@ -1,14 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:sizer/sizer.dart';
 
-import '../../core/app_export.dart';
 import '../../services/auth_service.dart';
 import '../../services/role_service.dart';
-import '../../widgets/custom_icon_widget.dart';
+import '../../widgets/loliexpress_brand.dart';
 import './widgets/email_input_widget.dart';
 import './widgets/login_button_widget.dart';
-import './widgets/logo_section_widget.dart';
 import './widgets/password_input_widget.dart';
 
 /// Login Screen for Loliexpress ERP
@@ -74,6 +71,8 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleLogin() async {
+    if (_isLoading) return;
+
     if (!_validateInputs()) {
       return;
     }
@@ -308,134 +307,141 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      body: SafeArea(
-        child: GestureDetector(
-          onTap: () => FocusScope.of(context).unfocus(),
-          child: SingleChildScrollView(
-            physics: const ClampingScrollPhysics(),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: MediaQuery.of(context).size.height -
-                    MediaQuery.of(context).padding.top -
-                    MediaQuery.of(context).padding.bottom,
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6.w),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(height: 2.h),
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final fieldBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: colors.outlineVariant),
+    );
 
-                    // Logo Section
-                    const LogoSectionWidget(),
-
-                    SizedBox(height: 2.5.h),
-
-                    // Login Form
-                    Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Email Input
-                          EmailInputWidget(
-                            controller: _emailController,
-                            errorText: _emailError,
-                            onChanged: (_) {
-                              setState(() => _emailError = null);
-                            },
-                          ),
-
-                          SizedBox(height: 2.h),
-
-                          // Password Input
-                          PasswordInputWidget(
-                            controller: _passwordController,
-                            errorText: _passwordError,
-                            onChanged: (_) {
-                              setState(() => _passwordError = null);
-                            },
-                            onSubmitted: _handleLogin,
-                          ),
-
-                          SizedBox(height: 2.h),
-
-                          // Forgot Password Link
-                          OutlinedButton.icon(
-                            onPressed: _handleForgotPassword,
-                            icon: const Icon(Icons.lock_reset),
-                            style: OutlinedButton.styleFrom(
-                              padding: EdgeInsets.symmetric(vertical: 1.5.h),
-                              side: BorderSide(
-                                color: theme.colorScheme.primary,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            label: Text(
-                              'Mot de passe oublié ? Réinitialiser par OTP',
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.primary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-
-                          SizedBox(height: 2.h),
-
-                          // General Error Message
-                          if (_generalError != null) ...[
-                            Container(
-                              padding: EdgeInsets.all(3.w),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.error
-                                    .withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: theme.colorScheme.error
-                                      .withValues(alpha: 0.3),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor:
+            isDark ? const Color(0xff19171e) : const Color(0xfffaf7f8),
+        body: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(0.86, -0.72),
+              radius: 0.68,
+              colors: [
+                colors.primary.withValues(alpha: isDark ? 0.15 : 0.08),
+                colors.primary.withValues(alpha: 0),
+              ],
+            ),
+          ),
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) => GestureDetector(
+                onTap: () => FocusScope.of(context).unfocus(),
+                behavior: HitTestBehavior.translucent,
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  child: ConstrainedBox(
+                    constraints:
+                        BoxConstraints(minHeight: constraints.maxHeight),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 24, vertical: 34),
+                          child: Theme(
+                            data: theme.copyWith(
+                              inputDecorationTheme:
+                                  theme.inputDecorationTheme.copyWith(
+                                filled: true,
+                                fillColor: isDark
+                                    ? const Color(0xff25232c)
+                                    : const Color(0xfff5f1f3),
+                                border: fieldBorder,
+                                enabledBorder: fieldBorder,
+                                focusedBorder: fieldBorder.copyWith(
+                                  borderSide: BorderSide(
+                                      color: colors.primary, width: 1.5),
                                 ),
+                                errorBorder: fieldBorder.copyWith(
+                                  borderSide: BorderSide(color: colors.error),
+                                ),
+                                focusedErrorBorder: fieldBorder.copyWith(
+                                  borderSide: BorderSide(
+                                      color: colors.error, width: 1.5),
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 16),
                               ),
-                              child: Row(
-                                children: [
-                                  CustomIconWidget(
-                                    iconName: 'error_outline',
-                                    size: 20,
-                                    color: theme.colorScheme.error,
-                                  ),
-                                  SizedBox(width: 3.w),
-                                  Expanded(
-                                    child: Text(
-                                      _generalError!,
-                                      style:
-                                          theme.textTheme.bodySmall?.copyWith(
-                                        color: theme.colorScheme.error,
+                            ),
+                            child: AutofillGroup(
+                              child: Form(
+                                key: _formKey,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    const LoliExpressBrand(width: 194),
+                                    const SizedBox(height: 36),
+                                    EmailInputWidget(
+                                      controller: _emailController,
+                                      errorText: _emailError,
+                                      onChanged: (_) =>
+                                          setState(() => _emailError = null),
+                                    ),
+                                    const SizedBox(height: 20),
+                                    PasswordInputWidget(
+                                      controller: _passwordController,
+                                      errorText: _passwordError,
+                                      onChanged: (_) =>
+                                          setState(() => _passwordError = null),
+                                      onSubmitted: _handleLogin,
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Align(
+                                      alignment: AlignmentDirectional.centerEnd,
+                                      child: TextButton(
+                                        onPressed: _handleForgotPassword,
+                                        child:
+                                            const Text('Mot de passe oublié ?'),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                    if (_generalError case final error?) ...[
+                                      const SizedBox(height: 8),
+                                      Semantics(
+                                        liveRegion: true,
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: colors.errorContainer,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(14),
+                                            child: Text(
+                                              error,
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                color: colors.onErrorContainer,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 18),
+                                    LoginButtonWidget(
+                                      onPressed: _handleLogin,
+                                      isLoading: _isLoading,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                            SizedBox(height: 3.h),
-                          ],
-
-                          // Login Button
-                          LoginButtonWidget(
-                            onPressed: _handleLogin,
-                            isLoading: _isLoading,
-                            isEnabled: true,
                           ),
-                        ],
+                        ),
                       ),
                     ),
-
-                    SizedBox(height: 4.h),
-                  ],
+                  ),
                 ),
               ),
             ),

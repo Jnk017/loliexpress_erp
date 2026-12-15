@@ -32,11 +32,13 @@ class CustomBottomBar extends StatelessWidget {
   });
 
   static List<CustomBottomBarItem> _itemsFromRole() {
-    final roleItems = RoleService.instance.getBottomNavItems();
+    final roles = RoleService.instance;
+    final roleItems =
+        roles.getBottomNavItems().where((item) => roles.canAccess(item.route));
     return roleItems
         .map((item) => CustomBottomBarItem(
               icon: item.icon,
-              label: item.label,
+              label: item.label == 'Dashboard' ? 'Accueil' : item.label,
               route: item.route,
             ))
         .toList();
@@ -51,6 +53,14 @@ class CustomBottomBar extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    final route = ModalRoute.of(context)?.settings.name;
+    final routeIndex = items.indexWhere((item) => item.route == route);
+    final indexForRoute = route == null
+        ? currentIndex
+        : routeIndex == -1 && route == '/product-catalog'
+            ? items.indexWhere((item) => item.route == '/inventory-management')
+            : routeIndex;
+
     return Container(
       decoration: BoxDecoration(
         color: theme.bottomNavigationBarTheme.backgroundColor,
@@ -63,8 +73,9 @@ class CustomBottomBar extends StatelessWidget {
         ],
       ),
       child: SafeArea(
+        top: false,
         child: Container(
-          height: 64,
+          constraints: const BoxConstraints(minHeight: 64),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -74,7 +85,7 @@ class CustomBottomBar extends StatelessWidget {
                 context: context,
                 item: items[index],
                 index: index,
-                isSelected: currentIndex == index,
+                isSelected: indexForRoute == index,
               ),
             ),
           ),
@@ -103,13 +114,15 @@ class CustomBottomBar extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: () {
-            if (onTap != null) {
-              onTap!(index);
-            } else {
-              Navigator.pushReplacementNamed(context, item.route);
-            }
-          },
+          onTap: isSelected
+              ? null
+              : () {
+                  if (onTap != null) {
+                    onTap!(index);
+                  } else {
+                    Navigator.pushReplacementNamed(context, item.route);
+                  }
+                },
           borderRadius: BorderRadius.circular(12),
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 4),

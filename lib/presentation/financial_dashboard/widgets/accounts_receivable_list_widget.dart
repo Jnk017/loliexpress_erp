@@ -84,8 +84,8 @@ class AccountsReceivableListWidget extends StatelessWidget {
         children: [
           SlidableAction(
             onPressed: (_) => onSendReminder(receivable),
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: theme.colorScheme.onPrimary,
+            backgroundColor: AppTheme.loliexpressRed,
+            foregroundColor: AppTheme.loliexpressWhite,
             icon: Icons.notifications_outlined,
             label: 'Rappel',
           ),

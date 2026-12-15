@@ -1,21 +1,31 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:sizer/sizer.dart';
 
+import '../../models/report_format.dart';
+import '../../models/report_period.dart';
+import '../../services/analytics_pdf_service.dart';
+import '../../services/reports_analytics_service.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../../widgets/custom_bottom_bar.dart';
-import '../../services/reports_analytics_service.dart';
-import './widgets/chart_widget.dart';
-import './widgets/date_range_selector_widget.dart';
-import './widgets/kpi_widget.dart';
-import './widgets/purchases_report_widget.dart';
-import './widgets/receivables_report_widget.dart';
-import './widgets/report_card_widget.dart';
+import '../../widgets/responsive_card_grid.dart';
+import '../../widgets/screen_state_view.dart';
+import 'widgets/chart_widget.dart';
+import 'widgets/date_range_selector_widget.dart';
+import 'widgets/kpi_widget.dart';
+import 'widgets/decision_report.dart';
+import 'widgets/report_card_widget.dart';
 
 class ReportsAnalyticsScreen extends StatefulWidget {
-  const ReportsAnalyticsScreen({super.key});
+  const ReportsAnalyticsScreen(
+      {super.key, this.openExport = false, this.service});
+
+  final bool openExport;
+  final ReportsAnalyticsService? service;
 
   @override
   State<ReportsAnalyticsScreen> createState() => _ReportsAnalyticsScreenState();
@@ -23,680 +33,390 @@ class ReportsAnalyticsScreen extends StatefulWidget {
 
 class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
     with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-  bool _isLoading = false;
-  String _selectedDateRange = 'Ce mois';
-  final bool _isLiveUpdatesEnabled = true;
+  static const _tabs = [
+    'Rapports',
+    'Ventes',
+    'Inventaire',
+    'Financier',
+    'Clients',
+    'Créances',
+    'Achats'
+  ];
+  late final _service = widget.service ?? ReportsAnalyticsService();
+  final _pdf = const AnalyticsPdfService();
+  late final TabController _tabsController;
+  Timer? _clock;
+  bool _loading = true;
+  bool _failed = false;
+  int _generation = 0;
+  DateTime? _updatedAt;
+  String _selection = 'Ce mois';
+  DateTimeRange? _custom;
+  String _currency = 'CDF';
+  late ReportPeriod _period;
 
-  // Service instance
-  final ReportsAnalyticsService _analyticsService = ReportsAnalyticsService();
+  Map<String, dynamic> _profit = {};
+  Map<String, dynamic> _previous = {};
+  Map<String, dynamic> _decisionData = {};
+  Map<String, dynamic>? _previousDecision;
 
-  // Real-time data
-  Map<String, dynamic>? _salesMetrics;
-  Map<String, dynamic>? _inventoryMetrics;
-  Map<String, dynamic>? _financialMetrics;
-  Map<String, dynamic>? _customerMetrics;
-  Map<String, dynamic>? _agingReport;
+  DecisionReport get _decision =>
+      DecisionReport(_decisionData, _currency, previous: _previousDecision);
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 7, vsync: this);
-    _initializeRealtimeData();
-  }
-
-  /// Initialize real-time subscriptions and load initial data
-  Future<void> _initializeRealtimeData() async {
-    setState(() => _isLoading = true);
-
-    try {
-      // Initialize WebSocket subscriptions
-      await _analyticsService.initializeRealtimeSubscriptions();
-
-      // Listen to real-time streams
-      _analyticsService.salesMetricsStream.listen((metrics) {
-        if (mounted && _isLiveUpdatesEnabled) {
-          setState(() => _salesMetrics = metrics);
-        }
-      });
-
-      _analyticsService.inventoryMetricsStream.listen((metrics) {
-        if (mounted && _isLiveUpdatesEnabled) {
-          setState(() => _inventoryMetrics = metrics);
-        }
-      });
-
-      _analyticsService.financialMetricsStream.listen((metrics) {
-        if (mounted && _isLiveUpdatesEnabled) {
-          setState(() => _financialMetrics = metrics);
-        }
-      });
-
-      _analyticsService.customerMetricsStream.listen((metrics) {
-        if (mounted && _isLiveUpdatesEnabled) {
-          setState(() => _customerMetrics = metrics);
-        }
-      });
-
-      _analyticsService.agingReportStream.listen((report) {
-        if (mounted && _isLiveUpdatesEnabled) {
-          setState(() => _agingReport = report);
-        }
-      });
-
-      // Load initial data
-      await _refreshAllData();
-    } catch (e) {
-      debugPrint('Error initializing realtime data: $e');
-    } finally {
-      setState(() => _isLoading = false);
-    }
-  }
-
-  /// Refresh all analytics data
-  Future<void> _refreshAllData() async {
-    await Future.wait([
-      _analyticsService.refreshSalesMetrics(),
-      _analyticsService.refreshInventoryMetrics(),
-      _analyticsService.refreshFinancialMetrics(),
-      _analyticsService.refreshCustomerMetrics(),
-      _analyticsService.refreshAgingReport(),
-    ]);
+    _tabsController = TabController(length: _tabs.length, vsync: this);
+    _period = ReportPeriod.fromSelection(_selection, DateTime.now());
+    _service.initializeRealtimeSubscriptions(() {
+      if (mounted) _refresh(showLoading: false);
+    });
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && _updatedAt != null) setState(() {});
+    });
+    _refresh().then((_) {
+      if (mounted && !_failed && widget.openExport) _showExportOptions();
+    });
   }
 
   @override
   void dispose() {
-    _tabController.dispose();
-    _analyticsService.dispose();
+    _clock?.cancel();
+    _tabsController.dispose();
+    _service.dispose();
     super.dispose();
   }
 
-  Future<void> _refreshData() async {
-    setState(() => _isLoading = true);
-    await _refreshAllData();
-    setState(() => _isLoading = false);
+  Future<void> _refresh({bool showLoading = true}) async {
+    final generation = ++_generation;
+    final period = _period;
+    final currency = _currency;
+    final previous = period.previous(_selection);
+    if (showLoading) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+      });
+    }
+    try {
+      final (profit, previousProfit, decision, previousDecision) = await (
+        _service.getFinancialMetrics(period, currency: currency),
+        _service
+            .getFinancialMetrics(previous, currency: currency)
+            .then<Map<String, dynamic>>((data) => data,
+                onError: (Object error) => <String, dynamic>{}),
+        _service.getDecisionReport(period, currency),
+        _service
+            .getDecisionReport(previous, currency)
+            .then<Map<String, dynamic>?>((data) => data,
+                onError: (Object error) => null),
+      ).wait;
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _profit = profit;
+        _previous = previousProfit;
+        _decisionData = decision;
+        _previousDecision = previousDecision;
+        _updatedAt = DateTime.now();
+        _loading = false;
+        _failed = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
+    }
   }
 
-  void _showExportOptions() {
-    showModalBottomSheet(
-      context: context,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => Container(
-        padding: EdgeInsets.all(4.w),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(Icons.picture_as_pdf, color: Colors.red),
-              title: Text('Exporter en PDF'),
-              onTap: () {
-                Navigator.pop(context);
-                _exportToPDF();
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.table_chart, color: Colors.green),
-              title: Text('Exporter en CSV'),
-              onTap: () {
-                Navigator.pop(context);
-                _exportToCSV();
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.email, color: Colors.blue),
-              title: Text('Envoyer par Email'),
-              onTap: () {
-                Navigator.pop(context);
-                _exportToCSV();
-              },
-            ),
-          ],
-        ),
-      ),
-    );
+  void _selectPeriod(String selection, {DateTimeRange? custom}) {
+    setState(() {
+      _selection = selection;
+      _custom = custom;
+      _period = ReportPeriod.fromSelection(selection, DateTime.now(),
+          customRange: custom);
+    });
+    _refresh();
   }
 
-  void _showCustomReportBuilder() {
-    showDialog(
+  Future<void> _customReport() async {
+    final selected = await showDialog<int>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Générer un Rapport Personnalisé'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DropdownButtonFormField<String>(
-              decoration: InputDecoration(labelText: 'Type de Rapport'),
-              items: [
-                'Ventes',
-                'Inventaire',
-                'Financier',
-                'Client',
-              ].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-              onChanged: (value) {},
-            ),
-            SizedBox(height: 2.h),
-            DropdownButtonFormField<String>(
-              decoration: InputDecoration(labelText: 'Type de Graphique'),
-              items: [
-                'Graphique à Barres',
-                'Graphique en Lignes',
-                'Graphique Circulaire',
-              ].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-              onChanged: (value) {},
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Annuler'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                    content: Text('Génération du rapport personnalisé...')),
-              );
-            },
-            child: Text('Générer'),
-          ),
+      builder: (dialog) => SimpleDialog(
+        title: const Text('Rapport personnalisé'),
+        children: [
+          for (final (index, title) in _tabs.indexed)
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialog, index),
+                child: Text(title)),
         ],
       ),
     );
+    if (!mounted || selected == null) return;
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now(),
+      initialDateRange: _custom,
+    );
+    if (!mounted || range == null) return;
+    _selectPeriod('Personnalisé', custom: range);
+    _tabsController.animateTo(selected);
   }
+
+  String get _freshness {
+    final last = _updatedAt;
+    if (last == null) return 'Chargement des rapports';
+    final minutes = DateTime.now().difference(last).inMinutes;
+    return minutes < 1
+        ? 'Mis à jour à l’instant'
+        : 'Mis à jour il y a $minutes min';
+  }
+
+  String _money(num? value) => ReportFormat.money(value, _currency);
+  num? _metric(String key) => _profit[key] as num?;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Scaffold(
       appBar: CustomAppBar(
-        title: 'Rapports & Analyses',
+        title: 'Rapports et analyses',
+        root: true,
         actions: [
-          // Live updates indicator
-          Container(
-            margin: EdgeInsets.symmetric(horizontal: 2.w),
-            child: Row(
+          IconButton(
+            tooltip: 'Rapport personnalisé',
+            onPressed: _customReport,
+            icon: const Icon(Icons.date_range_outlined),
+          ),
+          IconButton(
+            tooltip: 'Exporter l’onglet actif',
+            onPressed: _loading || _failed ? null : _showExportOptions,
+            icon: const Icon(Icons.file_download_outlined),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          DateRangeSelectorWidget(
+            selectedRange: _selection,
+            customRange: _custom,
+            onRangeChanged: _selectPeriod,
+            onCustomRangeChanged: (range) =>
+                _selectPeriod('Personnalisé', custom: range),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: _isLiveUpdatesEnabled ? Colors.green : Colors.grey,
-                    shape: BoxShape.circle,
+                SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: 'CDF', label: Text('CDF')),
+                    ButtonSegment(value: 'USD', label: Text('USD')),
+                  ],
+                  style: ButtonStyle(
+                    backgroundColor: WidgetStateProperty.resolveWith((states) =>
+                        states.contains(WidgetState.selected)
+                            ? AppTheme.loliexpressRed
+                            : null),
+                    foregroundColor: WidgetStateProperty.resolveWith((states) =>
+                        states.contains(WidgetState.selected)
+                            ? Colors.white
+                            : colors.onSurface),
                   ),
+                  selected: {_currency},
+                  onSelectionChanged: (value) {
+                    if (value.single == _currency) return;
+                    setState(() => _currency = value.single);
+                    _refresh();
+                  },
                 ),
-                SizedBox(width: 1.w),
-                Text(
-                  'LIVE',
-                  style: TextStyle(
-                    fontSize: 10.sp,
-                    fontWeight: FontWeight.bold,
-                    color: _isLiveUpdatesEnabled ? Colors.green : Colors.grey,
-                  ),
-                ),
+                Text(_freshness, style: theme.textTheme.bodySmall),
               ],
             ),
           ),
-          IconButton(
-            icon: Icon(Icons.file_download),
-            onPressed: _showExportOptions,
-            tooltip: 'Exporter',
+          TabBar(
+            controller: _tabsController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: [for (final tab in _tabs) Tab(text: tab)],
           ),
-          IconButton(icon: Icon(Icons.more_vert), onPressed: () {}),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _failed
+                    ? ScreenStateView.error(
+                        message:
+                            'Les rapports de cette période sont indisponibles.',
+                        onAction: _refresh,
+                      )
+                    : TabBarView(
+                        controller: _tabsController,
+                        children: [
+                          _overview(),
+                          _page(_decision.sales(context)),
+                          _page(_decision.inventory(context)),
+                          _financialTab(),
+                          _page(_decision.clients(context)),
+                          _page(_decision.aging(context)),
+                          _page(_decision.purchases(context)),
+                        ],
+                      ),
+          ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _refreshData,
-        child: Column(
+      bottomNavigationBar: const CustomBottomBar(currentIndex: 0),
+    );
+  }
+
+  Widget _page(List<Widget> children) => RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            Container(
-              color: Colors.white,
-              padding: EdgeInsets.all(3.w),
-              child: Column(
-                children: [
-                  DateRangeSelectorWidget(
-                    selectedRange: _selectedDateRange,
-                    onRangeChanged: (range) {
-                      setState(() => _selectedDateRange = range);
-                    },
-                  ),
-                  SizedBox(height: 2.h),
-                  TabBar(
-                    controller: _tabController,
-                    isScrollable: true,
-                    labelColor: Theme.of(context).primaryColor,
-                    unselectedLabelColor: Colors.grey,
-                    indicatorColor: Theme.of(context).primaryColor,
-                    tabs: [
-                      Tab(text: 'Rapports'),
-                      Tab(text: 'Ventes'),
-                      Tab(text: 'Inventaire'),
-                      Tab(text: 'Financier'),
-                      Tab(text: 'Client'),
-                      Tab(text: 'Créances'),
-                      Tab(text: 'Achats'),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: _isLoading
-                  ? Center(child: CircularProgressIndicator())
-                  : TabBarView(
-                      controller: _tabController,
-                      children: [
-                        _buildReportsTab(),
-                        _buildSalesTab(),
-                        _buildInventoryTab(),
-                        _buildFinancialTab(),
-                        _buildCustomerTab(),
-                        const ReceivablesReportWidget(),
-                        const PurchasesReportWidget(),
-                      ],
-                    ),
-            ),
+            for (final child in children)
+              Padding(padding: const EdgeInsets.only(bottom: 12), child: child)
           ],
         ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showCustomReportBuilder,
-        icon: Icon(Icons.add_chart),
-        label: Text('Rapport Personnalisé'),
-      ),
-      bottomNavigationBar: CustomBottomBar(currentIndex: 0),
-    );
-  }
+      );
 
-  Widget _buildReportsTab() {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(3.w),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Indicateurs Clés de Performance',
-                style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
+  Widget _overview() => _page([
+        Text('Indicateurs de la période · $_currency',
+            style: Theme.of(context).textTheme.titleLarge),
+        const Text(
+            'Opérations dans la devise du document. Comparaison avec la période précédente.'),
+        ResponsiveCardGrid(
+          children: [
+            for (final (label, metric, icon) in [
+              (
+                'Revenu net des marchandises',
+                'totalRevenue',
+                Icons.receipt_long_outlined
               ),
-              if (_financialMetrics != null)
-                Text(
-                  'Updated: ${_formatTimestamp(_financialMetrics!['timestamp'])}',
-                  style: TextStyle(fontSize: 10.sp, color: Colors.grey),
-                ),
-            ],
-          ),
-          SizedBox(height: 2.h),
-          Row(
-            children: [
-              Expanded(
-                child: KPIWidget(
-                  title: 'Revenu Total',
-                  value:
-                      '\$${_financialMetrics?['totalRevenue']?.toStringAsFixed(0) ?? '0'}',
-                  change: '+12.5%',
-                  isPositive: true,
-                  icon: Icons.attach_money,
-                ),
+              (
+                'Coût des marchandises vendues',
+                'cogs',
+                Icons.inventory_2_outlined
               ),
-              SizedBox(width: 3.w),
-              Expanded(
-                child: KPIWidget(
-                  title: 'Marge Brute',
-                  value:
-                      '${_financialMetrics?['profitMargin']?.toStringAsFixed(1) ?? '0'}%',
-                  change: '+2.1%',
-                  isPositive: true,
-                  icon: Icons.trending_up,
-                ),
+              ('Dépenses', 'totalExpenses', Icons.payments_outlined),
+              (
+                'Profit net',
+                'netProfit',
+                Icons.account_balance_wallet_outlined
               ),
-            ],
-          ),
-          SizedBox(height: 2.h),
-          Row(
-            children: [
-              Expanded(
-                child: KPIWidget(
-                  title: 'Profit Net',
-                  value:
-                      '\$${_financialMetrics?['netProfit']?.toStringAsFixed(0) ?? '0'}',
-                  change: '+8.3%',
-                  isPositive: true,
-                  icon: Icons.account_balance_wallet,
-                ),
+            ])
+              KPIWidget(
+                title: label,
+                value: _money(_metric(metric)),
+                icon: icon,
+                change: ReportFormat.change(
+                    _metric(metric), _previous[metric] as num?),
+                isPositive: _metric(metric) != null &&
+                    _previous[metric] is num &&
+                    (metric == 'totalExpenses' || metric == 'cogs'
+                        ? _metric(metric)! <= (_previous[metric] as num)
+                        : _metric(metric)! >= (_previous[metric] as num)),
               ),
-              SizedBox(width: 3.w),
-              Expanded(
-                child: KPIWidget(
-                  title: 'Dépenses Totales',
-                  value:
-                      '\$${_financialMetrics?['totalExpenses']?.toStringAsFixed(0) ?? '0'}',
-                  change: '-3.2%',
-                  isPositive: true,
-                  icon: Icons.production_quantity_limits,
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: 3.h),
-          Text(
-            'Graphiques de Performance',
-            style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
-          ),
-          SizedBox(height: 2.h),
-          ChartWidget(
-            title: 'Performance des Ventes',
-            chartType: 'line',
-            data: _salesMetrics?['chartData'] ?? [],
-          ),
-          SizedBox(height: 2.h),
-          ChartWidget(
-            title: 'Rotation des Stocks',
-            chartType: 'bar',
-            data: _inventoryMetrics?['stockLevels'] ?? [],
-          ),
+          ],
+        ),
+        if ((_metric('missing_costs') ?? 0) > 0)
+          const Text(
+              'Le résultat est indisponible tant que des coûts de sortie ou des taux historiques manquent.'),
+        _financialChart(),
+      ]);
+
+  Widget _financialChart() => ChartWidget(
+        title: 'Composition des opérations · $_currency',
+        currency: _currency,
+        data: [
+          {'label': 'Ventes', 'amount': _metric('sales')},
+          {'label': 'Avoirs', 'amount': _metric('credits')},
+          {'label': 'Dépenses', 'amount': _metric('totalExpenses')},
         ],
-      ),
-    );
-  }
+        onDrillDown: (label) => _drillDown(
+            label,
+            switch (label) {
+              'Ventes' => 'sale',
+              'Avoirs' => 'credit',
+              _ => 'expense',
+            }),
+      );
 
-  Widget _buildSalesTab() {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(3.w),
-      child: Column(
-        children: [
-          if (_salesMetrics != null)
-            Text(
-              'Live data updated: ${_formatTimestamp(_salesMetrics!['timestamp'])}',
-              style: TextStyle(fontSize: 10.sp, color: Colors.green),
-            ),
-          SizedBox(height: 1.h),
-          ChartWidget(
-            title: 'Tendance des Ventes',
-            chartType: 'line',
-            data: _salesMetrics?['chartData'] ?? [],
-          ),
-          SizedBox(height: 2.h),
-          ReportCardWidget(
-            title: 'Ventes par Catégorie de Produit',
-            subtitle: 'Catégories les plus performantes',
-            icon: Icons.category,
-            onTap: () => _showReportDetail(
-              'Ventes par Catégorie de Produit',
-              'Répartition des ventes par catégorie de produits.\n\n'
-                  'Total ventes: ${_salesMetrics?['totalSales'] ?? 0} FC\n'
-                  'Catégories actives: ${_salesMetrics?['activeCategories'] ?? 'N/A'}',
-            ),
-          ),
-          SizedBox(height: 2.h),
-          ReportCardWidget(
-            title: 'Ventes par Représentant',
-            subtitle: 'Performance de l\'équipe commerciale',
-            icon: Icons.people,
-            onTap: () => _showReportDetail(
-              'Ventes par Représentant',
-              'Performance de l\'équipe de vente.\n\n'
-                  'Nombre de transactions: ${_salesMetrics?['transactionCount'] ?? 0}\n'
-                  'Vente moyenne: ${_salesMetrics?['averageSale'] ?? 0} FC',
-            ),
-          ),
-          SizedBox(height: 2.h),
-          ReportCardWidget(
-            title: 'Prévisions de Ventes',
-            subtitle: 'Ventes prévues pour la prochaine période',
-            icon: Icons.insights,
-            onTap: () => _showReportDetail(
-              'Prévisions de Ventes',
-              'Prévisions de vente pour la prochaine période.\n\n'
-                  'Tendance actuelle: ${_salesMetrics?['trend'] ?? 'Stable'}\n'
-                  'Estimation: ${(_salesMetrics?['totalSales'] ?? 0) * 1.1} FC',
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  List<(String, String)> _statement() => [
+        ('Ventes livrées HT, après remises', _money(_metric('sales'))),
+        ('Avoirs sur marchandises', _money(_metric('credits'))),
+        ('Revenu net des marchandises', _money(_metric('totalRevenue'))),
+        ('Coût des marchandises vendues', _money(_metric('cogs'))),
+        ('Marge brute', _money(_metric('grossProfit'))),
+        ('Taux de marge brute', ReportFormat.percent(_metric('profitMargin'))),
+        ('Dépenses payées', _money(_metric('totalExpenses'))),
+        ('Profit net', _money(_metric('netProfit'))),
+        ('Taux de marge nette', ReportFormat.percent(_metric('netMargin'))),
+      ];
 
-  Widget _buildInventoryTab() {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(3.w),
-      child: Column(
-        children: [
-          if (_inventoryMetrics != null)
-            Text(
-              'Live data updated: ${_formatTimestamp(_inventoryMetrics!['timestamp'])}',
-              style: TextStyle(fontSize: 10.sp, color: Colors.green),
-            ),
-          SizedBox(height: 1.h),
-          ChartWidget(
-            title: 'Niveaux de Stock',
-            chartType: 'bar',
-            data: _inventoryMetrics?['stockLevels'] ?? [],
-          ),
-          SizedBox(height: 2.h),
-          ReportCardWidget(
-            title: 'Analyse de Rotation des Stocks',
-            subtitle: 'Articles à rotation rapide vs lente',
-            icon: Icons.inventory,
-            onTap: () => _showReportDetail(
-              'Analyse de Rotation des Stocks',
-              'Analyse de rotation des stocks.\n\n'
-                  'Produits total: ${_inventoryMetrics?['totalProducts'] ?? 0}\n'
-                  'Ruptures de stock: ${_inventoryMetrics?['outOfStock'] ?? 0}\n'
-                  'Stock faible: ${_inventoryMetrics?['lowStock'] ?? 0}',
-            ),
-          ),
-          SizedBox(height: 2.h),
-          ReportCardWidget(
-            title: 'Rapport d\'Évaluation du Stock',
-            subtitle: 'Valeur actuelle du stock',
-            icon: Icons.monetization_on,
-            onTap: () => _showReportDetail(
-              'Rapport d\'Évaluation du Stock',
-              'Évaluation de la valeur du stock.\n\n'
-                  'Valeur totale: ${_inventoryMetrics?['totalValue'] ?? 0} FC\n'
-                  'Produits en stock: ${_inventoryMetrics?['totalProducts'] ?? 0}',
-            ),
-          ),
-          SizedBox(height: 2.h),
-          ReportCardWidget(
-            title: 'Performance Entrepôt',
-            subtitle: 'Analyse multi-sites',
-            icon: Icons.warehouse,
-            onTap: () => _showReportDetail(
-              'Performance Entrepôt',
-              'Analyse multi-entrepôt.\n\n'
-                  'Taux de rotation: ${_inventoryMetrics?['turnoverRate'] ?? 'N/A'}\n'
-                  'Efficacité: ${_inventoryMetrics?['efficiency'] ?? 'N/A'}%',
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _financialTab() => _page([
+        _financialChart(),
+        ReportCardWidget(
+          title: 'Compte de résultat',
+          subtitle: 'Revenu net − coût des marchandises vendues − dépenses',
+          icon: Icons.account_balance_outlined,
+          onTap: () => _showDetail('Compte de résultat', _statement(),
+              empty: _metric('transaction_count') == 0),
+        ),
+        ..._decision.expenses(context),
+      ]);
 
-  Widget _buildFinancialTab() {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(3.w),
-      child: Column(
-        children: [
-          if (_agingReport != null)
-            Text(
-              'Aging report updated: ${_formatTimestamp(_agingReport!['timestamp'])}',
-              style: TextStyle(fontSize: 10.sp, color: Colors.green),
-            ),
-          SizedBox(height: 1.h),
-          ChartWidget(
-            title: 'Flux de Trésorerie',
-            chartType: 'line',
-            data: [],
-          ),
-          SizedBox(height: 2.h),
-          // Display aging report data
-          if (_agingReport != null) ...[
-            Card(
-              child: Padding(
-                padding: EdgeInsets.all(3.w),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+  Future<void> _drillDown(String label, String kind) => showDialog<void>(
+        context: context,
+        builder: (_) => _ReportTransactionsDialog(
+          title: label,
+          kind: kind,
+          currency: _currency,
+          period: _period,
+          service: _service,
+          pdf: _pdf,
+        ),
+      );
+
+  void _showDetail(String title, List<(String, String)> rows,
+      {bool empty = false}) {
+    final period = _period;
+    final currency = _currency;
+    showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(title),
+        scrollable: true,
+        content: SizedBox(
+          width: 400,
+          child: empty
+              ? const _ReportEmpty()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      'Vieillissement des Comptes Clients',
-                      style: TextStyle(
-                        fontSize: 14.sp,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    SizedBox(height: 2.h),
-                    _buildAgingBucket('Courant',
-                        _agingReport!['agingTotals']['current'] ?? 0),
-                    _buildAgingBucket('Retard 30 jours',
-                        _agingReport!['agingTotals']['30-day'] ?? 0),
-                    _buildAgingBucket('Retard 60 jours',
-                        _agingReport!['agingTotals']['60-day'] ?? 0),
-                    _buildAgingBucket('Retard 90+ jours',
-                        _agingReport!['agingTotals']['90-day'] ?? 0),
-                    Divider(),
-                    _buildAgingBucket(
-                        'Total Impayé', _agingReport!['totalOutstanding'] ?? 0,
-                        isBold: true),
+                    for (final row in rows)
+                      ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(row.$1),
+                          subtitle: Text(row.$2)),
                   ],
                 ),
-              ),
-            ),
-            SizedBox(height: 2.h),
-          ],
-          ReportCardWidget(
-            title: 'Compte de Résultat',
-            subtitle: 'Détail des revenus et dépenses',
-            icon: Icons.account_balance,
-            onTap: () => _showReportDetail(
-              'Compte de Résultat',
-              'Compte de résultat.\n\n'
-                  'Revenu Total: ${_financialMetrics?['totalRevenue'] ?? 0} FC\n'
-                  'Dépenses Totales: ${_financialMetrics?['totalExpenses'] ?? 0} FC\n'
-                  'Profit Net: ${_financialMetrics?['netProfit'] ?? 0} FC\n'
-                  'Marge: ${_financialMetrics?['profitMargin'] ?? 0}%',
-            ),
-          ),
-          SizedBox(height: 2.h),
-          ReportCardWidget(
-            title: 'Analyse des Dépenses',
-            subtitle: 'Dépenses par catégorie',
-            icon: Icons.pie_chart,
-            onTap: () => _showReportDetail(
-              'Analyse des Dépenses',
-              'Analyse des dépenses par catégorie.\n\n'
-                  'Dépenses Totales: ${_financialMetrics?['totalExpenses'] ?? 0} FC\n'
-                  'Ratio dépenses/revenu: ${_financialMetrics?['totalRevenue'] != null && _financialMetrics!['totalRevenue'] != 0 ? ((_financialMetrics!['totalExpenses'] ?? 0) / _financialMetrics!['totalRevenue'] * 100).toStringAsFixed(1) : 'N/A'}%',
-            ),
-          ),
-          SizedBox(height: 3.h),
-          Text(
-            'Créances',
-            style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
-          ),
-          SizedBox(height: 1.h),
-          SizedBox(
-            height: 400,
-            child: const ReceivablesReportWidget(),
-          ),
-          SizedBox(height: 3.h),
-          Text(
-            'Rapport Achats',
-            style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
-          ),
-          SizedBox(height: 1.h),
-          SizedBox(
-            height: 500,
-            child: const PurchasesReportWidget(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCustomerTab() {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(3.w),
-      child: Column(
-        children: [
-          if (_customerMetrics != null)
-            Text(
-              'Live data updated: ${_formatTimestamp(_customerMetrics!['timestamp'])}',
-              style: TextStyle(fontSize: 10.sp, color: Colors.green),
-            ),
-          SizedBox(height: 1.h),
-          ChartWidget(
-            title: 'Acquisition Clients',
-            chartType: 'bar',
-            data: [],
-          ),
-          SizedBox(height: 2.h),
-          ReportCardWidget(
-            title: 'Segmentation des Clients',
-            subtitle: 'Clients haute, moyenne, faible valeur',
-            icon: Icons.pie_chart_outline,
-            onTap: () => _showReportDetail(
-              'Segmentation des Clients',
-              'Segmentation des clients.\n\n'
-                  'Total clients: ${_customerMetrics?['totalCustomers'] ?? 0}\n'
-                  'Clients actifs: ${_customerMetrics?['activeCustomers'] ?? 0}\n'
-                  'Nouveaux ce mois: ${_customerMetrics?['newThisMonth'] ?? 0}',
-            ),
-          ),
-          SizedBox(height: 2.h),
-          ReportCardWidget(
-            title: 'Valeur Vie Client',
-            subtitle: 'Revenu total par client',
-            icon: Icons.person_outline,
-            onTap: () => _showReportDetail(
-              'Valeur Vie Client',
-              'Valeur vie client (CLV).\n\n'
-                  'CLV moyen: ${_customerMetrics?['averageCLV'] ?? 'N/A'} FC\n'
-                  'Panier moyen: ${_customerMetrics?['averageOrderValue'] ?? 'N/A'} FC',
-            ),
-          ),
-          SizedBox(height: 2.h),
-          ReportCardWidget(
-            title: 'Taux de Rétention Client',
-            subtitle: 'Analyse des achats récurrents',
-            icon: Icons.repeat,
-            onTap: () => _showReportDetail(
-              'Taux de Rétention Client',
-              'Taux de rétention des clients.\n\n'
-                  'Taux de rétention: ${_customerMetrics?['retentionRate'] ?? 'N/A'}%\n'
-                  'Clients récurrents: ${_customerMetrics?['returningCustomers'] ?? 0}',
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showReportDetail(String title, String content) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: SingleChildScrollView(
-          child: Text(content, style: TextStyle(fontSize: 12.sp)),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Fermer'),
-          ),
-          ElevatedButton.icon(
-            onPressed: () {
-              Navigator.pop(context);
-              _exportToPDF();
-            },
-            icon: const Icon(Icons.picture_as_pdf, size: 18),
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Fermer')),
+          FilledButton.icon(
+            onPressed:
+                empty ? null : () => _exportPdf(title, rows, period, currency),
+            icon: const Icon(Icons.picture_as_pdf_outlined),
             label: const Text('Exporter PDF'),
           ),
         ],
@@ -704,97 +424,258 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
     );
   }
 
-  Future<void> _exportToPDF() async {
-    final pdf = pw.Document();
-    pdf.addPage(
-      pw.Page(
-        build: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Header(level: 0, text: 'LoliExpress - Rapport Analytique'),
-            pw.Header(
-                level: 1,
-                text: 'Date: ${DateTime.now().toString().substring(0, 10)}'),
-            pw.SizedBox(height: 20),
-            pw.TableHelper.fromTextArray(
-              headers: ['Indicateur', 'Valeur'],
-              data: [
-                [
-                  'Revenu Total',
-                  '${_financialMetrics?['totalRevenue'] ?? 0} FC'
-                ],
-                ['Marge Brute', '${_financialMetrics?['profitMargin'] ?? 0}%'],
-                ['Profit Net', '${_financialMetrics?['netProfit'] ?? 0} FC'],
-                [
-                  'Dépenses Totales',
-                  '${_financialMetrics?['totalExpenses'] ?? 0} FC'
-                ],
-              ],
-            ),
-          ],
+  void _showExportOptions() {
+    final tab = _tabs[_tabsController.index];
+    final title = tab == 'Rapports' ? 'Compte de résultat' : 'Rapport · $tab';
+    final rows = [
+      if (tab == 'Rapports' || tab == 'Financier') ..._statement(),
+      ..._decision.exportRows(tab),
+    ];
+    final period = _period;
+    final currency = _currency;
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(title, style: Theme.of(sheet).textTheme.titleMedium),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: () {
+                  Navigator.pop(sheet);
+                  _exportPdf(title, rows, period, currency);
+                },
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: const Text('Exporter PDF'),
+              ),
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.pop(sheet);
+                  _exportCsv(title, rows, period, currency);
+                },
+                icon: const Icon(Icons.table_chart_outlined),
+                label: const Text('Exporter CSV pour Excel'),
+              ),
+            ],
+          ),
         ),
       ),
     );
-    await Printing.sharePdf(
-        bytes: await pdf.save(), filename: 'rapport_loliexpress.pdf');
   }
 
-  Future<void> _exportToCSV() async {
-    final buffer = StringBuffer();
-    buffer.writeln('Indicateur,Valeur,Devise');
-    buffer
-        .writeln('Revenu Total,${_financialMetrics?['totalRevenue'] ?? 0},FC');
-    buffer.writeln('Marge Brute,${_financialMetrics?['profitMargin'] ?? 0},%');
-    buffer.writeln('Profit Net,${_financialMetrics?['netProfit'] ?? 0},FC');
-    buffer.writeln(
-        'Dépenses Totales,${_financialMetrics?['totalExpenses'] ?? 0},FC');
-
-    await SharePlus.instance.share(ShareParams(
-        text: buffer.toString(), subject: 'Rapport LoliExpress CSV'));
-  }
-
-  Widget _buildAgingBucket(String label, double amount, {bool isBold = false}) {
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: 1.h),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.sp,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-            ),
-          ),
-          Text(
-            '\$${amount.toStringAsFixed(2)}',
-            style: TextStyle(
-              fontSize: 12.sp,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-              color: amount > 0 ? Colors.red : Colors.grey,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _formatTimestamp(String? timestamp) {
-    if (timestamp == null) return 'N/A';
+  Future<void> _exportPdf(String title, List<(String, String)> rows,
+      ReportPeriod period, String currency) async {
     try {
-      final dt = DateTime.parse(timestamp);
-      final now = DateTime.now();
-      final diff = now.difference(dt);
-
-      if (diff.inSeconds < 60) {
-        return '${diff.inSeconds}s ago';
-      } else if (diff.inMinutes < 60) {
-        return '${diff.inMinutes}m ago';
-      } else {
-        return '${diff.inHours}h ago';
+      final bytes = await _pdf.build(
+          title: title, period: period, currency: currency, rows: rows);
+      await Printing.sharePdf(
+          bytes: bytes, filename: 'rapport_loliexpress.pdf');
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Le PDF est indisponible. Réessayez.')),
+        );
       }
-    } catch (e) {
-      return 'N/A';
     }
   }
+
+  Future<void> _exportCsv(String title, List<(String, String)> rows,
+      ReportPeriod period, String currency) async {
+    String escape(String value) {
+      final safe = RegExp(r'^\s*[=+@-]').hasMatch(value) ? "'$value" : value;
+      return '"${safe.replaceAll('"', '""')}"';
+    }
+
+    final csv = [
+      (title, currency),
+      (
+        'Période',
+        '${ReportFormat.date(period.accountingStartTimestamp)} au '
+            '${ReportFormat.date(DateTime.parse(period.accountingEndTimestamp).subtract(const Duration(seconds: 1)))}'
+      ),
+      ('Indicateur', 'Valeur'),
+      ...rows,
+    ].map((row) => '${escape(row.$1)};${escape(row.$2)}').join('\r\n');
+    try {
+      await SharePlus.instance.share(ShareParams(files: [
+        XFile.fromData(utf8.encode('\uFEFF$csv'),
+            mimeType: 'text/csv', name: 'rapport_loliexpress.csv'),
+      ], fileNameOverrides: const [
+        'rapport_loliexpress.csv'
+      ]));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Le fichier CSV est indisponible. Réessayez.')),
+        );
+      }
+    }
+  }
+}
+
+class _ReportEmpty extends StatelessWidget {
+  const _ReportEmpty();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.insert_chart_outlined,
+                size: 40,
+                color: Theme.of(context).colorScheme.onSurfaceVariant),
+            const SizedBox(height: 8),
+            const Text('Aucune donnée pour cette période.',
+                textAlign: TextAlign.center),
+          ],
+        ),
+      );
+}
+
+class _ReportTransactionsDialog extends StatefulWidget {
+  const _ReportTransactionsDialog({
+    required this.title,
+    required this.kind,
+    required this.currency,
+    required this.period,
+    required this.service,
+    required this.pdf,
+  });
+  final String title, kind, currency;
+  final ReportPeriod period;
+  final ReportsAnalyticsService service;
+  final AnalyticsPdfService pdf;
+
+  @override
+  State<_ReportTransactionsDialog> createState() =>
+      _ReportTransactionsDialogState();
+}
+
+class _ReportTransactionsDialogState extends State<_ReportTransactionsDialog> {
+  final _rows = <Map<String, dynamic>>[];
+  bool _loading = false;
+  bool _failed = false;
+  bool _more = true;
+  bool _exporting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<List<Map<String, dynamic>>> _fetch(int offset) => widget.service
+      .getReportTransactions(widget.period, widget.currency, widget.kind,
+          offset: offset);
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      final page = await _fetch(_rows.length);
+      if (mounted) {
+        setState(() {
+          _rows.addAll(page);
+          _more = page.length == 50;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _failed = true;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  String _lineTitle(Map<String, dynamic> row) =>
+      "${row['reference'] ?? 'Transaction'} · ${ReportFormat.date(row['occurred_at'])}";
+  String _lineValue(Map<String, dynamic> row) =>
+      ReportFormat.money(row['amount'] as num?, widget.currency);
+
+  Future<void> _export() async {
+    setState(() => _exporting = true);
+    try {
+      final rows = <Map<String, dynamic>>[];
+      for (var offset = 0;; offset += 50) {
+        final page = await _fetch(offset);
+        if (!mounted) return;
+        rows.addAll(page);
+        if (page.length < 50) break;
+      }
+      final bytes = await widget.pdf.build(
+        title: widget.title,
+        period: widget.period,
+        currency: widget.currency,
+        rows: [for (final row in rows) (_lineTitle(row), _lineValue(row))],
+      );
+      if (mounted) {
+        await Printing.sharePdf(
+            bytes: bytes, filename: 'transactions_loliexpress.pdf');
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Export impossible. Réessayez.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('${widget.title} · ${widget.currency}'),
+        scrollable: true,
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final row in _rows)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_lineTitle(row)),
+                  subtitle: Text([row['party'], _lineValue(row)]
+                      .whereType<String>()
+                      .join(' · ')),
+                ),
+              if (_loading)
+                const LinearProgressIndicator()
+              else if (_failed)
+                TextButton(
+                    onPressed: _load,
+                    child: const Text('Chargement impossible · Réessayer'))
+              else if (_rows.isEmpty)
+                const _ReportEmpty()
+              else if (_more)
+                TextButton(
+                    onPressed: _load,
+                    child: const Text('Voir plus de transactions')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Fermer')),
+          FilledButton.icon(
+            onPressed: _rows.isEmpty || _exporting ? null : _export,
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            label: Text(_exporting ? 'Export…' : 'Exporter PDF'),
+          ),
+        ],
+      );
 }

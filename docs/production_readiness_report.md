@@ -1,5 +1,8 @@
 # Rapport de readiness production — Phase 2
 
+> **Current status — 2026-11-25:** Historical June report retained below. Current verdict NO GO / partial validation: see November audit for evidence, live differences and remaining priorities. [Current audit](gate_audit_2026-11-25.md).
+
+
 **Date de l’évaluation :** 5 juin 2026  
 **Commit de départ audité :** `a346dc5` — *Harden transactional ERP operations and production controls*  
 **Conclusion :** **NOT READY FOR PRODUCTION**
@@ -190,3 +193,9 @@ La conclusion peut devenir **READY WITH MINOR RISKS** uniquement après :
 # NOT READY FOR PRODUCTION
 
 Les corrections nécessaires sont présentes, mais la validation exécutable exigée n’a pas pu être produite dans l’environnement courant. Le risque principal n’est plus un défaut connu non corrigé ; c’est l’absence de preuve qu’un reset complet, les tests RLS/RPC, Flutter et la recette de staging passent ensemble sur le commit final.
+
+## Comptabilité V1.1
+
+- Ajouter un export FEC à partir du journal général, avec plan de comptes,
+  numérotation des écritures et validation du format réglementaire. La V1 livre
+  le journal de trésorerie en CSV structuré compatible Excel.

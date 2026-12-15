@@ -8,7 +8,7 @@ Deno.test("create_user refuses administrator-supplied passwords", () => {
       role: "sales_rep",
       password: "secret",
     }),
-    "Passwords must never be supplied by administrators",
+    "Use the temporary password field",
   );
 });
 
@@ -46,4 +46,10 @@ Deno.test("create_user accepts every delegated application role", () => {
       null,
     );
   }
+});
+
+Deno.test("create_user supports only a strong explicit temporary password", () => {
+  const identity = { email: "user@example.com", role: "sales_rep" };
+  assertEquals(validateCreateUserPayload({ ...identity, temporary_password: "short" }), "Invalid temporary password");
+  assertEquals(validateCreateUserPayload({ ...identity, temporary_password: "temporary93cX-example" }), null);
 });

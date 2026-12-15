@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:sizer/sizer.dart';
-import 'package:cached_network_image/cached_network_image.dart';
+import '../../../theme/app_theme.dart';
 
 class UserProfileHeaderWidget extends StatelessWidget {
   final String name;
   final String email;
   final String role;
-  final String avatarUrl;
   final VoidCallback onEditProfile;
 
   const UserProfileHeaderWidget({
@@ -14,88 +12,71 @@ class UserProfileHeaderWidget extends StatelessWidget {
     required this.name,
     required this.email,
     required this.role,
-    required this.avatarUrl,
     required this.onEditProfile,
   });
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final initials = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .take(2)
+        .map((part) => part.characters.first.toUpperCase())
+        .join();
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
-        padding: EdgeInsets.all(4.w),
+        padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            Stack(
-              children: [
-                CircleAvatar(
-                  radius: 30.sp,
-                  backgroundImage: CachedNetworkImageProvider(avatarUrl),
-                ),
-                Positioned(
-                  bottom: 0,
-                  right: 0,
-                  child: GestureDetector(
-                    onTap: () {},
-                    child: Container(
-                      padding: EdgeInsets.all(1.w),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).primaryColor,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
-                      ),
-                      child: Icon(
-                        Icons.camera_alt,
-                        size: 14.sp,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            CircleAvatar(
+              radius: 24,
+              backgroundColor: AppTheme.textPrimaryLight,
+              foregroundColor: Colors.white,
+              child: initials.isEmpty
+                  ? const Icon(Icons.person_outline)
+                  : Text(initials),
             ),
-            SizedBox(width: 4.w),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     name,
-                    style: TextStyle(
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: theme.textTheme.titleMedium,
                   ),
-                  SizedBox(height: 0.5.h),
+                  const SizedBox(height: 4),
                   Text(
                     email,
-                    style: TextStyle(fontSize: 12.sp, color: Colors.grey[600]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: colors.onSurfaceVariant),
                   ),
-                  SizedBox(height: 0.5.h),
+                  const SizedBox(height: 4),
                   Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 2.w,
-                      vertical: 0.5.h,
-                    ),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).primaryColor.withAlpha(26),
+                      color: colors.surfaceContainerHigh,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       role,
-                      style: TextStyle(
-                        fontSize: 11.sp,
-                        color: Theme.of(context).primaryColor,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: theme.textTheme.labelSmall
+                          ?.copyWith(color: colors.onSurfaceVariant),
                     ),
                   ),
                 ],
               ),
             ),
             IconButton(
-              icon: Icon(Icons.edit, color: Theme.of(context).primaryColor),
+              icon: Icon(Icons.edit, color: colors.onSurface),
               onPressed: onEditProfile,
             ),
           ],

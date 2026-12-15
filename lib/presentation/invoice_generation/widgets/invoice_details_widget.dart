@@ -11,7 +11,7 @@ class InvoiceDetailsWidget extends StatelessWidget {
   final String currency;
   final String paymentMethod;
   final VoidCallback onIssueDateTap;
-  final VoidCallback onDueDateTap;
+  final VoidCallback? onDueDateTap;
   final VoidCallback onCurrencyTap;
   final VoidCallback onPaymentMethodTap;
 
@@ -85,7 +85,7 @@ class InvoiceDetailsWidget extends StatelessWidget {
           _buildDetailItem(
             context: context,
             icon: 'payment',
-            label: 'Mode de paiement',
+            label: 'Canal d’encaissement',
             value: paymentMethod,
             onTap: onPaymentMethodTap,
           ),
@@ -99,7 +99,7 @@ class InvoiceDetailsWidget extends StatelessWidget {
     required String icon,
     required String label,
     required String value,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
   }) {
     final theme = Theme.of(context);
 

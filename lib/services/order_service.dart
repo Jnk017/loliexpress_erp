@@ -15,9 +15,8 @@ class OrderService {
       int limit = 50,
       int offset = 0}) async {
     try {
-      var query = _client
-          .from('sales_orders')
-          .select('*, customers(company_name, contact_person)');
+      var query = _client.from('sales_orders').select(
+          '*, customers(company_name,contact_person,address,quartier,commune,city,postal_code)');
       if (status != null) query = query.eq('order_status', status);
       if (customerId != null) query = query.eq('customer_id', customerId);
       final response = await query
@@ -34,12 +33,81 @@ class OrderService {
       return await _client
           .from('sales_orders')
           .select(
-              '*, customers(company_name, contact_person), order_items(*, products(name, sku, unit_price))')
+              '*, customers(company_name, contact_person, address, quartier, commune, city, phone, email), order_items(*, products(name, sku, unit_price))')
           .eq('id', id)
           .maybeSingle();
     } catch (e) {
       throw Exception('Erreur lors du chargement de la commande: $e');
     }
+  }
+
+  Future<Map<String, dynamic>?> getOrderForPrint(String id) async {
+    try {
+      return await _client
+          .from('sales_orders')
+          .select(
+              '''id, order_number, order_date, currency, subtotal, discount_amount, tax_amount, total_amount,
+                  customers(company_name), order_items(quantity, unit_price, line_total, sale_quantity,
+                  sale_unit, sale_stock_unit, base_units_per_sale_unit, products(name))''')
+          .eq('id', id)
+          .maybeSingle();
+    } catch (e) {
+      throw Exception('Erreur lors du chargement de la commande: $e');
+    }
+  }
+
+  Future<double> getOrderUnitPrice({
+    required String customerId,
+    required String productId,
+    String currency = 'CDF',
+  }) async {
+    final result = await _client.rpc('order_unit_price', params: {
+      'p_customer_id': customerId,
+      'p_product_id': productId,
+      'p_currency': currency,
+    });
+    if (result is! num) {
+      throw const FormatException('Tarif client invalide');
+    }
+    return result.toDouble();
+  }
+
+  Future<List<Map<String, dynamic>>> getOrdersToInvoice() async {
+    final rows = await _client.rpc('list_orders_to_invoice');
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  Future<Map<String, dynamic>> issueInvoice({
+    required String orderId,
+    required DateTime dueDate,
+    required bool homeDelivery,
+    required double deliveryFee,
+    String? paymentCondition,
+    String? paymentMode,
+    int? paymentDays,
+  }) async {
+    final result = await _client.rpc(
+        paymentMode != null
+            ? 'issue_order_invoice_with_payment_mode'
+            : paymentCondition == null
+                ? 'issue_order_invoice'
+                : 'issue_order_invoice_with_terms',
+        params: {
+          'p_order_id': orderId,
+          if (paymentMode != null) ...{
+            'p_payment_mode': paymentMode,
+            'p_payment_days': paymentDays,
+          } else if (paymentCondition == null)
+            'p_due_date': dueDate.toUtc().toIso8601String()
+          else
+            'p_payment_condition': paymentCondition,
+          'p_home_delivery': homeDelivery,
+          'p_delivery_fee': deliveryFee,
+        });
+    if (result is! Map) {
+      throw const FormatException('Réponse de facturation invalide');
+    }
+    return Map<String, dynamic>.from(result);
   }
 
   Future<Map<String, dynamic>> createOrder({
@@ -48,9 +116,13 @@ class OrderService {
     String? notes,
     double? discount,
     String currency = 'CDF',
-    double exchangeRate = 1,
+    double? exchangeRate,
     String paymentType = 'cash',
   }) async {
+    if (customerId.trim().isEmpty) {
+      throw ArgumentError.value(
+          customerId, 'customerId', 'Sélectionnez un client.');
+    }
     if (items.isEmpty) {
       throw ArgumentError.value(
         items,
@@ -68,6 +140,10 @@ class OrderService {
               .map((item) => {
                     'product_id': item['product_id'],
                     'quantity': item['quantity'],
+                    if (item['unit'] != null) 'unit': item['unit'],
+                    if (item['base_units_per_sale_unit'] != null)
+                      'base_units_per_sale_unit':
+                          item['base_units_per_sale_unit'],
                     if (item['unit_price'] != null)
                       'unit_price': item['unit_price'],
                   })
@@ -107,34 +183,45 @@ class OrderService {
     }
   }
 
+  Future<Map<String, dynamic>> getSalesRepPerformance() async {
+    final data = await _client.rpc('get_sales_rep_monthly_performance');
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   Future<Map<String, dynamic>> getOrderStats() async {
     try {
-      final orders = await _client
-          .from('sales_orders')
-          .select('order_status, total_amount');
-      int total = orders.length;
-      int pending = 0, confirmed = 0, delivered = 0;
-      double totalRevenue = 0;
-      for (final o in orders) {
-        switch (o['order_status']) {
-          case 'pending':
-            pending++;
-            break;
-          case 'confirmed':
-            confirmed++;
-            break;
-          case 'delivered':
-            delivered++;
-            break;
+      var total = 0;
+      var pending = 0;
+      var delivered = 0;
+      final totals = <String, int>{};
+      for (var offset = 0;; offset += 500) {
+        final orders = await _client
+            .from('sales_orders')
+            .select('order_status,total_amount,currency')
+            .neq('order_status', 'cancelled')
+            .order('id')
+            .range(offset, offset + 499);
+        total += orders.length;
+        for (final order in orders) {
+          if (order['order_status'] == 'pending') pending++;
+          if (order['order_status'] == 'delivered') delivered++;
+          final currency = order['currency'];
+          final amount = order['total_amount'];
+          if ((currency == 'CDF' || currency == 'USD') && amount is num) {
+            totals.update(
+                currency as String, (value) => value + (amount * 100).round(),
+                ifAbsent: () => (amount * 100).round());
+          }
         }
-        totalRevenue += (o['total_amount'] as num?)?.toDouble() ?? 0;
+        if (orders.length < 500) break;
       }
       return {
         'total': total,
         'pending': pending,
-        'confirmed': confirmed,
         'delivered': delivered,
-        'total_revenue': totalRevenue,
+        'totals_by_currency': {
+          for (final row in totals.entries) row.key: row.value / 100
+        },
       };
     } catch (e) {
       throw Exception('Erreur lors du calcul des statistiques: $e');

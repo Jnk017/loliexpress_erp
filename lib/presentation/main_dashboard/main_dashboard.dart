@@ -1,21 +1,31 @@
+import 'dart:async';
+
+import '../../widgets/master_change_workflow.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../widgets/forex_action.dart';
+
+import '../../widgets/responsive_card_grid.dart';
+import '../../widgets/workspace_action_card.dart';
+
+import '../../widgets/screen_state_view.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../core/app_export.dart';
 import '../../services/auth_service.dart';
-import '../../services/customer_service.dart';
+import '../../models/report_format.dart';
 import '../../services/expense_service.dart';
 import '../../services/inventory_service.dart';
 import '../../services/order_service.dart';
-import '../../services/product_service.dart';
 import '../../services/purchase_service.dart';
 import '../../services/role_service.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../../widgets/custom_bottom_bar.dart';
 import './widgets/kpi_card_widget.dart';
-import './widgets/quick_action_button_widget.dart';
-import './widgets/revenue_chart_widget.dart';
+import '../../widgets/role_workspace_panel.dart';
 import './widgets/sync_status_widget.dart';
+import './widgets/sales_performance_chart.dart';
 
 class MainDashboard extends StatefulWidget {
   const MainDashboard({super.key});
@@ -32,27 +42,27 @@ class _MainDashboardState extends State<MainDashboard>
   String? _error;
   DateTime _lastSyncTime = DateTime.now();
   final ScrollController _scrollController = ScrollController();
+  Timer? _refreshTimer;
 
   List<Map<String, dynamic>> _kpiData = [];
-  List<Map<String, dynamic>> _weeklyRevenue = [];
+  List<Map<String, dynamic>>? _salesEvolution;
+  List<Map<String, dynamic>> _recentCashReceipts = [];
+  bool get _cashierDashboard => RoleService.instance.usesCashierDashboard;
 
-  List<_TabInfo> get _visibleTabs {
-    final role = RoleService.instance.currentRole;
-    if (role == UserRole.salesRep) {
-      return const [
-        _TabInfo(label: 'Tableau de Bord', route: '/main-dashboard'),
-        _TabInfo(label: 'Ventes', route: '/sales-order-processing'),
-        _TabInfo(label: 'Clients', route: '/customer-management'),
+  bool get _salesRepDashboard =>
+      RoleService.instance.hasPermission('orders.assigned') &&
+      !RoleService.instance.hasPermission('sales.backoffice');
+
+  List<_TabInfo> get _visibleTabs => [
+        const _TabInfo(label: 'Tableau de bord', route: '/main-dashboard'),
+        for (final tab in const [
+          _TabInfo(label: 'Inventaire', route: '/inventory-management'),
+          _TabInfo(label: 'Ventes', route: '/sales-order-processing'),
+          _TabInfo(label: 'Clients', route: '/customer-management'),
+          _TabInfo(label: 'Rapports', route: '/reports-analytics'),
+        ])
+          if (RoleService.instance.canAccess(tab.route)) tab,
       ];
-    }
-    return const [
-      _TabInfo(label: 'Tableau de Bord', route: '/main-dashboard'),
-      _TabInfo(label: 'Inventaire', route: '/inventory-management'),
-      _TabInfo(label: 'Ventes', route: '/sales-order-processing'),
-      _TabInfo(label: 'Clients', route: '/customer-management'),
-      _TabInfo(label: 'Rapports', route: '/reports-analytics'),
-    ];
-  }
 
   @override
   void initState() {
@@ -64,11 +74,14 @@ class _MainDashboardState extends State<MainDashboard>
       }
     });
     _loadDashboardData();
-    _autoRefresh();
+    _refreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (mounted && !_isLoading) _refreshData();
+    });
   }
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     _tabController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -81,6 +94,53 @@ class _MainDashboardState extends State<MainDashboard>
     }
   }
 
+  Future<void> _loadCashierDashboard() async {
+    final result =
+        await Supabase.instance.client.rpc('get_cashier_dashboard') as Map;
+    if (!mounted) return;
+    final currencies =
+        List<Map<String, dynamic>>.from(result['currencies'] as List);
+    setState(() {
+      _kpiData = [
+        for (final row in currencies) ...[
+          {
+            'title': 'Encaissements espèces · Aujourd’hui',
+            'value': ReportFormat.money(
+                row['received'] as num, row['currency'] as String),
+            'change': ReportFormat.change(
+                row['received'] as num, row['previous'] as num),
+            'subtitle': 'Comparaison avec hier',
+            'icon': 'payments',
+          },
+          {
+            'title': 'Solde de caisse',
+            'value': ReportFormat.money(
+                row['balance'] as num, row['currency'] as String),
+            'subtitle':
+                'Fond de caisse · ${ReportFormat.money(row['opening'] as num, row['currency'] as String)}',
+            'icon': 'account_balance_wallet',
+          },
+        ],
+        {
+          'title': 'Factures à encaisser',
+          'value': '${result['invoices']}',
+          'icon': 'receipt_long',
+          'route': '/invoice-generation',
+        },
+        {
+          'title': 'Opérations de change du jour',
+          'value': '${result['forex']}',
+          'icon': 'currency_exchange',
+        },
+      ];
+      _recentCashReceipts =
+          List<Map<String, dynamic>>.from(result['recent'] as List);
+      _isLoading = false;
+      _isSyncing = false;
+      _lastSyncTime = DateTime.now();
+    });
+  }
+
   Future<void> _loadDashboardData() async {
     setState(() {
       _isLoading = true;
@@ -88,164 +148,127 @@ class _MainDashboardState extends State<MainDashboard>
     });
 
     try {
-      final role = RoleService.instance.currentRole;
-      final futures = <Future>[
-        OrderService.instance.getOrderStats(),
-        ProductService.instance.getProducts(limit: 1000),
-        CustomerService.instance.getCustomerStats(),
-        InventoryService.instance.getStockSummary(),
-      ];
-
-      final bool isFinanceRole =
-          role == UserRole.comptable || role == UserRole.admin;
-      if (isFinanceRole) {
-        futures.add(ExpenseService.instance.getExpenseStats());
-        futures.add(PurchaseService.instance.getPurchaseStats());
+      if (_cashierDashboard) {
+        await _loadCashierDashboard();
+        return;
       }
-
-      final results = await Future.wait(futures);
-
-      final orderStats = results[0] as Map<String, dynamic>;
-      final products = results[1] as List<Map<String, dynamic>>;
-      final customerStats = results[2] as Map<String, dynamic>;
-      final stockSummary = results[3] as Map<String, dynamic>;
-
-      Map<String, dynamic>? expenseStats;
-      Map<String, dynamic>? purchaseStats;
-      if (isFinanceRole) {
-        expenseStats = results[4] as Map<String, dynamic>;
-        purchaseStats = results[5] as Map<String, dynamic>;
+      if (_salesRepDashboard) {
+        await _loadSalesRepDashboard();
+        return;
       }
-
-      final totalRevenue = orderStats['total_revenue'] as double? ?? 0;
-      final pendingOrders = orderStats['pending'] as int? ?? 0;
-      final lowStockCount = stockSummary['low_stock_count'] as int? ?? 0;
-      final totalCustomers = customerStats['total_customers'] as int? ?? 0;
-      final totalProducts = products.length;
-      final inventoryValue = stockSummary['total_value'] as double? ?? 0;
-
-      final kpis = <Map<String, dynamic>>[
-        {
-          "title": "Chiffre d'Affaires",
-          "value": _formatNumber(totalRevenue),
-          "currency": "CDF",
-          "change": "${orderStats['delivered'] ?? 0} livrées",
-          "isPositive": true,
-          "icon": "trending_up",
-          "route": "/sales-order-processing",
-        },
-        {
-          "title": "Commandes en Attente",
-          "value": "$pendingOrders",
-          "subtitle": "commandes",
-          "change": "${orderStats['total'] ?? 0} total",
-          "isPositive": pendingOrders == 0,
-          "icon": "pending_actions",
-          "route": "/sales-order-processing",
-        },
-      ];
-
-      if (role != UserRole.salesRep) {
-        kpis.add({
-          "title": "Stock Faible",
-          "value": "$lowStockCount",
-          "subtitle": "produits",
-          "change": "$totalProducts total",
-          "isPositive": lowStockCount == 0,
-          "icon": "inventory_2",
-          "route": "/inventory-management",
-        });
-        kpis.add({
-          "title": "Valeur Inventaire",
-          "value": _formatNumber(inventoryValue),
-          "currency": "CDF",
-          "change": "$totalCustomers clients",
-          "isPositive": true,
-          "icon": "payment",
-          "route": "/financial-dashboard",
-        });
-      } else {
-        kpis.add({
-          "title": "Clients",
-          "value": "$totalCustomers",
-          "subtitle": "clients",
-          "change": "",
-          "isPositive": true,
-          "icon": "people",
-          "route": "/customer-management",
-        });
-      }
-
-      if (isFinanceRole && expenseStats != null && purchaseStats != null) {
-        final pendingPayments = expenseStats['approved'] as int? ?? 0;
-        final unpaidPurchases = purchaseStats['unpaid'] as int? ?? 0;
-        kpis.add({
-          "title": "Dépenses à payer",
-          "value": "$pendingPayments",
-          "subtitle": "en attente",
-          "change": "${expenseStats['pending'] ?? 0} à approuver",
-          "isPositive": pendingPayments == 0,
-          "icon": "receipt_long",
-          "route": "/expense-management",
-        });
-        kpis.add({
-          "title": "Achats impayés",
-          "value": "$unpaidPurchases",
-          "subtitle": "achats",
-          "change": "${purchaseStats['total_purchases'] ?? 0} total",
-          "isPositive": unpaidPurchases == 0,
-          "icon": "shopping_cart_checkout",
-          "route": "/purchase-management",
-        });
-      }
-
+      final roles = RoleService.instance;
+      final ordersAllowed = roles.canAccess('/sales-order-processing');
+      final stockAllowed = roles.canAccess('/inventory-management');
+      final (orders, stock, expenses, purchases) = await (
+        ordersAllowed
+            ? OrderService.instance.getOrderStats()
+            : Future.value(<String, dynamic>{}),
+        stockAllowed
+            ? InventoryService.instance.getStockSummary()
+            : Future.value(<String, dynamic>{}),
+        roles.canApproveExpenses
+            ? ExpenseService.instance.getExpenseStats()
+            : Future.value(<String, dynamic>{}),
+        roles.hasPermission('purchases.manage') ||
+                roles.hasPermission('purchases.settle')
+            ? PurchaseService.instance.getPurchaseStats()
+            : Future.value(<String, dynamic>{}),
+      ).wait;
+      if (!mounted) return;
+      final totals = orders['totals_by_currency'] as Map<String, num>? ?? {};
       setState(() {
-        _kpiData = kpis;
-
-        _weeklyRevenue = [
-          {"day": "Lun", "amount": (totalRevenue * 0.12).round()},
-          {"day": "Mar", "amount": (totalRevenue * 0.14).round()},
-          {"day": "Mer", "amount": (totalRevenue * 0.13).round()},
-          {"day": "Jeu", "amount": (totalRevenue * 0.16).round()},
-          {"day": "Ven", "amount": (totalRevenue * 0.18).round()},
-          {"day": "Sam", "amount": (totalRevenue * 0.15).round()},
-          {"day": "Dim", "amount": (totalRevenue * 0.12).round()},
+        _kpiData = [
+          for (final total in totals.entries)
+            {
+              'title': 'Commandes · ${total.key}',
+              'value': ReportFormat.money(total.value, total.key),
+              'icon': 'trending_up',
+              'route': '/sales-order-processing'
+            },
+          if (ordersAllowed)
+            {
+              'title': 'Commandes en attente',
+              'value': '${orders['pending']}',
+              'icon': 'pending_actions',
+              'route': '/sales-order-processing'
+            },
+          if (stockAllowed)
+            {
+              'title': 'Stock faible',
+              'value': '${stock['low_stock_count'] ?? 0}',
+              'icon': 'inventory_2',
+              'route': '/inventory-management'
+            },
+          if (expenses.isNotEmpty)
+            {
+              'title': 'Dépenses à approuver',
+              'value': '${expenses['pending'] ?? 0}',
+              'icon': 'receipt_long',
+              'route': '/expenses'
+            },
+          if (purchases.isNotEmpty && roles.canAccess('/purchases'))
+            {
+              'title': 'Achats impayés',
+              'value': '${purchases['unpaid'] ?? 0}',
+              'icon': 'shopping_cart_checkout',
+              'route': '/purchases'
+            },
         ];
-
         _isLoading = false;
         _isSyncing = false;
         _lastSyncTime = DateTime.now();
       });
-    } catch (e) {
+    } catch (_) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
         _isSyncing = false;
-        _error = e.toString();
+        _error = 'Le tableau de bord n’a pas pu être chargé.';
       });
     }
   }
 
-  String _formatNumber(double value) {
-    if (value >= 1000000) {
-      return '${(value / 1000000).toStringAsFixed(1)}M';
-    } else if (value >= 1000) {
-      return '${(value / 1000).toStringAsFixed(0)} ${(value % 1000).toInt().toString().padLeft(3, '0')}';
-    }
-    return value.toStringAsFixed(0);
+  Future<void> _loadSalesRepDashboard() async {
+    final report = await OrderService.instance.getSalesRepPerformance();
+    if (!mounted) return;
+    final totals = Map<String, dynamic>.from(report['totals'] as Map);
+    setState(() {
+      _kpiData = [
+        for (final currency in ['CDF', 'USD'])
+          if (currency == 'CDF' || totals.containsKey(currency))
+            {
+              'title': 'Chiffre d’affaires du mois · $currency',
+              'value':
+                  ReportFormat.money(totals[currency] as num? ?? 0, currency),
+              'subtitle': 'Commandes livrées',
+              'icon': 'trending_up',
+              'route': '/sales-order-processing',
+            },
+        {
+          'title': 'Clients actifs',
+          'value': '${report['active_customers']}',
+          'subtitle': 'Dans votre portefeuille',
+          'icon': 'people',
+          'route': '/customer-management',
+        },
+        {
+          'title': 'Commandes en attente',
+          'value': '${report['pending_orders']}',
+          'icon': 'pending_actions',
+          'route': '/sales-order-processing',
+        },
+      ];
+      _salesEvolution =
+          List<Map<String, dynamic>>.from(report['daily'] as List);
+      _lastSyncTime = DateTime.now();
+      _isLoading = false;
+      _isSyncing = false;
+    });
   }
 
   Future<void> _refreshData() async {
     setState(() => _isSyncing = true);
     await _loadDashboardData();
-  }
-
-  void _autoRefresh() {
-    Future.delayed(const Duration(minutes: 5), () {
-      if (mounted) {
-        _refreshData();
-        _autoRefresh();
-      }
-    });
   }
 
   Future<void> _handleLogout() async {
@@ -283,69 +306,6 @@ class _MainDashboardState extends State<MainDashboard>
     }
   }
 
-  void _showContextMenu(BuildContext context, Map<String, dynamic> kpi) {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (context) {
-        final theme = Theme.of(context);
-        return Container(
-          padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 3.h),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: CustomIconWidget(
-                  iconName: 'visibility',
-                  color: theme.colorScheme.primary,
-                  size: 24,
-                ),
-                title:
-                    Text('Voir les Détails', style: theme.textTheme.bodyLarge),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.pushNamed(context, kpi["route"]);
-                },
-              ),
-              ListTile(
-                leading: CustomIconWidget(
-                  iconName: 'file_download',
-                  color: theme.colorScheme.primary,
-                  size: 24,
-                ),
-                title: Text('Exporter les Données',
-                    style: theme.textTheme.bodyLarge),
-                onTap: () {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Exportation en cours...')),
-                  );
-                },
-              ),
-              ListTile(
-                leading: CustomIconWidget(
-                  iconName: 'notifications_active',
-                  color: theme.colorScheme.primary,
-                  size: 24,
-                ),
-                title: Text('Définir une Alerte',
-                    style: theme.textTheme.bodyLarge),
-                onTap: () {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Alerte configurée')),
-                  );
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -353,12 +313,20 @@ class _MainDashboardState extends State<MainDashboard>
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: CustomAppBar(
-        title: 'Tableau de Bord',
+        title: _cashierDashboard ? 'Caisse' : 'Tableau de bord',
+        root: true,
         variant: CustomAppBarVariant.sync,
-        showSyncStatus: true,
+        showSyncStatus: false,
         isSyncing: _isSyncing,
         lastSyncTime: _lastSyncTime,
         actions: [
+          if (MasterChanges.canReview)
+            IconButton(
+                icon: const Icon(Icons.fact_check_outlined),
+                tooltip: 'Demandes de modification',
+                onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    builder: (_) => const MasterChangeReviewTile())),
           IconButton(
             icon: CustomIconWidget(
               iconName: 'notifications',
@@ -388,38 +356,7 @@ class _MainDashboardState extends State<MainDashboard>
         ],
       ),
       body: _buildBody(theme),
-      floatingActionButton: Column(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          QuickActionButtonWidget(
-            icon: 'add_shopping_cart',
-            label: 'Nouvelle Vente',
-            onPressed: () =>
-                Navigator.pushNamed(context, '/sales-order-processing'),
-          ),
-          SizedBox(height: 2.h),
-          QuickActionButtonWidget(
-            icon: 'qr_code_scanner',
-            label: 'Scanner Produit',
-            onPressed: () => Navigator.pushNamed(context, '/barcode-scanner'),
-          ),
-          SizedBox(height: 2.h),
-          QuickActionButtonWidget(
-            icon: 'person_add',
-            label: 'Ajouter Client',
-            onPressed: () =>
-                Navigator.pushNamed(context, '/customer-management'),
-          ),
-        ],
-      ),
-      bottomNavigationBar: CustomBottomBar(
-        currentIndex: 0,
-        onTap: (index) {
-          if (index != 0) {
-            _tabController.animateTo(index);
-          }
-        },
-      ),
+      bottomNavigationBar: const CustomBottomBar(currentIndex: 0),
     );
   }
 
@@ -429,33 +366,16 @@ class _MainDashboardState extends State<MainDashboard>
     }
 
     if (_error != null && _kpiData.isEmpty) {
-      return Center(
+      return SingleChildScrollView(
         child: Padding(
           padding: EdgeInsets.all(4.w),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              CustomIconWidget(
-                iconName: 'error_outline',
-                color: theme.colorScheme.error,
-                size: 48,
-              ),
-              SizedBox(height: 2.h),
-              Text(
-                'Erreur de chargement',
-                style: theme.textTheme.titleMedium,
-              ),
-              SizedBox(height: 1.h),
-              Text(
-                _error!,
-                style: theme.textTheme.bodyMedium,
-                textAlign: TextAlign.center,
-              ),
-              SizedBox(height: 3.h),
-              ElevatedButton.icon(
-                onPressed: _refreshData,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Réessayer'),
+              const RoleWorkspacePanel(),
+              ScreenStateView.error(
+                message: 'Le tableau de bord n’a pas pu être chargé.',
+                onAction: _refreshData,
               ),
             ],
           ),
@@ -469,6 +389,14 @@ class _MainDashboardState extends State<MainDashboard>
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          SliverPadding(
+            padding:
+                const EdgeInsets.symmetric(horizontal: AppTheme.spaceLarge),
+            sliver: SliverToBoxAdapter(
+                child: _cashierDashboard
+                    ? _buildCashierActions(theme)
+                    : const RoleWorkspacePanel()),
+          ),
           SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -478,17 +406,19 @@ class _MainDashboardState extends State<MainDashboard>
                   lastSyncTime: _lastSyncTime,
                 ),
                 SizedBox(height: 2.h),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 4.w),
-                  child: TabBar(
-                    controller: _tabController,
-                    isScrollable: true,
-                    labelColor: theme.colorScheme.primary,
-                    unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
-                    indicatorColor: theme.colorScheme.primary,
-                    tabs: _visibleTabs.map((t) => Tab(text: t.label)).toList(),
+                if (!_cashierDashboard)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4.w),
+                    child: TabBar(
+                      controller: _tabController,
+                      isScrollable: true,
+                      labelColor: theme.colorScheme.primary,
+                      unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
+                      indicatorColor: theme.colorScheme.primary,
+                      tabs:
+                          _visibleTabs.map((t) => Tab(text: t.label)).toList(),
+                    ),
                   ),
-                ),
                 SizedBox(height: 2.h),
                 if (RoleService.instance.currentRole == UserRole.admin) ...[
                   _buildAdministrationSection(theme),
@@ -498,53 +428,123 @@ class _MainDashboardState extends State<MainDashboard>
             ),
           ),
           SliverPadding(
-            padding: EdgeInsets.symmetric(horizontal: 4.w),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  final kpi = _kpiData[index];
-                  return Padding(
-                    padding: EdgeInsets.only(bottom: 2.h),
-                    child: GestureDetector(
-                      onLongPress: () => _showContextMenu(context, kpi),
-                      child: KpiCardWidget(
-                        title: kpi["title"],
-                        value: kpi["value"],
-                        currency: kpi["currency"],
-                        subtitle: kpi["subtitle"],
-                        change: kpi["change"],
-                        isPositive: kpi["isPositive"],
-                        icon: kpi["icon"],
-                        onTap: () => Navigator.pushNamed(context, kpi["route"]),
-                      ),
+            padding:
+                const EdgeInsets.symmetric(horizontal: AppTheme.spaceLarge),
+            sliver: SliverToBoxAdapter(
+              child: ResponsiveCardGrid(
+                minColumnWidth: 154,
+                children: [
+                  for (final kpi in _kpiData)
+                    KpiCardWidget(
+                      title: kpi['title'],
+                      value: kpi['value'],
+                      currency: kpi['currency'],
+                      subtitle: kpi['subtitle'],
+                      change: kpi['change'] as String? ?? '',
+                      isPositive:
+                          (kpi['change'] as String?)?.startsWith('+') ?? false,
+                      icon: kpi['icon'],
+                      onTap: kpi['route'] is String
+                          ? () => Navigator.pushNamed(
+                              context, kpi['route'] as String)
+                          : null,
                     ),
-                  );
-                },
-                childCount: _kpiData.length,
+                ],
               ),
             ),
           ),
-          if (_weeklyRevenue.isNotEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
-                child: RevenueChartWidget(weeklyData: _weeklyRevenue),
-              ),
+          if (_cashierDashboard)
+            SliverPadding(
+              padding: const EdgeInsets.all(AppTheme.spaceLarge),
+              sliver: SliverToBoxAdapter(child: _buildRecentReceipts(theme)),
             ),
-          SliverToBoxAdapter(child: SizedBox(height: 10.h)),
+          if (_salesEvolution case final daily?)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              sliver: SliverToBoxAdapter(
+                  child: SalesPerformanceChart(daily: daily)),
+            ),
+          SliverToBoxAdapter(
+            child: SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom),
+          ),
         ],
       ),
     );
   }
 
+  Widget _buildCashierActions(ThemeData theme) {
+    final roles = RoleService.instance;
+    const actions = [
+      (
+        'Nouvelle vente',
+        '/sales-order-processing',
+        Icons.shopping_cart_outlined
+      ),
+      (
+        'Factures et encaissements',
+        '/invoice-generation',
+        Icons.receipt_long_outlined
+      ),
+      ('Clients', '/customer-management', Icons.people_outline),
+      ('Catalogue', '/product-catalog', Icons.list_alt_outlined),
+      ('Demander une dépense', '/expenses', Icons.payments_outlined),
+      ('Stock', '/inventory-management', Icons.warehouse_outlined),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Espace de travail', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        ResponsiveCardGrid(children: [
+          for (final (title, route, icon) in actions)
+            if (roles.canAccess(route))
+              WorkspaceActionCard(
+                label: title,
+                icon: Icon(icon),
+                onPressed: () => Navigator.pushNamed(context, route),
+              ),
+          if (roles.hasPermission('fx.counter'))
+            WorkspaceActionCard(
+              label: 'Change et billetage',
+              icon: const Icon(Icons.currency_exchange),
+              onPressed: () async {
+                if (await showCashExchangeDialog(context) == true && mounted) {
+                  await _refreshData();
+                }
+              },
+            ),
+        ]),
+      ],
+    );
+  }
+
+  Widget _buildRecentReceipts(ThemeData theme) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Derniers encaissements espèces',
+              style: theme.textTheme.titleMedium),
+          if (_recentCashReceipts.isEmpty)
+            const ListTile(
+                title: Text('Aucun encaissement enregistré sur ce site.')),
+          for (final row in _recentCashReceipts)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(row['name'] as String),
+              subtitle: Text(ReportFormat.date(row['created_at'])),
+              trailing: Text(ReportFormat.money(
+                  row['amount'] as num, row['currency'] as String)),
+            ),
+        ],
+      );
+
   Widget _buildAdministrationSection(ThemeData theme) {
     final items = [
-      _AdminItem('Dashboard admin', 'dashboard', '/admin-dashboard'),
-      _AdminItem('Assistant IA', 'auto_awesome', '/ai-assistant'),
+      _AdminItem('Rapports administrateur', 'dashboard', '/admin-dashboard'),
+      _AdminItem('Mariel', 'auto_awesome', '/ai-assistant'),
       _AdminItem('Audit', 'history', '/audit-log'),
       _AdminItem('Sécurité', 'security', '/security-dashboard'),
       _AdminItem('Alertes', 'warning', '/security-alert-center'),
-      _AdminItem('Automations', 'rule', '/automation-rules-manager'),
+      _AdminItem('Automatisations', 'rule', '/automation-rules-manager'),
       _AdminItem('Incidents', 'report_problem', '/incident-management-center'),
       _AdminItem('Utilisateurs', 'manage_accounts', '/user-role-management'),
     ];
@@ -561,20 +561,19 @@ class _MainDashboardState extends State<MainDashboard>
             ),
           ),
           SizedBox(height: 1.h),
-          Wrap(
-            spacing: 2.w,
-            runSpacing: 1.h,
-            children: items.map((item) {
-              return ActionChip(
-                avatar: CustomIconWidget(
-                  iconName: item.icon,
-                  color: theme.colorScheme.primary,
-                  size: 18,
+          ResponsiveCardGrid(
+            children: [
+              for (final item in items)
+                WorkspaceActionCard(
+                  icon: CustomIconWidget(
+                    iconName: item.icon,
+                    color: theme.colorScheme.primary,
+                    size: 22,
+                  ),
+                  label: item.label,
+                  onPressed: () => Navigator.pushNamed(context, item.route),
                 ),
-                label: Text(item.label),
-                onPressed: () => Navigator.pushNamed(context, item.route),
-              );
-            }).toList(),
+            ],
           ),
         ],
       ),

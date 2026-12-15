@@ -1,0 +1,243 @@
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../core/request_id.dart';
+import '../../widgets/screen_state_view.dart';
+import '../../widgets/session_account_action.dart';
+
+class RestaurantWorkflowScreen extends StatefulWidget {
+  const RestaurantWorkflowScreen({super.key, required this.kitchen});
+
+  final bool kitchen;
+
+  @override
+  State<RestaurantWorkflowScreen> createState() =>
+      _RestaurantWorkflowScreenState();
+}
+
+class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
+  final _client = Supabase.instance.client;
+  late Future<Map<String, dynamic>> _data = _load();
+  bool _busy = false;
+
+  Future<Map<String, dynamic>> _load() async => Map<String, dynamic>.from(
+        await _client.rpc('get_restaurant_workflow',
+            params: {'p_screen': widget.kitchen ? 'kds' : 'pos'}) as Map,
+      );
+
+  void _reload() => setState(() => _data = _load());
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+      if (mounted) _reload();
+    } catch (error) {
+      if (mounted) {
+        final code = error is PostgrestException ? error.code : null;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(
+          switch (code) {
+            '42501' => 'Vous n’avez pas accès à ce ticket.',
+            'P4302' => 'Le stock des intrants est insuffisant.',
+            'P4303' => 'Le coût des intrants doit être rapproché.',
+            'P4304' => 'Le statut du ticket a changé. Actualisez la liste.',
+            _ =>
+              'L’action n’a pas pu être confirmée. Actualisez avant de réessayer.',
+          },
+        )));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _newTicket(List<dynamic> recipes, List<dynamic> kitchens) async {
+    final form = GlobalKey<FormState>();
+    final requestId = newRequestId();
+    String? recipe;
+    String? kitchen;
+    String table = '';
+    int quantity = 1;
+
+    DropdownButtonFormField<String> choice(
+      String label,
+      List<dynamic> rows,
+      ValueChanged<String?> onChanged,
+    ) =>
+        DropdownButtonFormField<String>(
+          isExpanded: true,
+          decoration: InputDecoration(labelText: label),
+          validator: (value) => value == null ? 'Sélection requise.' : null,
+          items: [
+            for (final row in rows)
+              DropdownMenuItem(
+                  value: row['id'] as String,
+                  child: Text(row['name'] as String)),
+          ],
+          onChanged: onChanged,
+        );
+
+    final payload = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: const Text('Nouveau ticket'),
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              choice('Plat', recipes, (value) => recipe = value),
+              choice('Cuisine', kitchens, (value) => kitchen = value),
+              TextFormField(
+                maxLength: 40,
+                decoration:
+                    const InputDecoration(labelText: 'Table', counterText: ''),
+                validator: (value) => value?.trim().isNotEmpty == true
+                    ? null
+                    : 'Indiquez la table.',
+                onSaved: (value) => table = value!.trim(),
+              ),
+              TextFormField(
+                initialValue: '1',
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Nombre de plats'),
+                validator: (value) {
+                  final parsed = int.tryParse(value?.trim() ?? '');
+                  return parsed != null && parsed > 0 && parsed <= 2147483647
+                      ? null
+                      : 'Saisissez une quantité positive.';
+                },
+                onSaved: (value) => quantity = int.parse(value!.trim()),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Annuler')),
+          FilledButton(
+            onPressed: () {
+              if (!form.currentState!.validate()) return;
+              form.currentState!.save();
+              Navigator.pop(dialog, {
+                'p_request_id': requestId,
+                'p_recipe_id': recipe,
+                'p_warehouse_id': kitchen,
+                'p_quantity': quantity,
+                'p_table_label': table,
+              });
+            },
+            child: const Text('Envoyer en cuisine'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || payload == null) return;
+    await _run(
+        () async => _client.rpc('send_restaurant_ticket', params: payload));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: Text(
+              widget.kitchen ? 'Préparation cuisine' : 'Service restaurant'),
+          actions: [
+            IconButton(
+                tooltip: 'Actualiser',
+                onPressed: _busy ? null : _reload,
+                icon: const Icon(Icons.refresh)),
+            const SessionAccountAction(),
+          ],
+        ),
+        body: SafeArea(
+          child: FutureBuilder<Map<String, dynamic>>(
+            future: _data,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (!snapshot.hasData) {
+                return ScreenStateView.error(
+                    message: 'Impossible de charger les tickets.',
+                    onAction: _reload);
+              }
+              final data = snapshot.data!;
+              final recipes = data['recipes'] as List? ?? [];
+              final kitchens = data['kitchens'] as List? ?? [];
+              final tickets = data['tickets'] as List? ?? [];
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (!widget.kitchen)
+                    FilledButton.icon(
+                      onPressed: _busy || recipes.isEmpty || kitchens.isEmpty
+                          ? null
+                          : () => _newTicket(recipes, kitchens),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Nouveau ticket'),
+                    ),
+                  if (!widget.kitchen && (recipes.isEmpty || kitchens.isEmpty))
+                    const ListTile(
+                        title: Text(
+                            'Une cuisine active sur votre site et une recette sont nécessaires.')),
+                  if (tickets.isEmpty)
+                    const ListTile(
+                        leading: Icon(Icons.receipt_long_outlined),
+                        title: Text('Aucun ticket en cours.')),
+                  for (final ticket in tickets) _ticket(ticket as Map),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+  Widget _ticket(Map ticket) {
+    final status = ticket['status'];
+    final label = switch (status) {
+      'ordered' => 'En attente',
+      'preparing' => 'En préparation',
+      'prepared' => 'Prêt',
+      _ => 'En cours',
+    };
+    final action = switch ((widget.kitchen, status)) {
+      (true, 'ordered') => ('prepare', 'Commencer la préparation'),
+      (true, 'preparing') => ('ready', 'Marquer prêt'),
+      (false, 'ordered') => ('cancel', 'Annuler le ticket'),
+      (false, 'prepared') => ('serve', 'Marquer servi'),
+      _ => null,
+    };
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Table ${ticket['table_label'] ?? '—'}',
+                style: Theme.of(context).textTheme.headlineSmall),
+            Text("${ticket['quantity']} × ${ticket['dish']} · $label"),
+            Text(ticket['kitchen'] as String),
+            if (action != null) ...[
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _busy
+                    ? null
+                    : () => _run(() async => _client.rpc(
+                          'transition_restaurant_ticket',
+                          params: {'p_id': ticket['id'], 'p_action': action.$1},
+                        )),
+                child: Text(action.$2),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
