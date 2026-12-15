@@ -105,8 +105,8 @@ WHERE id='30000000-0000-0000-0000-000000000001';
 
 INSERT INTO public.purchase_items (id, purchase_id, product_id, quantity, unit_cost, total_cost)
 VALUES ('82000000-0000-0000-0000-000000000001','81000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',1,60,60);
-INSERT INTO public.expenses (id, category, description, amount, expense_date, created_by, requested_by)
-VALUES ('83000000-0000-0000-0000-000000000001','test','Test expense',10,CURRENT_DATE,'10000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000005');
+INSERT INTO public.expenses (id, category, description, amount, expense_date, created_by, requested_by, warehouse_id, status)
+VALUES ('83000000-0000-0000-0000-000000000001','test','Test expense',10,CURRENT_DATE,'10000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000005','40000000-0000-0000-0000-000000000001','pending_payment');
 INSERT INTO public.document_attachments (
     id, entity_type, entity_id, file_name, file_path, file_size, mime_type, uploaded_by
 )
@@ -287,7 +287,7 @@ SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004'
 SET LOCAL ROLE authenticated;
 SELECT ok((SELECT count(*) FROM public.invoices) >= 2,'accounting reads invoices');
 SELECT ok((SELECT count(*) FROM public.payments) >= 2,'accounting reads payments');
-SELECT ok((SELECT count(*) FROM public.expenses) >= 1,'accounting reads expenses');
+SELECT ok(EXISTS(SELECT 1 FROM public.expenses WHERE id='83000000-0000-0000-0000-000000000001'),'accounting reads fixture expense');
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',true);
 SET LOCAL ROLE authenticated;
