@@ -252,6 +252,9 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                       Icons.shopping_bag_outlined),
                   _kpi('Trésorerie nette de la période', 'netCashFlow',
                       Icons.swap_vert),
+                  if (_currency == 'CDF')
+                    _kpi('Marge de change au guichet', 'counterForexSpreadCdf',
+                        Icons.currency_exchange),
                   _kpi('Marge brute', 'profitMargin', Icons.trending_up,
                       percentage: true),
                   _kpi('Marge nette', 'netMargin',

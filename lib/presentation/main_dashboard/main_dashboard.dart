@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../widgets/forex_action.dart';
+import '../../widgets/forex_review.dart';
 
 import '../../widgets/responsive_card_grid.dart';
 import '../../widgets/workspace_action_card.dart';
@@ -372,7 +373,7 @@ class _MainDashboardState extends State<MainDashboard>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const RoleWorkspacePanel(),
+              RoleWorkspacePanel(additionalCards: _forexReviewCards()),
               ScreenStateView.error(
                 message: 'Le tableau de bord n’a pas pu être chargé.',
                 onAction: _refreshData,
@@ -395,7 +396,7 @@ class _MainDashboardState extends State<MainDashboard>
             sliver: SliverToBoxAdapter(
                 child: _cashierDashboard
                     ? _buildCashierActions(theme)
-                    : const RoleWorkspacePanel()),
+                    : RoleWorkspacePanel(additionalCards: _forexReviewCards())),
           ),
           SliverToBoxAdapter(
             child: Column(
@@ -472,6 +473,18 @@ class _MainDashboardState extends State<MainDashboard>
     );
   }
 
+  List<Widget> _forexReviewCards() => [
+        if (RoleService.instance.hasPermission('fx.rates.manage'))
+          WorkspaceActionCard(
+            label: 'Demandes de change',
+            icon: const Icon(Icons.fact_check_outlined),
+            onPressed: () async {
+              await openForexReview(context);
+              if (mounted) await _refreshData();
+            },
+          ),
+      ];
+
   Widget _buildCashierActions(ThemeData theme) {
     final roles = RoleService.instance;
     const actions = [
@@ -503,6 +516,7 @@ class _MainDashboardState extends State<MainDashboard>
                 icon: Icon(icon),
                 onPressed: () => Navigator.pushNamed(context, route),
               ),
+          ..._forexReviewCards(),
           if (roles.hasPermission('fx.counter'))
             WorkspaceActionCard(
               label: 'Change et billetage',

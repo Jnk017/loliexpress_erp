@@ -9,6 +9,7 @@ import '../../services/admin_report_service.dart';
 import '../../models/report_format.dart';
 import '../../models/report_period.dart';
 import '../../widgets/forex_action.dart';
+import '../../widgets/forex_review.dart';
 import '../../services/currency_service.dart';
 import '../../services/role_service.dart';
 import '../../widgets/custom_bottom_bar.dart';
@@ -292,6 +293,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         busy || _editingRate ? null : () => _editRate(rate),
                     icon: const Icon(Icons.currency_exchange),
                     label: const Text('Fixer le taux'),
+                  ),
+                if (RoleService.instance.hasPermission('fx.rates.manage'))
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await openForexReview(context);
+                      if (mounted) await _refresh();
+                    },
+                    icon: const Icon(Icons.fact_check_outlined),
+                    label: const Text('Demandes de change'),
                   ),
                 if (RoleService.instance.hasPermission('fx.rates.manage'))
                   FilledButton.icon(
