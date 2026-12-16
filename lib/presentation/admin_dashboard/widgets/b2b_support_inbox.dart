@@ -9,7 +9,9 @@ class B2bSupportInboxAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!RoleService.instance.hasPermission('documents.admin')) {
+    final roles = RoleService.instance;
+    if (!roles.hasPermission('documents.admin') &&
+        !roles.hasPermission('support.manage')) {
       return const SizedBox.shrink();
     }
     return WorkspaceActionCard(
