@@ -59,7 +59,14 @@ class CategoryFilterWidget extends StatelessWidget {
                   ),
                   SizedBox(width: 1.w),
                   Text(
-                    category,
+                    const {
+                          'All': 'Tout',
+                          'Orders': 'Commandes',
+                          'Inventory': 'Stock',
+                          'Payments': 'Paiements',
+                          'System': 'Système',
+                        }[category] ??
+                        category,
                     style: TextStyle(
                       fontWeight:
                           isSelected ? FontWeight.w600 : FontWeight.w500,

@@ -12,7 +12,8 @@ class NotificationSettingsWidget extends StatefulWidget {
       _NotificationSettingsWidgetState();
 }
 
-class _NotificationSettingsWidgetState extends State<NotificationSettingsWidget> {
+class _NotificationSettingsWidgetState
+    extends State<NotificationSettingsWidget> {
   Set<String>? _hiddenTypes;
   bool _busy = true;
   String? _error;
@@ -76,7 +77,7 @@ class _NotificationSettingsWidgetState extends State<NotificationSettingsWidget>
             if (hiddenTypes == null && !_busy)
               TextButton(onPressed: _load, child: const Text('Réessayer')),
             if (hiddenTypes != null) ...[
-              for (final type in NotificationService.centerTypes.entries)
+              for (final type in widget.service.allowedCenterTypes.entries)
                 CheckboxListTile(
                   title: Text(type.value),
                   value: !hiddenTypes.contains(type.key),

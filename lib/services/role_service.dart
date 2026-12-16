@@ -31,7 +31,11 @@ class RoleService {
       'orders.assigned',
       'finance.reports'
     ],
+    '/audit-log': ['audit.read'],
+    '/security-dashboard': ['security.admin'],
+    '/user-role-management': ['users.manage_roles'],
     '/customer-management': [
+      'customers.accounting',
       'customers.full',
       'customers.assigned',
       'customers.manage'

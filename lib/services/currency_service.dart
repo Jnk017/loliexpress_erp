@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'role_service.dart';
 
 class CurrencyService {
   static CurrencyService? _instance;
@@ -46,6 +47,12 @@ class CurrencyService {
         seller < buyer ||
         seller >= 1e12) {
       throw ArgumentError('Taux acheteur et vendeur invalides');
+    }
+    if (RoleService.instance.hasPermission('fx.rates.set') &&
+        !RoleService.instance.hasPermission('fx.rates.manage')) {
+      await Supabase.instance.client.rpc('set_accounting_exchange_quote',
+          params: {'p_buyer': buyer, 'p_seller': seller});
+      return;
     }
     await Supabase.instance.client.from('exchange_rates').upsert({
       'currency_pair': 'USD/CDF',

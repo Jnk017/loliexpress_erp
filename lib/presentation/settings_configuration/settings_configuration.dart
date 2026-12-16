@@ -133,7 +133,7 @@ class _SettingsConfigurationScreenState
                 onTap: () => _showCurrencyDialog(),
                 trailing: Icon(Icons.arrow_forward_ios, size: 16.sp),
               ),
-              if (_userRole == 'admin')
+              if (RoleService.instance.hasPermission('users.manage_roles'))
                 SettingsItemWidget(
                   icon: Icons.auto_awesome_outlined,
                   title: 'Mariel',
@@ -383,7 +383,10 @@ class _SettingsConfigurationScreenState
   Future<void> _editCompanySettings(
       String title, Map<String, String> fields) async {
     final settings = _companySettings;
-    if (settings == null || _userRole != 'admin') return;
+    if (settings == null ||
+        !RoleService.instance.hasPermission('settings.manage')) {
+      return;
+    }
     final input = await _requestFields(title, fields, settings);
     if (!mounted || input == null) return;
     final patch = <String, dynamic>{...input};
@@ -408,7 +411,10 @@ class _SettingsConfigurationScreenState
   }
 
   Future<void> _showCurrencyDialog() async {
-    if (_companySettings == null || _userRole != 'admin') return;
+    if (_companySettings == null ||
+        !RoleService.instance.hasPermission('settings.manage')) {
+      return;
+    }
     final currency = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(

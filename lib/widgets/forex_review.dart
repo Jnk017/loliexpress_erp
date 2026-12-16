@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-Future<void> openForexReview(BuildContext context) => Navigator.of(context)
-    .push<void>(MaterialPageRoute(builder: (_) => const ForexReview()));
+Future<void> openForexReview(BuildContext context, {bool readOnly = false}) =>
+    Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => ForexReview(readOnly: readOnly)));
 
 class ForexReview extends StatefulWidget {
-  const ForexReview({super.key});
+  const ForexReview({super.key, this.readOnly = false});
+
+  final bool readOnly;
 
   @override
   State<ForexReview> createState() => _ForexReviewState();
@@ -95,7 +98,9 @@ class _ForexReviewState extends State<ForexReview> {
                                 '${_money.format(row['cdf_amount'])} CDF\n'
                                 'Taux · ${_money.format(row['rate'])} CDF/USD'),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: _reviewing ? null : () => _review(row),
+                        onTap: widget.readOnly || _reviewing
+                            ? null
+                            : () => _review(row),
                       ),
                     ),
                 ],

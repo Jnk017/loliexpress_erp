@@ -153,22 +153,21 @@ class _DocumentsTabWidgetState extends State<DocumentsTabWidget> {
                   labelText: 'Rechercher par référence',
                   prefixIcon: Icon(Icons.search))),
         ),
-        SizedBox(
-            height: 48,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [
-                for (final entry in _filters.entries)
-                  Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
-                          label: Text(entry.value),
-                          selected: _filter == entry.key,
-                          onSelected: (_) =>
-                              setState(() => _filter = entry.key))),
-              ],
-            )),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 2,
+            children: [
+              for (final entry in _filters.entries)
+                FilterChip(
+                  label: Text(entry.value),
+                  selected: _filter == entry.key,
+                  onSelected: (_) => setState(() => _filter = entry.key),
+                ),
+            ],
+          ),
+        ),
         Expanded(
             child: FutureBuilder<List<Map<String, dynamic>>>(
           future: _documents,

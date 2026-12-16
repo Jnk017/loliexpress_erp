@@ -1,3 +1,4 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/stock_packaging.dart';
 import 'package:flutter/services.dart';
 import '../../theme/app_theme.dart';
@@ -48,15 +49,26 @@ class _InventoryManagementState extends State<InventoryManagement>
 
   Future<void> _loadWarehouses() async {
     try {
-      final rows = await _inventory.getAccessibleWarehouses();
+      var rows = await _inventory.getAccessibleWarehouses();
+      final roles = RoleService.instance;
+      if (roles.currentRole == UserRole.warehouseStaff &&
+          !roles.hasPermission('warehouses.manage')) {
+        final assigned =
+            await Supabase.instance.client.rpc('assigned_warehouse');
+        if (assigned is String) {
+          rows = rows.where((row) => row['id'] == assigned).toList();
+        }
+      }
+
       if (!mounted) return;
       setState(() {
         _locations = {
-          _allWarehouses: 'Tous les entrepôts',
+          if (rows.length != 1) _allWarehouses: 'Tous les entrepôts',
           for (final row in rows) row['id'] as String: row['name'] as String,
         };
         if (!_locations.containsKey(_warehouseId)) {
-          _warehouseId = _allWarehouses;
+          _warehouseId =
+              rows.length == 1 ? rows.single['id'] as String : _allWarehouses;
         }
       });
     } catch (_) {
@@ -73,7 +85,8 @@ class _InventoryManagementState extends State<InventoryManagement>
     try {
       await _loadWarehouses();
       if (!mounted) return;
-      if (_locations.length == 1) {
+      final sourceCount = _locations.keys.where((id) => id.isNotEmpty).length;
+      if (sourceCount == 0) {
         _stockMessage('Créez ou activez un entrepôt avant de gérer le stock.');
         return;
       }
@@ -102,7 +115,7 @@ class _InventoryManagementState extends State<InventoryManagement>
       Map<String, dynamic>? selected;
       String? source = _warehouseId.isEmpty ? null : _warehouseId;
       String? destination;
-      if (source == null && _locations.length == 2) {
+      if (source == null && sourceCount == 1) {
         source = _locations.keys.firstWhere((id) => id.isNotEmpty);
       }
       String? unit;
@@ -143,7 +156,7 @@ class _InventoryManagementState extends State<InventoryManagement>
                               DropdownMenuItem(
                                   value: entry.key, child: Text(entry.value)),
                         ],
-                        onChanged: _locations.length == 2
+                        onChanged: sourceCount == 1
                             ? null
                             : (value) => updateDialog(() {
                                   source = value;
@@ -550,7 +563,8 @@ class _InventoryManagementState extends State<InventoryManagement>
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: CustomAppBar(
         title: 'Gestion des Stocks',
-        root: true,
+        root: !Navigator.canPop(context),
+        showBackButton: Navigator.canPop(context),
         variant: CustomAppBarVariant.standard,
       ),
       body: Column(

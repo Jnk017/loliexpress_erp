@@ -151,6 +151,11 @@ class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
                 tooltip: 'Actualiser',
                 onPressed: _busy ? null : _reload,
                 icon: const Icon(Icons.refresh)),
+            IconButton(
+                tooltip: 'Notifications',
+                onPressed: () =>
+                    Navigator.of(context).pushNamed('/notifications-center'),
+                icon: const Icon(Icons.notifications_outlined)),
             const SessionAccountAction(),
           ],
         ),
@@ -186,9 +191,13 @@ class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
                         title: Text(
                             'Une cuisine active sur votre site et une recette sont nécessaires.')),
                   if (tickets.isEmpty)
-                    const ListTile(
-                        leading: Icon(Icons.receipt_long_outlined),
-                        title: Text('Aucun ticket en cours.')),
+                    ListTile(
+                        leading: const Icon(Icons.receipt_long_outlined),
+                        title: const Text('Aucun ticket en cours.'),
+                        subtitle: widget.kitchen
+                            ? const Text(
+                                'Les tickets envoyés en cuisine apparaîtront ici. Une cuisine active est requise.')
+                            : null),
                   for (final ticket in tickets) _ticket(ticket as Map),
                 ],
               );

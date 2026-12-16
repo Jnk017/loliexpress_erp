@@ -5,7 +5,7 @@ import '../../../widgets/custom_icon_widget.dart';
 
 /// Empty state widget for customer management
 class EmptyStateWidget extends StatelessWidget {
-  final VoidCallback onAddCustomer;
+  final VoidCallback? onAddCustomer;
 
   const EmptyStateWidget({
     super.key,
@@ -54,21 +54,22 @@ class EmptyStateWidget extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 32),
-            ElevatedButton.icon(
-              onPressed: onAddCustomer,
-              icon: CustomIconWidget(
-                iconName: 'add',
-                size: 20,
-                color: theme.colorScheme.onPrimary,
-              ),
-              label: const Text('Ajouter un client'),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 16,
+            if (onAddCustomer != null)
+              ElevatedButton.icon(
+                onPressed: onAddCustomer,
+                icon: CustomIconWidget(
+                  iconName: 'add',
+                  size: 20,
+                  color: theme.colorScheme.onPrimary,
+                ),
+                label: const Text('Ajouter un client'),
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 16,
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),

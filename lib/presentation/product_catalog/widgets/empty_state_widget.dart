@@ -7,6 +7,7 @@ import '../../../widgets/custom_icon_widget.dart';
 class EmptyStateWidget extends StatelessWidget {
   final String message;
   final String actionText;
+  final String? subtitle;
   final VoidCallback? onActionPressed;
   final bool showFilterAdjustment;
 
@@ -14,6 +15,7 @@ class EmptyStateWidget extends StatelessWidget {
     super.key,
     required this.message,
     required this.actionText,
+    this.subtitle,
     this.onActionPressed,
     this.showFilterAdjustment = false,
   });
@@ -58,9 +60,10 @@ class EmptyStateWidget extends StatelessWidget {
             SizedBox(height: 1.h),
             // Subtitle
             Text(
-              showFilterAdjustment
-                  ? 'Essayez d\'ajuster vos filtres pour voir plus de résultats'
-                  : 'Commencez par ajouter votre premier produit',
+              subtitle ??
+                  (showFilterAdjustment
+                      ? 'Essayez d\'ajuster vos filtres pour voir plus de résultats'
+                      : 'Commencez par ajouter votre premier produit'),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
               ),

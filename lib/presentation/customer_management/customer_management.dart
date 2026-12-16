@@ -1,3 +1,4 @@
+import '../../services/role_service.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -151,6 +152,12 @@ class _CustomerManagementState extends State<CustomerManagement> {
     if (mounted) await _loadCustomers();
   }
 
+  bool get _canCreateCustomer {
+    final roles = RoleService.instance;
+    return ['customers.full', 'customers.manage', 'customers.assigned']
+        .any(roles.hasPermission);
+  }
+
   Future<void> _showNewCustomerForm() async {
     final customer = await Navigator.of(context).push<Map<String, dynamic>>(
       MaterialPageRoute(builder: (_) => const CustomerForm()),
@@ -241,18 +248,20 @@ class _CustomerManagementState extends State<CustomerManagement> {
           ),
         ],
       ),
-      floatingActionButton:
-          !_isLoading && _errorMessage == null && _filteredCustomers.isNotEmpty
-              ? FloatingActionButton(
-                  onPressed: _showNewCustomerForm,
-                  tooltip: 'Ajouter un client',
-                  child: CustomIconWidget(
-                    iconName: 'add',
-                    size: 24,
-                    color: theme.colorScheme.onPrimary,
-                  ),
-                )
-              : null,
+      floatingActionButton: _canCreateCustomer &&
+              !_isLoading &&
+              _errorMessage == null &&
+              _filteredCustomers.isNotEmpty
+          ? FloatingActionButton(
+              onPressed: _showNewCustomerForm,
+              tooltip: 'Ajouter un client',
+              child: CustomIconWidget(
+                iconName: 'add',
+                size: 24,
+                color: theme.colorScheme.onPrimary,
+              ),
+            )
+          : null,
       bottomNavigationBar: const CustomBottomBar(currentIndex: -1),
     );
   }
@@ -309,7 +318,7 @@ class _CustomerManagementState extends State<CustomerManagement> {
 
     if (_filteredCustomers.isEmpty) {
       return EmptyStateWidget(
-        onAddCustomer: _showNewCustomerForm,
+        onAddCustomer: _canCreateCustomer ? _showNewCustomerForm : null,
       );
     }
 

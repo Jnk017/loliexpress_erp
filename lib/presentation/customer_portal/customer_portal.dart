@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../core/app_export.dart';
-import '../../widgets/custom_bottom_bar.dart';
 import './widgets/account_tab_widget.dart';
 import './widgets/documents_tab_widget.dart';
 import './widgets/orders_tab_widget.dart';
@@ -55,7 +54,6 @@ class _CustomerPortalState extends State<CustomerPortal>
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      bottomNavigationBar: const CustomBottomBar(currentIndex: 1),
       appBar: AppBar(
         backgroundColor: theme.colorScheme.surface,
         elevation: 0,
@@ -78,6 +76,11 @@ class _CustomerPortalState extends State<CustomerPortal>
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.inventory_2_outlined),
+            tooltip: 'Catalogue',
+            onPressed: () => Navigator.pushNamed(context, '/product-catalog'),
+          ),
           const SessionAccountAction(),
           IconButton(
             icon: CustomIconWidget(

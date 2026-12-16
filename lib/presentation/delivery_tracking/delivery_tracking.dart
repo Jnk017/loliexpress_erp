@@ -255,7 +255,7 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
   Widget build(BuildContext context) => Scaffold(
         bottomNavigationBar: const CustomBottomBar(currentIndex: 0),
         appBar: CustomAppBar(
-          title: 'Missions de livraison',
+          title: 'Mes missions',
           actions: [
             IconButton(
                 onPressed: () =>
@@ -303,7 +303,8 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
                           child: ListTile(
                         leading: const Icon(Icons.payments_outlined),
                         title: const Text('Total cash à collecter'),
-                        subtitle: Text(totals.isEmpty
+                        subtitle: Text(!totals.values
+                                .any((amount) => amount is num && amount > 0)
                             ? 'Aucun encaissement attendu'
                             : totals.entries
                                 .map((e) => _money(e.value as num, e.key))
@@ -311,7 +312,12 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
                       ));
                     }
                     if (missions.isEmpty) {
-                      return const ListTile(title: Text('Aucune mission.'));
+                      return const ListTile(
+                        leading: Icon(Icons.local_shipping_outlined),
+                        title: Text('Aucune mission.'),
+                        subtitle:
+                            Text('Vos livraisons assignées apparaîtront ici.'),
+                      );
                     }
                     final mission = missions[index - 1];
                     final order = mission['sales_orders'] as Map;

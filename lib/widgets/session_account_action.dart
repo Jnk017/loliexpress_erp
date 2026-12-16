@@ -9,11 +9,8 @@ class SessionAccountAction extends StatelessWidget {
 
   Future<void> _show(BuildContext context) async {
     final auth = AuthService.instance;
-    final isDriver = RoleService.instance.hasPermission('deliveries.assigned');
-    final details = auth.getUserProfile();
-    final delivery = isDriver
-        ? Supabase.instance.client.rpc('get_my_delivery_profile')
-        : null;
+    final details =
+        Supabase.instance.client.rpc('get_my_session_account_details');
     final logout = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -25,54 +22,46 @@ class SessionAccountAction extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              FutureBuilder<Map<String, dynamic>?>(
+              FutureBuilder<dynamic>(
                 future: details,
-                builder: (_, snapshot) => ListTile(
-                  leading: const Icon(Icons.account_circle_outlined),
-                  title: Text(
-                      snapshot.data?['full_name'] as String? ?? 'Mon profil'),
-                  subtitle: Text(auth.currentUser?.email ?? ''),
-                ),
+                builder: (_, snapshot) {
+                  final data = snapshot.data as Map?;
+                  String value(Object? raw) {
+                    final label =
+                        raw is List ? raw.join(' · ') : raw?.toString().trim();
+                    if (label != null && label.isNotEmpty) return label;
+                    return snapshot.connectionState == ConnectionState.waiting
+                        ? 'Chargement…'
+                        : 'Non renseigné';
+                  }
+
+                  return Column(children: [
+                    ListTile(
+                      leading: const Icon(Icons.account_circle_outlined),
+                      title:
+                          Text(data?['full_name']?.toString() ?? 'Mon profil'),
+                      subtitle: Text(auth.currentUser?.email ?? ''),
+                    ),
+                    for (final (label, icon, key) in const [
+                      ('Téléphone', Icons.phone_outlined, 'phone'),
+                      ('Rôle', Icons.badge_outlined, 'roles'),
+                      ('Entrepôt', Icons.warehouse_outlined, 'warehouses'),
+                      (
+                        'Matricule',
+                        Icons.assignment_ind_outlined,
+                        'employee_code'
+                      ),
+                    ])
+                      ListTile(
+                          leading: Icon(icon),
+                          title: Text(label),
+                          subtitle: Text(value(data?[key]))),
+                    if (snapshot.hasError)
+                      const Text('Détails du profil indisponibles.'),
+                  ]);
+                },
               ),
-              if (isDriver) ...[
-                FutureBuilder<Map<String, dynamic>?>(
-                  future: details,
-                  builder: (_, snapshot) => Column(
-                    children: [
-                      ListTile(
-                          leading: const Icon(Icons.phone_outlined),
-                          title: const Text('Téléphone'),
-                          subtitle: Text(snapshot.data?['phone']?.toString() ??
-                              'Non renseigné')),
-                      const ListTile(
-                          leading: Icon(Icons.badge_outlined),
-                          title: Text('Livreur'),
-                          subtitle: Text('Rôle')),
-                    ],
-                  ),
-                ),
-                FutureBuilder<dynamic>(
-                  future: delivery,
-                  builder: (_, snapshot) {
-                    final data = snapshot.data as Map?;
-                    final missing =
-                        snapshot.connectionState == ConnectionState.waiting
-                            ? 'Chargement…'
-                            : 'Non renseigné';
-                    return Column(children: [
-                      ListTile(
-                          leading: const Icon(Icons.warehouse_outlined),
-                          title: const Text('Entrepôt'),
-                          subtitle: Text(
-                              data?['warehouse_name']?.toString() ?? missing)),
-                      ListTile(
-                          leading: const Icon(Icons.assignment_ind_outlined),
-                          title: const Text('Matricule'),
-                          subtitle: Text(
-                              data?['employee_code']?.toString() ?? missing)),
-                    ]);
-                  },
-                ),
+              if (RoleService.instance.canAccess('/ai-assistant'))
                 TextButton.icon(
                   onPressed: () {
                     Navigator.of(sheet).pop();
@@ -81,7 +70,6 @@ class SessionAccountAction extends StatelessWidget {
                   icon: const Icon(Icons.auto_awesome_outlined),
                   label: const Text('Ouvrir Mariel'),
                 ),
-              ],
               OutlinedButton.icon(
                 onPressed: () => Navigator.of(sheet).pop(true),
                 icon: const Icon(Icons.logout),

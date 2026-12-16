@@ -1,4 +1,5 @@
 import './supabase_service.dart';
+import './role_service.dart';
 
 /// Service for managing notifications and workflow automation
 class NotificationService {
@@ -10,7 +11,43 @@ class NotificationService {
     'payment_received': 'Paiements reçus',
     'overdue_invoice': 'Factures échues',
     'order_delivered': 'Livraisons effectuées',
+    'delivery_assigned': 'Nouvelles livraisons assignées',
   };
+
+  Map<String, String> get allowedCenterTypes {
+    final roles = RoleService.instance;
+    bool allowed(List<String> permissions) =>
+        permissions.any(roles.hasPermission);
+    return {
+      if (allowed(['deliveries.assigned', 'deliveries.manage']))
+        'delivery_assigned': centerTypes['delivery_assigned']!,
+      if (allowed([
+        'sales.pos',
+        'orders.assigned',
+        'sales.backoffice',
+        'customer.portal'
+      ]))
+        'new_order': centerTypes['new_order']!,
+      if (allowed(['stock.read', 'stock.manage']))
+        'low_stock': centerTypes['low_stock']!,
+      if (allowed([
+        'finance.reports',
+        'invoices.manage',
+        'invoices.accounting.read',
+        'customer.portal'
+      ]))
+        for (final key in ['payment_received', 'overdue_invoice'])
+          key: centerTypes[key]!,
+      if (allowed([
+        'deliveries.assigned',
+        'deliveries.manage',
+        'orders.assigned',
+        'sales.backoffice',
+        'customer.portal'
+      ]))
+        'order_delivered': centerTypes['order_delivered']!,
+    };
+  }
 
   Future<Set<String>> loadCenterPreferences() async {
     final user = _client.auth.currentUser;
@@ -57,11 +94,11 @@ class NotificationService {
       final excluded = centerTypes.keys.where(hiddenTypes.contains).toList();
       final visibleQuery = excluded.isEmpty
           ? filteredQuery
-          : filteredQuery.not('notification_type', 'in', "(${excluded.join(',')})");
+          : filteredQuery.not(
+              'notification_type', 'in', "(${excluded.join(',')})");
 
-      final response = await visibleQuery
-          .order('created_at', ascending: false)
-          .limit(limit);
+      final response =
+          await visibleQuery.order('created_at', ascending: false).limit(limit);
 
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
@@ -106,9 +143,14 @@ class NotificationService {
   Future<void> markAsRead(String notificationId) async {
     final user = _client.auth.currentUser;
     if (user == null) throw StateError('Session indisponible');
-    await _client.from('notification_queue').update({
-      'read_at': DateTime.now().toUtc().toIso8601String(),
-    }).eq('id', notificationId).eq('recipient_id', user.id).isFilter('read_at', null);
+    await _client
+        .from('notification_queue')
+        .update({
+          'read_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', notificationId)
+        .eq('recipient_id', user.id)
+        .isFilter('read_at', null);
   }
 
   /// Create a custom notification

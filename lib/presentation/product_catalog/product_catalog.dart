@@ -370,6 +370,9 @@ class _ProductCatalogState extends State<ProductCatalog> {
 
     if (filteredProducts.isEmpty) {
       return EmptyStateWidget(
+        subtitle: _b2b
+            ? 'Aucun produit disponible pour le moment. Contactez votre commercial ou revenez plus tard.'
+            : null,
         message:
             _searchQuery.isNotEmpty || _currentFilters['category'] != 'Toutes'
                 ? 'Aucun produit trouvé'

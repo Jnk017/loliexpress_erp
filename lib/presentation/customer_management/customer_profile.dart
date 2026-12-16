@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../services/customer_service.dart';
 import '../../services/role_service.dart';
@@ -69,6 +70,59 @@ class _CustomerProfileState extends State<CustomerProfile> {
       MaterialPageRoute(builder: (_) => CustomerForm(customer: customer)),
     );
     if (mounted && saved != null) _refresh();
+  }
+
+  Future<void> _editAccountingContact(Map<String, dynamic> customer) async {
+    final values = <String, String>{
+      for (final key in ['contact_person', 'phone', 'email', 'address'])
+        key: customer[key]?.toString() ?? '',
+    };
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Modifier les coordonnées'),
+        scrollable: true,
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final (key, label) in const [
+            ('contact_person', 'Contact'),
+            ('phone', 'Téléphone'),
+            ('email', 'E-mail'),
+            ('address', 'Adresse'),
+          ])
+            TextFormField(
+              initialValue: values[key],
+              decoration: InputDecoration(labelText: label),
+              onChanged: (text) => values[key] = text,
+            ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Annuler')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (save != true || !mounted) return;
+    try {
+      await Supabase.instance.client
+          .rpc('update_customer_accounting_contact', params: {
+        'p_id': widget.customerId,
+        'p_contact': values['contact_person'],
+        'p_phone': values['phone'],
+        'p_email': values['email'],
+        'p_address': values['address'],
+      });
+      if (mounted) _refresh();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Coordonnées indisponibles. Vérifiez les champs et réessayez.')));
+      }
+    }
   }
 
   Future<void> _contact(Uri destination) async {
@@ -224,6 +278,14 @@ class _CustomerProfileState extends State<CustomerProfile> {
                           ),
                       ],
                     ),
+                    if (RoleService.instance
+                            .hasPermission('customers.contact.edit') &&
+                        !RoleService.instance.hasPermission('customers.full'))
+                      OutlinedButton.icon(
+                        onPressed: () => _editAccountingContact(customer),
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Modifier les coordonnées'),
+                      ),
                     if (RoleService.instance.canViewAllOrders ||
                         RoleService.instance
                             .hasPermission('customers.manage') ||

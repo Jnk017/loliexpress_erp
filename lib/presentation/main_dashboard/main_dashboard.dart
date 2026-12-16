@@ -1,3 +1,5 @@
+import '../../widgets/management_overview.dart';
+import '../admin_dashboard/widgets/b2b_support_inbox.dart';
 import 'dart:async';
 
 import '../../widgets/master_change_workflow.dart';
@@ -373,7 +375,7 @@ class _MainDashboardState extends State<MainDashboard>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              RoleWorkspacePanel(additionalCards: _forexReviewCards()),
+              RoleWorkspacePanel(additionalCards: _managementCards()),
               ScreenStateView.error(
                 message: 'Le tableau de bord n’a pas pu être chargé.',
                 onAction: _refreshData,
@@ -396,8 +398,14 @@ class _MainDashboardState extends State<MainDashboard>
             sliver: SliverToBoxAdapter(
                 child: _cashierDashboard
                     ? _buildCashierActions(theme)
-                    : RoleWorkspacePanel(additionalCards: _forexReviewCards())),
+                    : RoleWorkspacePanel(additionalCards: _managementCards())),
           ),
+          if (RoleService.instance.hasPermission('finance.reports') &&
+              RoleService.instance.hasPermission('finance.treasury'))
+            const SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: AppTheme.spaceLarge),
+              sliver: SliverToBoxAdapter(child: ManagementOverview()),
+            ),
           SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -474,15 +482,55 @@ class _MainDashboardState extends State<MainDashboard>
   }
 
   List<Widget> _forexReviewCards() => [
-        if (RoleService.instance.hasPermission('fx.rates.manage'))
+        if (RoleService.instance.hasPermission('fx.rates.manage') ||
+            RoleService.instance.hasPermission('finance.fx_report'))
           WorkspaceActionCard(
             label: 'Demandes de change',
             icon: const Icon(Icons.fact_check_outlined),
             onPressed: () async {
-              await openForexReview(context);
+              await openForexReview(context,
+                  readOnly:
+                      !RoleService.instance.hasPermission('fx.rates.manage'));
               if (mounted) await _refreshData();
             },
           ),
+      ];
+
+  List<Widget> _managementCards() => [
+        ..._forexReviewCards(),
+        for (final (permission, route, label, icon) in const [
+          ('audit.read', '/audit-log', 'Audit', Icons.history_outlined),
+          (
+            'settings.manage',
+            '/settings-configuration',
+            'Paramètres',
+            Icons.settings_outlined
+          ),
+          (
+            'customers.accounting',
+            '/customer-management',
+            'Clients',
+            Icons.people_outline
+          ),
+          (
+            'stock.read',
+            '/inventory-management',
+            'Stock',
+            Icons.inventory_2_outlined
+          ),
+        ])
+          if (RoleService.instance.hasPermission(permission) &&
+              (permission != 'customers.accounting' &&
+                      permission != 'stock.read' ||
+                  RoleService.instance.hasPermission('customers.contact.edit')))
+            WorkspaceActionCard(
+                label: label,
+                icon: Icon(icon),
+                onPressed: () => Navigator.pushNamed(context, route)),
+        if (MasterChanges.canReview)
+          const MasterChangeReviewTile(workspace: true),
+        if (RoleService.instance.hasPermission('support.manage'))
+          const B2bSupportInboxAction(),
       ];
 
   Widget _buildCashierActions(ThemeData theme) {
