@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:sizer/sizer.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/app_export.dart';
 import '../../../services/order_service.dart';
@@ -287,13 +288,14 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
             icon: Icons.refresh,
             label: 'Recommander',
           ),
-          SlidableAction(
-            onPressed: (context) => _trackDeliveryAction(order),
-            backgroundColor: AppTheme.warningLight,
-            foregroundColor: Colors.white,
-            icon: Icons.local_shipping,
-            label: 'Suivre',
-          ),
+          if (status != 'pending' && status != 'cancelled')
+            SlidableAction(
+              onPressed: (context) => _trackDeliveryAction(order),
+              backgroundColor: AppTheme.warningLight,
+              foregroundColor: Colors.white,
+              icon: Icons.local_shipping,
+              label: 'Suivre',
+            ),
           if (status == 'delivered')
             SlidableAction(
               onPressed: (context) => _downloadInvoiceAction(order),
@@ -584,10 +586,13 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
                             SizedBox(width: 3.w),
                             Expanded(
                               child: ElevatedButton.icon(
-                                onPressed: () {
-                                  Navigator.pop(context);
-                                  _trackDeliveryAction(order);
-                                },
+                                onPressed:
+                                    status == 'pending' || status == 'cancelled'
+                                        ? null
+                                        : () {
+                                            Navigator.pop(context);
+                                            _trackDeliveryAction(order);
+                                          },
                                 icon: CustomIconWidget(
                                   iconName: 'local_shipping',
                                   color: AppTheme.loliexpressWhite,
@@ -598,6 +603,19 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
                             ),
                           ],
                         ),
+                        if (status == 'pending') ...[
+                          SizedBox(height: 2.h),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton(
+                              onPressed: () {
+                                Navigator.pop(context);
+                                _confirmOrder(order['id'] as String);
+                              },
+                              child: const Text('Confirmer la commande'),
+                            ),
+                          ),
+                        ],
                         if (status == 'delivered') ...[
                           SizedBox(height: 2.h),
                           SizedBox(
@@ -659,8 +677,42 @@ class _OrdersTabWidgetState extends State<OrdersTabWidget> {
     );
   }
 
+  Future<void> _confirmOrder(String id) async {
+    try {
+      await Supabase.instance.client.rpc('confirm_b2b_order', params: {
+        'p_order_id': id,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Commande confirmée.')),
+      );
+      await _loadOrders();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content:
+                Text('Confirmation impossible. Actualisez vos commandes.')),
+      );
+    }
+  }
+
   void _trackDeliveryAction(Map<String, dynamic> order) {
-    Navigator.pushNamed(context, '/delivery-tracking');
+    final status = order['order_status'] as String? ?? 'pending';
+    if (status == 'pending' || status == 'cancelled') return;
+    showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Suivi de commande'),
+        content: Text(_getStatusLabel(status)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Fermer'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _downloadInvoiceAction(Map<String, dynamic> order) {

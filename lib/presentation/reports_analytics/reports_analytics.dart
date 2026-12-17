@@ -184,7 +184,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
     return Scaffold(
       appBar: CustomAppBar(
         title: 'Rapports et analyses',
-        root: true,
+        root: !Navigator.canPop(context),
+        showBackButton: Navigator.canPop(context),
         actions: [
           IconButton(
             tooltip: 'Rapport personnalisé',
@@ -368,7 +369,9 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           subtitle: 'Revenu net − coût des marchandises vendues − dépenses',
           icon: Icons.account_balance_outlined,
           onTap: () => _showDetail('Compte de résultat', _statement(),
-              empty: _metric('transaction_count') == 0),
+              empty: _metric('transaction_count') == 0 &&
+                  _metric('totalRevenue') == 0 &&
+                  _metric('totalExpenses') == 0),
         ),
         ..._decision.expenses(context),
       ]);

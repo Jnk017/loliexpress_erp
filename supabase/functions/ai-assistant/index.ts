@@ -8,7 +8,7 @@ const allowedProviders = new Set([
   "https://generativelanguage.googleapis.com/v1beta/openai",
   openRouterUrl,
 ]);
-const topics = ["open_orders", "receivables", "stock", "deliveries", "expenses", "kitchen", "purchases"] as const;
+const topics = ["open_orders", "receivables", "stock", "deliveries", "expenses", "kitchen", "purchases", "sales"] as const;
 type Topic = typeof topics[number];
 
 const reply = (body: Record<string, unknown>, status = 200) =>
@@ -23,6 +23,7 @@ export function recognize(question: string): Topic | undefined {
   if (/command|livrai|expedi/.test(normalized)) return "open_orders";
   if (/depens|charges payees|frais payes/.test(normalized)) return "expenses";
   if (/inventair|stock|disponib/.test(normalized)) return "stock";
+  if (/vente|chiffre d.?affaire|revenu|marge/.test(normalized)) return "sales";
 }
 
 async function classify(question: string, tools: readonly Topic[]): Promise<Topic | undefined> {
@@ -63,6 +64,7 @@ async function classify(question: string, tools: readonly Topic[]): Promise<Topi
             deliveries: "Compter les missions de livraison en cours affectées au livreur connecté",
             kitchen: "Compter les tickets restaurant en cours sur le périmètre de la cuisine ou du service",
             purchases: "Compter les achats fournisseurs restant à réceptionner",
+            sales: "Totaliser le revenu net des ventes livrées du mois par devise",
           }[name], parameters: { type: "object", properties: {}, additionalProperties: false } },
         })),
       }),
@@ -142,11 +144,11 @@ Deno.serve(async (request) => {
       if (!has("users.manage_roles")) return reply({ error: "forbidden" }, 403);
       return await openRouterSettings(action, input.api_key);
     }
-    const customer = has("compat.b2b_customer");
+    const customer = has("customer.portal") && has("compat.b2b_customer");
     const tools: Topic[] = customer ? ["open_orders", "receivables"] : [
       ...(has("orders.assigned", "sales.pos", "sales.backoffice", "orders.fulfill", "invoices.accounting.read") ? ["open_orders" as const] : []),
       ...(has("invoices.accounting.read", "finance.reports") ? ["receivables" as const] : []),
-      ...(has("finance.reports") ? ["expenses" as const] : []),
+      ...(has("finance.reports") ? ["expenses" as const, "sales" as const] : []),
       ...(has("stock.read") ? ["stock" as const] : []),
       ...(has("deliveries.assigned") ? ["deliveries" as const] : []),
       ...(has("restaurant.pos", "restaurant.kds") ? ["kitchen" as const] : []),
@@ -217,7 +219,7 @@ Deno.serve(async (request) => {
       }
       return reply({ answer: "Consultez le rapport des créances pour obtenir le total complet." });
     }
-    if (topic === "expenses") {
+    if (topic === "expenses" || topic === "sales") {
       if (!has("finance.reports")) return denied();
       const local = new Date(Date.now() + 3600000);
       const monthStart = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - 3600000;
@@ -228,11 +230,13 @@ Deno.serve(async (request) => {
         p_end: new Date(following).toISOString(),
         p_currency: currency,
       })));
-      if (reports.some(({ data, error }) => error || typeof data?.totalExpenses !== "number")) {
+      const field = topic === "sales" ? "totalRevenue" : "totalExpenses";
+      if (reports.some(({ data, error }) => error || typeof data?.[field] !== "number")) {
         return reply({ error: "unavailable" }, 503);
       }
-      const totals = Object.fromEntries(reports.map(({ data }, index) => [currencies[index], data.totalExpenses]));
-      return reply({ answer: `Dépenses payées du mois sur votre périmètre : ${amount(totals)}.` });
+      const totals = Object.fromEntries(reports.map(({ data }, index) => [currencies[index], data[field]]));
+      const label = topic === "sales" ? "Revenu net des ventes livrées" : "Dépenses payées";
+      return reply({ answer: `${label} du mois sur votre périmètre : ${amount(totals)}.` });
     }
     const requested = recognize(question);
     if (requested && !tools.includes(requested)) return denied();
@@ -240,6 +244,7 @@ Deno.serve(async (request) => {
       open_orders: "les commandes en cours", receivables: "les factures impayées",
       expenses: "les dépenses payées du mois", stock: "le stock disponible", deliveries: "vos missions et colis à livrer",
       kitchen: "les tickets restaurant en cours", purchases: "les achats à réceptionner",
+      sales: "les ventes livrées du mois",
     };
     return reply({ answer: tools.length
       ? `Je peux consulter ${new Intl.ListFormat("fr").format(tools.map((tool) => suggestions[tool]))} pour votre compte. Sur quel sujet souhaitez-vous des informations ?`

@@ -500,6 +500,12 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                               error = switch (e.code) {
                                 'P4301' =>
                                   'L’entrepôt ne correspond pas à la destination de l’achat.',
+                                '42501' =>
+                                  'Vous n’avez pas accès à cet achat ou à son dépôt de réception.',
+                                '22023' =>
+                                  'Vérifiez le statut de l’achat, l’unité et la quantité restante.',
+                                'P0002' =>
+                                  'Cette ligne d’achat est introuvable.',
                                 'P4202' =>
                                   'Rapprochez le solde et le journal de cet entrepôt avant la réception.',
                                 'P4204' =>

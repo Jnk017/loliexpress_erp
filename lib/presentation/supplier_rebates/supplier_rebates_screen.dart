@@ -133,15 +133,15 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
                   }
                   final data = snapshot.data!;
                   final suppliers = List<Map<String, dynamic>>.from(
-                      data['suppliers'] as List);
-                  final lines =
-                      List<Map<String, dynamic>>.from(data['lines'] as List);
+                      data['suppliers'] as List? ?? const []);
+                  final lines = List<Map<String, dynamic>>.from(
+                      data['lines'] as List? ?? const []);
                   return ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
                       Text('5 % des marchandises facturées HT, hors livraison.',
                           style: text.bodyMedium),
-                      if ((data['legacy_bill_count'] as num) > 0)
+                      if (((data['legacy_bill_count'] as num?) ?? 0) > 0)
                         const Padding(
                           padding: EdgeInsets.only(top: 8),
                           child: Text(
@@ -153,7 +153,8 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
                           message: 'Aucune facture admissible pour ce mois.',
                         ),
                       for (final row in lines) _buildRebateCard(row),
-                      if (RoleService.instance.currentRole == UserRole.admin &&
+                      if (RoleService.instance
+                              .hasPermission('finance.rebates.agreements') &&
                           suppliers.isNotEmpty) ...[
                         const SizedBox(height: 16),
                         Text('Accords fournisseurs', style: text.titleLarge),
@@ -171,7 +172,7 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
                               trailing: supplier['eligible_from'] == null
                                   ? TextButton(
                                       onPressed: () => _activate(supplier),
-                                      child: const Text('Activer'),
+                                      child: const Text('Créer un accord'),
                                     )
                                   : const Icon(Icons.verified_outlined),
                             ),

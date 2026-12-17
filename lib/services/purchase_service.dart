@@ -140,10 +140,13 @@ class PurchaseService {
       'p_quantity': quantity,
       'p_request_id': requestId,
     });
-    if (result is! Map) {
-      throw const FormatException('Réponse de réception achat invalide');
+    final receipt =
+        result is List && result.length == 1 ? result.single : result;
+    if (receipt is! Map) {
+      throw const FormatException(
+          'Réponse inattendue. Actualisez la réception avant de réessayer.');
     }
-    return Map<String, dynamic>.from(result);
+    return Map<String, dynamic>.from(receipt);
   }
 
   Future<Map<String, dynamic>> updatePurchaseStatus(

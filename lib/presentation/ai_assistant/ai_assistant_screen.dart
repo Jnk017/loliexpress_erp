@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
 
 import '../../services/ai_assistant_service.dart';
+import '../../services/role_service.dart';
+import '../customer_portal/widgets/support_tab_widget.dart';
 
 class AiAssistantScreen extends StatefulWidget {
   const AiAssistantScreen({super.key});
@@ -12,11 +14,12 @@ class AiAssistantScreen extends StatefulWidget {
 
 class _AiAssistantScreenState extends State<AiAssistantScreen> {
   final _controller = TextEditingController();
-  final List<_ChatMessage> _messages = [
-    const _ChatMessage(
+  late final List<_ChatMessage> _messages = [
+    _ChatMessage(
       role: 'assistant',
-      text:
-          'Bonjour. Posez une question sur les ventes, dépenses, créances, stock, caisse ou banques.',
+      text: RoleService.instance.hasPermission('customer.portal')
+          ? 'Bonjour. Posez une question sur les commandes et les factures de votre entreprise.'
+          : 'Bonjour. Posez une question sur une activité accessible à votre profil.',
     ),
   ];
   bool _isLoading = false;
@@ -101,6 +104,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
               },
             ),
           ),
+          if (RoleService.instance.hasPermission('customer.portal'))
+            const HumanSupportButton(),
           SafeArea(
             child: Padding(
               padding: EdgeInsets.all(3.w),
@@ -112,7 +117,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                       minLines: 1,
                       maxLines: 4,
                       decoration: const InputDecoration(
-                        hintText: 'Ex: Quelles sont les ventes du mois ?',
+                        hintText: 'Posez votre question',
                         border: OutlineInputBorder(),
                       ),
                       onSubmitted: (_) => _send(),

@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class SupportTabWidget extends StatefulWidget {
-  const SupportTabWidget({super.key});
+class HumanSupportButton extends StatefulWidget {
+  const HumanSupportButton({super.key});
 
   @override
-  State<SupportTabWidget> createState() => _SupportTabWidgetState();
+  State<HumanSupportButton> createState() => _HumanSupportButtonState();
 }
 
-class _SupportTabWidgetState extends State<SupportTabWidget> {
+class _HumanSupportButtonState extends State<HumanSupportButton> {
   bool _sending = false;
 
   Future<void> _handoff() async {
@@ -53,6 +53,16 @@ class _SupportTabWidgetState extends State<SupportTabWidget> {
   }
 
   @override
+  Widget build(BuildContext context) => OutlinedButton(
+        onPressed: _sending ? null : _handoff,
+        child: const Text('Parler à un humain'),
+      );
+}
+
+class SupportTabWidget extends StatelessWidget {
+  const SupportTabWidget({super.key});
+
+  @override
   Widget build(BuildContext context) =>
       ListView(padding: const EdgeInsets.all(16), children: [
         Card(
@@ -70,9 +80,7 @@ class _SupportTabWidgetState extends State<SupportTabWidget> {
                         onPressed: () =>
                             Navigator.of(context).pushNamed('/ai-assistant'),
                         child: const Text('Discuter avec Mariel')),
-                    OutlinedButton(
-                        onPressed: _sending ? null : _handoff,
-                        child: const Text('Parler à un humain')),
+                    const HumanSupportButton(),
                   ],
                 ))),
       ]);
