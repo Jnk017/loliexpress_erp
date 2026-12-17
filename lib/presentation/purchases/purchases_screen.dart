@@ -16,7 +16,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/request_id.dart';
 import '../../theme/app_theme.dart';
 import '../../services/company_settings_service.dart';
-import '../../services/delivery_service.dart';
 import '../../services/document_service.dart';
 import '../../services/purchase_service.dart';
 import '../../services/role_service.dart';
@@ -282,9 +281,8 @@ class _PurchasesScreenState extends State<PurchasesScreen>
               "${row['products']?['name'] ?? 'Article'} · ${_receiptQuantityLabel(row, (row['quantity'] as int) - (row['received_quantity'] as int? ?? 0))}",
         );
         if (!mounted || line == null) return;
-        final warehouses = await DeliveryService.instance.getActiveWarehouses(
-          stockPurpose: detail['stock_purpose'] as String? ?? 'resale',
-        );
+        final warehouses =
+            await service.getReceiptWarehouses(line['id'] as String);
         if (!mounted) return;
         final warehouse = await _choosePurchaseRow(
           'Entrepôt de réception',
@@ -551,9 +549,8 @@ class _PurchasesScreenState extends State<PurchasesScreen>
 
   Future<void> _receiveWarehouseLine(Map<String, dynamic> line) async {
     try {
-      final warehouses = await DeliveryService.instance.getActiveWarehouses(
-        stockPurpose: line['stock_purpose'] as String? ?? 'resale',
-      );
+      final warehouses = await PurchaseService.instance
+          .getReceiptWarehouses(line['purchase_item_id'] as String);
       if (!mounted) return;
       final warehouse = await _choosePurchaseRow(
         'Entrepôt de réception',

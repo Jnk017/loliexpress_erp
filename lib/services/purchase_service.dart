@@ -128,6 +128,13 @@ class PurchaseService {
     return List<Map<String, dynamic>>.from(rows as List);
   }
 
+  Future<List<Map<String, dynamic>>> getReceiptWarehouses(String lineId) async {
+    final rows = await _client.rpc('list_purchase_receipt_warehouses', params: {
+      'p_purchase_item_id': lineId,
+    });
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
   Future<Map<String, dynamic>> receivePurchaseItem({
     required String purchaseItemId,
     required String warehouseId,
