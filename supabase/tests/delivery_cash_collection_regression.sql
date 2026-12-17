@@ -8,8 +8,7 @@ DECLARE
  company uuid := gen_random_uuid();
  product uuid := gen_random_uuid();
  sale uuid := gen_random_uuid();
- route uuid := gen_random_uuid();
- mission uuid := gen_random_uuid();
+ mission uuid;
  invoice uuid := gen_random_uuid();
  result jsonb;
 BEGIN
@@ -22,6 +21,8 @@ BEGIN
  UPDATE public.user_profiles SET role='delivery_agent',is_active=true,must_change_password=false,warehouse_id=site
  WHERE id IN (driver_id,stranger_id);
  PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',admin_id)::text,true);
+ PERFORM public.admin_update_user_access(driver_id,'UAT Driver',NULL,NULL,'delivery_agent',ARRAY['delivery_agent'],ARRAY[site]);
+ PERFORM public.admin_update_user_access(stranger_id,'UAT Unassigned Driver',NULL,NULL,'delivery_agent',ARRAY['delivery_agent'],ARRAY[site]);
  INSERT INTO public.customers(id,company_name,contact_person,email,phone,is_active,warehouse_id)
  VALUES(company,'UAT Company','QA','uat@example.test','+243000',true,site);
  INSERT INTO public.products(id,sku,name,unit_price,cost_price,currency,is_active)
@@ -32,10 +33,7 @@ BEGIN
    payment_status,currency,exchange_rate,payment_type,warehouse_id)
  VALUES(sale,'UAT-'||left(sale::text,8),company,100,100,'shipped','pending','CDF',1,'cash',site);
  INSERT INTO public.order_items(order_id,product_id,quantity,unit_price,line_total) VALUES(sale,product,1,100,100);
- INSERT INTO public.delivery_routes(id,route_name,driver_id,route_date,status)
- VALUES(route,'UAT COD',driver_id,current_date,'pending');
- INSERT INTO public.deliveries(id,order_id,route_id,delivery_address,status)
- VALUES(mission,sale,route,'UAT address','pending');
+ mission := public.plan_order_delivery(sale,driver_id,site,'UAT address',current_date);
  INSERT INTO public.invoices(id,invoice_number,order_id,customer_id,due_date,subtotal,total_amount,
   amount_paid,payment_status,currency,exchange_rate,payment_condition)
  VALUES(invoice,'UAT-'||left(invoice::text,8),sale,company,now(),100,100,0,'pending','CDF',1,'Cash à la livraison');
