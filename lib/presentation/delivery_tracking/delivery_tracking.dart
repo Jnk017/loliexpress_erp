@@ -22,6 +22,10 @@ class DeliveryTracking extends StatefulWidget {
 class _DeliveryTrackingState extends State<DeliveryTracking> {
   bool _canInspectReturns = false;
   bool _canDeclareSellable = false;
+  String? _status;
+
+  bool get _managesDeliveries =>
+      RoleService.instance.hasPermission('deliveries.manage');
 
   @override
   void initState() {
@@ -217,7 +221,7 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
   Future<(List<Map<String, dynamic>>, Map<String, dynamic>)>
       _loadMissions() async {
     final results = await Future.wait([
-      DeliveryService.instance.getDeliveries(),
+      DeliveryService.instance.getDeliveries(status: _status),
       DeliveryService.instance.cashTotals(),
     ]);
     return (
@@ -255,7 +259,8 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
   Widget build(BuildContext context) => Scaffold(
         bottomNavigationBar: const CustomBottomBar(currentIndex: 0),
         appBar: CustomAppBar(
-          title: 'Mes missions',
+          title: _managesDeliveries ? 'Livraisons' : 'Mes missions',
+          showBackButton: Navigator.canPop(context),
           actions: [
             IconButton(
                 onPressed: () =>
@@ -299,24 +304,63 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
                   itemCount: missions.length + (missions.isEmpty ? 2 : 1),
                   itemBuilder: (context, index) {
                     if (index == 0) {
-                      return Card(
-                          child: ListTile(
-                        leading: const Icon(Icons.payments_outlined),
-                        title: const Text('Total cash à collecter'),
-                        subtitle: Text(!totals.values
-                                .any((amount) => amount is num && amount > 0)
-                            ? 'Aucun encaissement attendu'
-                            : totals.entries
-                                .map((e) => _money(e.value as num, e.key))
-                                .join(' · ')),
-                      ));
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_managesDeliveries) ...[
+                            DropdownButtonFormField<String>(
+                              initialValue: _status ?? 'all',
+                              decoration: const InputDecoration(
+                                  labelText: 'Statut de livraison'),
+                              items: const [
+                                DropdownMenuItem(
+                                    value: 'all',
+                                    child: Text('Tous les statuts')),
+                                DropdownMenuItem(
+                                    value: 'pending', child: Text('À livrer')),
+                                DropdownMenuItem(
+                                    value: 'in_transit',
+                                    child: Text('En cours')),
+                                DropdownMenuItem(
+                                    value: 'delivered', child: Text('Livrées')),
+                                DropdownMenuItem(
+                                    value: 'failed', child: Text('En échec')),
+                              ],
+                              onChanged: (value) {
+                                _status = value == 'all' ? null : value;
+                                _refresh();
+                              },
+                            ),
+                            if (RoleService.instance
+                                .canAccess('/sales-order-processing'))
+                              TextButton.icon(
+                                onPressed: () => Navigator.pushNamed(
+                                    context, '/sales-order-processing'),
+                                icon: const Icon(Icons.local_shipping_outlined),
+                                label: const Text(
+                                    'Ouvrir les commandes pour planifier'),
+                              ),
+                          ],
+                          Card(
+                              child: ListTile(
+                            leading: const Icon(Icons.payments_outlined),
+                            title: const Text('Total cash à collecter'),
+                            subtitle: Text(!totals.values.any(
+                                    (amount) => amount is num && amount > 0)
+                                ? 'Aucun encaissement attendu'
+                                : totals.entries
+                                    .map((e) => _money(e.value as num, e.key))
+                                    .join(' · ')),
+                          )),
+                        ],
+                      );
                     }
                     if (missions.isEmpty) {
                       return const ListTile(
                         leading: Icon(Icons.local_shipping_outlined),
                         title: Text('Aucune mission.'),
-                        subtitle:
-                            Text('Vos livraisons assignées apparaîtront ici.'),
+                        subtitle: Text(
+                            'Aucune livraison pour le filtre sélectionné.'),
                       );
                     }
                     final mission = missions[index - 1];

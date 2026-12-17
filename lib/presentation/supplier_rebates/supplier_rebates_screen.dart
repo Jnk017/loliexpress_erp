@@ -141,6 +141,9 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
                     children: [
                       Text('5 % des marchandises facturées HT, hors livraison.',
                           style: text.bodyMedium),
+                      const Text(
+                          'Les encaissements sont regroupés ici par mois d’accord. '
+                          'Le tableau de bord les regroupe par date de réception.'),
                       if (((data['legacy_bill_count'] as num?) ?? 0) > 0)
                         const Padding(
                           padding: EdgeInsets.only(top: 8),

@@ -96,15 +96,17 @@ class PurchaseService {
     double? exchangeRate,
     String? notes,
     String stockPurpose = 'resale',
+    required String siteId,
   }) async {
     try {
-      final result = await _client.rpc('create_destination_purchase', params: {
+      final result = await _client.rpc('create_purchase_at_site', params: {
         'p_supplier_id': supplierId,
         'p_items': items,
         'p_currency': currency,
         'p_exchange_rate': exchangeRate,
         'p_notes': notes,
         'p_stock_purpose': stockPurpose,
+        'p_site_id': siteId,
       });
       if (result is! Map) {
         throw const FormatException('Réponse de création achat invalide');
@@ -116,6 +118,11 @@ class PurchaseService {
     } catch (e) {
       throw Exception('Erreur création achat: $e');
     }
+  }
+
+  Future<List<Map<String, dynamic>>> getPurchaseSites() async {
+    return List<Map<String, dynamic>>.from(
+        await _client.rpc('list_purchase_sites') as List);
   }
 
   Future<List<Map<String, dynamic>>> getProcurementProductChoices() async {

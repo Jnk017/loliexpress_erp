@@ -8,7 +8,7 @@ const allowedProviders = new Set([
   "https://generativelanguage.googleapis.com/v1beta/openai",
   openRouterUrl,
 ]);
-const topics = ["open_orders", "receivables", "stock", "deliveries", "expenses", "kitchen", "purchases", "sales"] as const;
+const topics = ["open_orders", "receivables", "stock", "deliveries", "expenses", "kitchen", "purchases", "sales", "profit", "margin", "forecast"] as const;
 type Topic = typeof topics[number];
 
 const reply = (body: Record<string, unknown>, status = 200) =>
@@ -16,6 +16,9 @@ const reply = (body: Record<string, unknown>, status = 200) =>
 
 export function recognize(question: string): Topic | undefined {
   const normalized = question.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  if (/prevision|projection|tendance|prevoi/.test(normalized)) return "forecast";
+  if (/marge brute/.test(normalized)) return "margin";
+  if (/profit|benefice|resultat net|marge nette/.test(normalized)) return "profit";
   if (/cuisine|restaurant|ticket|plat|preparation/.test(normalized)) return "kitchen";
   if (/achat|approvisionnement|commande.*fournisseur/.test(normalized)) return "purchases";
   if (/colis|tournee|mission|livrais|livrer/.test(normalized)) return "deliveries";
@@ -33,6 +36,8 @@ async function classify(question: string, tools: readonly Topic[]): Promise<Topi
     if (topic === "deliveries" && tools.includes("open_orders")) return "open_orders";
     return undefined;
   };
+  const recognized = recognize(question);
+  if (recognized && tools.includes(recognized)) return recognized;
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!key || !tools.length) return fallback();
   try {
@@ -65,6 +70,9 @@ async function classify(question: string, tools: readonly Topic[]): Promise<Topi
             kitchen: "Compter les tickets restaurant en cours sur le périmètre de la cuisine ou du service",
             purchases: "Compter les achats fournisseurs restant à réceptionner",
             sales: "Totaliser le revenu net des ventes livrées du mois par devise",
+            profit: "Résultat net marchandises et taux de marge nette du mois",
+            margin: "Marge brute marchandises et taux du mois",
+            forecast: "Projection des ventes sur les mois complets documentés",
           }[name], parameters: { type: "object", properties: {}, additionalProperties: false } },
         })),
       }),
@@ -144,11 +152,11 @@ Deno.serve(async (request) => {
       if (!has("users.manage_roles")) return reply({ error: "forbidden" }, 403);
       return await openRouterSettings(action, input.api_key);
     }
-    const customer = has("customer.portal") && has("compat.b2b_customer");
+    const customer = has("customer.portal") && has("compat.b2b_customer") && !has("finance.reports");
     const tools: Topic[] = customer ? ["open_orders", "receivables"] : [
       ...(has("orders.assigned", "sales.pos", "sales.backoffice", "orders.fulfill", "invoices.accounting.read") ? ["open_orders" as const] : []),
       ...(has("invoices.accounting.read", "finance.reports") ? ["receivables" as const] : []),
-      ...(has("finance.reports") ? ["expenses" as const, "sales" as const] : []),
+      ...(has("finance.reports") ? ["expenses", "sales", "profit", "margin", "forecast"] as const : []),
       ...(has("stock.read") ? ["stock" as const] : []),
       ...(has("deliveries.assigned") ? ["deliveries" as const] : []),
       ...(has("restaurant.pos", "restaurant.kds") ? ["kitchen" as const] : []),
@@ -219,17 +227,49 @@ Deno.serve(async (request) => {
       }
       return reply({ answer: "Consultez le rapport des créances pour obtenir le total complet." });
     }
-    if (topic === "expenses" || topic === "sales") {
+    if (topic === "expenses" || topic === "sales" || topic === "profit" || topic === "margin" || topic === "forecast") {
       if (!has("finance.reports")) return denied();
       const local = new Date(Date.now() + 3600000);
       const monthStart = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - 3600000;
       const following = Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + 1, 1) - 3600000;
       const currencies = ["CDF", "USD"];
+      if (topic === "forecast") {
+        const projections = await Promise.all(currencies.map(async (currency) => {
+          const { data, error } = await user.rpc("get_decision_report", {
+            p_start: new Date(monthStart).toISOString(),
+            p_end: new Date(following).toISOString(),
+            p_currency: currency,
+          });
+          if (error || !Array.isArray(data?.history)) return null;
+          const history = data.history.filter((row: { month?: string; amount?: number }) =>
+            typeof row.month === "string" && typeof row.amount === "number");
+          const months = new Set(history.map((row: { month: string }) => row.month)).size;
+          if (months < 2) return `${currency} : historique insuffisant (deux mois complets de ventes documentées sont nécessaires)`;
+          const total = history.reduce((sum: number, row: { amount: number }) => sum + row.amount, 0);
+          return `${currency} : ${formatter.format(total / months)} par mois (moyenne sur ${months} mois)`;
+        }));
+        if (projections.some((value) => value === null)) return reply({ error: "unavailable" }, 503);
+        return reply({ answer: `Prévision mensuelle — ${projections.join(" ; ")}.` });
+      }
       const reports = await Promise.all(currencies.map((currency) => user.rpc("get_report_profit", {
         p_start: new Date(monthStart).toISOString(),
         p_end: new Date(following).toISOString(),
         p_currency: currency,
       })));
+      if (topic === "profit" || topic === "margin") {
+        if (reports.some(({ data, error }) => error || !data)) return reply({ error: "unavailable" }, 503);
+        const fields = topic === "profit" ? ["netProfit", "netMargin"] : ["grossProfit", "profitMargin"];
+        const entries = reports.map(({ data }, index) => {
+          const currency = currencies[index];
+          const value = data[fields[0]];
+          const rate = data[fields[1]];
+          return typeof value === "number"
+            ? `${formatter.format(value)} ${currency}${typeof rate === "number" ? ` (${formatter.format(rate)} %)` : ""}`
+            : `${currency} : indisponible (vérifiez les coûts et les taux historiques)`;
+        });
+        const label = topic === "profit" ? "Résultat net marchandises" : "Marge brute marchandises";
+        return reply({ answer: `${label} du mois sur votre périmètre : ${entries.join(" ; ")}.` });
+      }
       const field = topic === "sales" ? "totalRevenue" : "totalExpenses";
       if (reports.some(({ data, error }) => error || typeof data?.[field] !== "number")) {
         return reply({ error: "unavailable" }, 503);
@@ -244,7 +284,8 @@ Deno.serve(async (request) => {
       open_orders: "les commandes en cours", receivables: "les factures impayées",
       expenses: "les dépenses payées du mois", stock: "le stock disponible", deliveries: "vos missions et colis à livrer",
       kitchen: "les tickets restaurant en cours", purchases: "les achats à réceptionner",
-      sales: "les ventes livrées du mois",
+      sales: "les ventes livrées du mois", profit: "le résultat net",
+      margin: "la marge brute", forecast: "les prévisions de ventes",
     };
     return reply({ answer: tools.length
       ? `Je peux consulter ${new Intl.ListFormat("fr").format(tools.map((tool) => suggestions[tool]))} pour votre compte. Sur quel sujet souhaitez-vous des informations ?`

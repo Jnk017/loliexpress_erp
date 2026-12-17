@@ -900,6 +900,21 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
   String? _selectedSupplierId;
   String _selectedCurrency = 'CDF';
   String _stockPurpose = 'resale';
+  String? _selectedSiteId;
+  List<Map<String, dynamic>> _sites = [];
+
+  List<String> get _destinations => List<String>.from(_sites
+          .where((row) => row['id'] == _selectedSiteId)
+          .firstOrNull?['destinations'] as List? ??
+      const []);
+
+  void _selectSite(String? site) {
+    _selectedSiteId = site;
+    if (!_destinations.contains(_stockPurpose)) {
+      _stockPurpose = _destinations.firstOrNull ?? 'resale';
+    }
+  }
+
   bool _currencySelected = false;
   final List<_PurchaseItem> _items = [_PurchaseItem()];
   PlatformFile? _proof;
@@ -925,13 +940,19 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
       final results = await Future.wait([
         PurchaseService.instance.getSuppliers(),
         PurchaseService.instance.getProcurementProductChoices(),
+        PurchaseService.instance.getPurchaseSites(),
       ]);
       if (!mounted) return;
       setState(() {
         _suppliers =
             results[0].where((row) => row['is_active'] == true).toList();
         _catalogue = results[1];
+        _sites = results[2];
         if (!_editing) return;
+        if (!_sites.any((row) => row['id'] == _selectedSiteId)) {
+          _selectSite(
+              _sites.length == 1 ? _sites.single['id'] as String : null);
+        }
         if (!_suppliers.any((row) => row['id'] == _selectedSupplierId)) {
           _selectedSupplierId = null;
         }
@@ -1056,6 +1077,11 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
         setState(() => _formError = 'Sélectionnez un fournisseur.');
         return;
       }
+      if (_selectedSiteId == null || !_destinations.contains(_stockPurpose)) {
+        setState(() => _formError =
+            'Sélectionnez un site et une destination de stock compatibles.');
+        return;
+      }
       final available = {for (final product in _products) product['id']};
       if (_items.isEmpty ||
           _items.any((item) =>
@@ -1089,6 +1115,7 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
           ],
           currency: _selectedCurrency,
           stockPurpose: _stockPurpose,
+          siteId: _selectedSiteId!,
         );
         _savedPurchaseId = purchase['id'] as String;
       }
@@ -1219,16 +1246,41 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                     ),
                     const SizedBox(height: AppTheme.spaceLarge),
                     DropdownButtonFormField<String>(
-                      initialValue: _stockPurpose,
+                      key: ValueKey(_selectedSiteId),
+                      initialValue: _selectedSiteId,
+                      isExpanded: true,
+                      decoration:
+                          const InputDecoration(labelText: 'Site de réception'),
+                      items: [
+                        for (final site in _sites)
+                          DropdownMenuItem(
+                              value: site['id'] as String,
+                              child: Text(site['name'] as String)),
+                      ],
+                      onChanged: !_editing || _sites.isEmpty
+                          ? null
+                          : (value) => setState(() => _selectSite(value)),
+                    ),
+                    if (_sites.isEmpty)
+                      const Text('Aucun site de réception autorisé.'),
+                    const SizedBox(height: AppTheme.spaceMedium),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey((_selectedSiteId, _stockPurpose)),
+                      initialValue: _destinations.contains(_stockPurpose)
+                          ? _stockPurpose
+                          : null,
                       decoration: const InputDecoration(
                           labelText: 'Destination du stock'),
-                      items: const [
-                        DropdownMenuItem(
-                            value: 'resale', child: Text('Stock de revente')),
-                        DropdownMenuItem(
-                            value: 'kitchen', child: Text('Stock cuisine')),
+                      items: [
+                        for (final purpose in _destinations)
+                          DropdownMenuItem(
+                            value: purpose,
+                            child: Text(purpose == 'kitchen'
+                                ? 'Stock cuisine'
+                                : 'Stock de revente'),
+                          ),
                       ],
-                      onChanged: !_editing
+                      onChanged: !_editing || _destinations.isEmpty
                           ? null
                           : (value) {
                               if (value != null) {

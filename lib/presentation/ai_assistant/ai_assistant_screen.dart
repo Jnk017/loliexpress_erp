@@ -14,13 +14,26 @@ class AiAssistantScreen extends StatefulWidget {
 
 class _AiAssistantScreenState extends State<AiAssistantScreen> {
   final _controller = TextEditingController();
+  bool get _b2b {
+    final roles = RoleService.instance;
+    return roles.hasPermission('compat.b2b_customer') &&
+        roles.hasPermission('customer.portal') &&
+        !roles.hasPermission('finance.reports');
+  }
+
+  String get _welcome {
+    if (_b2b) {
+      return 'Bonjour. Posez une question sur les commandes et les factures de votre entreprise.';
+    }
+    if (RoleService.instance.hasPermission('finance.reports')) {
+      return 'Bonjour. Posez une question sur vos ventes, vos marges, vos charges, '
+          'vos créances ou les prévisions disponibles.';
+    }
+    return 'Bonjour. Posez une question sur une activité accessible à votre profil.';
+  }
+
   late final List<_ChatMessage> _messages = [
-    _ChatMessage(
-      role: 'assistant',
-      text: RoleService.instance.hasPermission('customer.portal')
-          ? 'Bonjour. Posez une question sur les commandes et les factures de votre entreprise.'
-          : 'Bonjour. Posez une question sur une activité accessible à votre profil.',
-    ),
+    _ChatMessage(role: 'assistant', text: _welcome),
   ];
   bool _isLoading = false;
 
@@ -104,8 +117,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
               },
             ),
           ),
-          if (RoleService.instance.hasPermission('customer.portal'))
-            const HumanSupportButton(),
+          if (_b2b) const HumanSupportButton(),
           SafeArea(
             child: Padding(
               padding: EdgeInsets.all(3.w),

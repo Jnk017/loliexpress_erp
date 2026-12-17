@@ -496,8 +496,50 @@ class _MainDashboardState extends State<MainDashboard>
           ),
       ];
 
+  Future<void> _showSiteCashSummary() async {
+    final cash = Supabase.instance.client.rpc('get_cashier_dashboard');
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Caisse du site'),
+        content: FutureBuilder(
+          future: cash,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return const Text('Solde de caisse indisponible.');
+            }
+            if (!snapshot.hasData) return const LinearProgressIndicator();
+            final data = snapshot.data as Map;
+            return Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final row in data['currencies'] as List)
+                ListTile(
+                  title: Text(ReportFormat.money(
+                      row['balance'] as num, row['currency'] as String)),
+                  subtitle: const Text('Solde actuel'),
+                ),
+            ]);
+          },
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Fermer')),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _managementCards() => [
         ..._forexReviewCards(),
+        if (RoleService.instance
+                .hasPermission('finance.expenses.pay_site_cash') &&
+            RoleService.instance.canApproveExpenses &&
+            !RoleService.instance.hasPermission('finance.reports'))
+          WorkspaceActionCard(
+            label: 'Caisse du site',
+            icon: const Icon(Icons.point_of_sale),
+            onPressed: _showSiteCashSummary,
+          ),
         for (final (permission, route, label, icon) in const [
           ('audit.read', '/audit-log', 'Audit', Icons.history_outlined),
           (

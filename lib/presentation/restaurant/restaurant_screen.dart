@@ -40,6 +40,11 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
     } on PostgrestException catch (error) {
       if (mounted) {
         _notify(switch (error.code) {
+          '42501' =>
+            'Vous ne pouvez pas effectuer cette opération sur ce site.',
+          '23505' =>
+            'Une cuisine porte déjà ce nom. Sélectionnez le site existant.',
+          '22023' => 'Vérifiez le site et le nom de la cuisine.',
           'P4301' => 'Sélectionnez un entrepôt Cuisine actif.',
           'P4302' => 'Stock cuisine insuffisant, incompatible ou à rapprocher.',
           'P4303' => 'Valorisez les intrants dans Stock avant de les préparer.',
@@ -58,8 +63,14 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
     }
   }
 
-  void _notify(String message) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(message)));
+  void _notify(String message) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        showCloseIcon: true,
+      ));
+  }
 
   Future<String?> _prompt(String title, String label, int limit) async {
     var value = '';
@@ -91,11 +102,79 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
   }
 
   Future<void> _newKitchen() async {
-    final name =
-        await _prompt('Nouvel entrepôt Cuisine', 'Nom de l’entrepôt', 120);
-    if (!mounted || name == null) return;
+    const separate = 'distinct';
+    late final List<Map<String, dynamic>> sites;
+    late final bool canCreateSeparate;
+    try {
+      final (rows, globalAccess) = await (
+        _client.rpc('list_restaurant_sites'),
+        _client.rpc('has_global_warehouse_access'),
+      ).wait;
+      sites = List<Map<String, dynamic>>.from(rows as List)
+          .where((row) => row['stock_purpose'] == 'resale')
+          .toList();
+      canCreateSeparate = globalAccess == true;
+    } catch (_) {
+      if (mounted) _notify('Impossible de charger les sites. Réessayez.');
+      return;
+    }
+    if (!mounted) return;
+    String? site;
+    var name = '';
+    final selected = await showDialog<(String, String)>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Nouvel entrepôt Cuisine'),
+          scrollable: true,
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              decoration:
+                  const InputDecoration(labelText: 'Site de rattachement'),
+              items: [
+                for (final row in sites)
+                  DropdownMenuItem(
+                      value: row['id'] as String,
+                      child: Text(row['name'] as String)),
+                if (canCreateSeparate)
+                  const DropdownMenuItem(
+                      value: separate, child: Text('Site distinct')),
+              ],
+              onChanged: (value) => update(() => site = value),
+            ),
+            if (site == separate)
+              TextField(
+                maxLength: 120,
+                decoration: const InputDecoration(
+                    labelText: 'Nom de la cuisine', counterText: ''),
+                onChanged: (value) => update(() => name = value.trim()),
+              ),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('Annuler')),
+            FilledButton(
+              onPressed: site == null || (site == separate && name.isEmpty)
+                  ? null
+                  : () => Navigator.pop(dialog, (site!, name)),
+              child: const Text('Valider'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return;
     await _run(() async {
-      await _client.rpc('create_kitchen_warehouse', params: {'p_name': name});
+      if (selected.$1 == separate) {
+        await _client
+            .rpc('create_kitchen_warehouse', params: {'p_name': selected.$2});
+      } else {
+        await _client.rpc('attach_restaurant_kitchen',
+            params: {'p_site_id': selected.$1});
+      }
+      if (mounted) _notify('Cuisine disponible.');
     });
   }
 

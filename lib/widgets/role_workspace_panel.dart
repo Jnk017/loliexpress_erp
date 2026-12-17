@@ -295,12 +295,19 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
         icon: Icons.restaurant_outlined
       ),
       (
+        title: 'Préparation cuisine',
+        route: '/restaurant-kds',
+        icon: Icons.soup_kitchen_outlined
+      ),
+      (
         title: 'Livraisons',
         route: '/delivery-tracking',
         icon: Icons.local_shipping_outlined
       ),
     ]) {
-      if (RoleService.instance.canAccess(item.route)) {
+      if (RoleService.instance.canAccess(item.route) &&
+          (item.route != '/restaurant-kds' ||
+              !RoleService.instance.canAccess('/restaurant-management'))) {
         actions.putIfAbsent(item.route, () => item);
       }
     }

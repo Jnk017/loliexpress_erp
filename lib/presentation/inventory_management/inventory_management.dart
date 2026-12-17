@@ -558,13 +558,21 @@ class _InventoryManagementState extends State<InventoryManagement>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final navigator = Navigator.of(context);
+    final canPop = navigator.canPop();
+    final home = RoleService.instance.getHomeRoute();
+    final canReturnHome =
+        home != '/inventory-management' && home != '/login-screen';
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: CustomAppBar(
         title: 'Gestion des Stocks',
-        root: !Navigator.canPop(context),
-        showBackButton: Navigator.canPop(context),
+        root: !canPop && !canReturnHome,
+        showBackButton: canPop || canReturnHome,
+        onBackPressed: !canPop && canReturnHome
+            ? () => navigator.pushReplacementNamed(home)
+            : null,
         variant: CustomAppBarVariant.standard,
       ),
       body: Column(
