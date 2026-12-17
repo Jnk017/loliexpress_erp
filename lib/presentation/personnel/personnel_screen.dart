@@ -9,6 +9,7 @@ import '../../services/personnel_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/screen_state_view.dart';
 import 'personnel_payment_dialog.dart';
+import '../user_role_management/widgets/create_user_dialog.dart';
 
 class PersonnelScreen extends StatefulWidget {
   const PersonnelScreen({super.key});
@@ -113,6 +114,7 @@ class _PersonnelScreenState extends State<PersonnelScreen> {
           .order('name');
       if (!mounted) return;
       var name = '', code = '';
+      var provision = false;
       String? site;
       final values = await showDialog<Map<String, dynamic>>(
           context: context,
@@ -145,6 +147,12 @@ class _PersonnelScreenState extends State<PersonnelScreen> {
                                   child: Text(row['name'] as String))
                           ],
                           onChanged: (value) => update(() => site = value)),
+                      if (_canManageAccounts)
+                        SwitchListTile(
+                          title: const Text('Créer un compte utilisateur ?'),
+                          value: provision,
+                          onChanged: (value) => update(() => provision = value),
+                        ),
                     ]),
                     actions: [
                       TextButton(
@@ -164,15 +172,65 @@ class _PersonnelScreenState extends State<PersonnelScreen> {
                   )));
       if (!mounted || values == null) return;
       await _mutate(() async {
-        await _client.rpc('save_personnel_profile', params: {
+        final id = await _client.rpc('save_personnel_profile', params: {
           'p_id': null,
           'p_profile': values,
           'p_fixed_payments': []
         });
+        if (mounted && provision && id is String) {
+          await _openAccountDialog({...values, 'id': id});
+        }
       });
     } catch (_) {
       if (mounted) _showError('Chargement des entrepôts impossible.');
     }
+  }
+
+  bool get _canManageAccounts =>
+      RoleService.instance.hasPermission('users.manage_roles');
+
+  Future<void> _openAccountDialog(Map<String, dynamic> employee) async {
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (_) => CreateUserDialog(employee: employee),
+    );
+    if (mounted && created == true) _reload();
+  }
+
+  Future<void> _linkExistingAccount(Map<String, dynamic> employee) async {
+    var email = employee['email'] as String? ?? '';
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (_, update) => AlertDialog(
+          title: const Text('Lier un compte existant'),
+          content: TextFormField(
+            initialValue: email,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'E-mail du compte'),
+            onChanged: (value) => update(() => email = value.trim()),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('Annuler')),
+            FilledButton(
+              onPressed: email.contains('@')
+                  ? () => Navigator.pop(dialog, email)
+                  : null,
+              child: const Text('Lier le compte'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || chosen == null) return;
+    await _mutate(() async {
+      await _client.rpc('link_personnel_account_by_email', params: {
+        'p_employee_id': employee['id'],
+        'p_email': chosen,
+      });
+    });
   }
 
   Future<void> _add({required bool employee}) async {
@@ -398,6 +456,26 @@ class _PersonnelScreenState extends State<PersonnelScreen> {
                         ]),
                       ),
                     ),
+                    const SizedBox(height: AppTheme.spaceMedium),
+                    Text(employee['user_id'] != null
+                        ? 'Compte utilisateur lié'
+                        : 'Aucun compte utilisateur lié'),
+                    if (_canManageAccounts &&
+                        employee['user_id'] == null &&
+                        employee['is_active'] == true)
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          OutlinedButton(
+                            onPressed: () => _openAccountDialog(employee),
+                            child: const Text('Créer un compte'),
+                          ),
+                          TextButton(
+                            onPressed: () => _linkExistingAccount(employee),
+                            child: const Text('Lier un compte existant'),
+                          ),
+                        ],
+                      ),
                     MasterChangeBanner(
                         key: ObjectKey(employee),
                         entity: 'employee',

@@ -336,7 +336,11 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                   FilledButton.icon(
                     onPressed: () => _markAsPaid(expense),
                     icon: const Icon(Icons.payment_outlined),
-                    label: const Text('Marquer payé'),
+                    label: Text(_requiresCashier(expense)
+                        ? (_isCashier
+                            ? 'Confirmer le décaissement'
+                            : 'Transmettre en caisse')
+                        : 'Marquer payé'),
                   ),
                 ],
               ),
@@ -435,7 +439,33 @@ class _ExpensesScreenState extends State<ExpensesScreen>
     }
   }
 
+  bool get _isCashier =>
+      _roleService.hasPermission('finance.expenses.pay_site_cash');
+
+  bool _requiresCashier(Map<String, dynamic> expense) =>
+      expense['category']?.toString().trim().toLowerCase() == 'personnel';
+
   Future<void> _markAsPaid(Map<String, dynamic> expense) async {
+    final personnel = _requiresCashier(expense);
+    if (personnel && !_isCashier) {
+      final messenger = ScaffoldMessenger.of(context);
+      try {
+        await _expenseService
+            .authorizePersonnelCashPayment(expense['id'] as String);
+        if (!mounted) return;
+        messenger.showSnackBar(const SnackBar(
+            content: Text('Demande transmise à la caisse du site.')));
+        await _loadData();
+      } catch (_) {
+        if (mounted) {
+          messenger.showSnackBar(const SnackBar(
+              content: Text(
+                  'Transmission impossible. Vérifiez l’approbation et le site de l’employé.')));
+        }
+      }
+      return;
+    }
+
     final paid = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -444,6 +474,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
         currency: expense['currency'] as String,
         amount: expense['amount'] as num,
         service: _expenseService,
+        requireCashCount: personnel,
       ),
     );
     if (!mounted || paid != true) return;

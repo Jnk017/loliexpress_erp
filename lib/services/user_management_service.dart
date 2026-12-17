@@ -93,6 +93,7 @@ class UserManagementService {
     String? phone,
     String? companyName,
     String? temporaryPassword,
+    String? employeeId,
   }) async {
     try {
       final response = await _supabase.functions.invoke('create_user', body: {
@@ -103,6 +104,7 @@ class UserManagementService {
         'phone': phone,
         'company_name': companyName,
         if (temporaryPassword != null) 'temporary_password': temporaryPassword,
+        if (employeeId != null) 'employee_id': employeeId,
       });
       if (response.status >= 400) {
         throw StateError('Création non confirmée');

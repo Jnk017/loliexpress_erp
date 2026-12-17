@@ -119,6 +119,24 @@ class ExpenseService {
     });
   }
 
+  Future<void> authorizePersonnelCashPayment(String expenseId) async {
+    await _client.rpc('authorize_personnel_cash_payment', params: {
+      'p_expense_id': expenseId,
+    });
+  }
+
+  Future<void> confirmPersonnelCashPayment(String expenseId,
+      Map<String, dynamic> quote, List<Map<String, num>> notes) async {
+    await _client.rpc('confirm_personnel_cash_payment', params: {
+      'p_expense_id': expenseId,
+      'p_account_id': quote['id'],
+      'p_payment_currency': quote['currency'],
+      'p_expected_rate': quote['rate'],
+      'p_expected_amount': quote['payment_amount'],
+      'p_notes': notes,
+    });
+  }
+
   Future<List<Map<String, dynamic>>> getExpenseHistory(String expenseId) async {
     final rows = await _client.rpc('get_expense_activity', params: {
       'p_expense_id': expenseId,

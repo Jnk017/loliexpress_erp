@@ -354,7 +354,8 @@ class _EditorService implements UserManagementService {
       required List<String> warehouseIds,
       String? phone,
       String? companyName,
-      String? temporaryPassword}) async {
+      String? temporaryPassword,
+      String? employeeId}) async {
     savedRoles = roles;
     this.warehouseIds = warehouseIds;
   }

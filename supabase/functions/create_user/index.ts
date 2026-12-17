@@ -17,6 +17,9 @@ export function validateCreateUserPayload(body: Record<string, unknown> | null):
   if (body?.warehouse_ids !== undefined && (!Array.isArray(body.warehouse_ids) ||
       body.warehouse_ids.some((id) => typeof id !== "string" ||
         !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)))) return "Invalid warehouse";
+  if (body?.employee_id != null &&
+      (typeof body.employee_id !== "string" ||
+       !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(body.employee_id))) return "Invalid employee";
   if (body && "password" in body) return "Use the temporary password field";
   const temporary = body?.temporary_password;
   if (temporary !== undefined &&
@@ -118,6 +121,15 @@ export function createUserHandler(serviceClient: SupabaseClient, supabaseUrl: st
       await serviceClient.auth.admin.deleteUser(invited.user.id);
       console.error(JSON.stringify({ event: "create_user_rollback", reason: "audit_failed", user_id: invited.user.id }));
       return json({ error: "User creation rolled back because audit logging failed" }, 500);
+    }
+    const { error: employeeError } = await userClient.rpc("link_personnel_account", {
+      p_user_id: invited.user.id,
+      p_employee_id: body?.employee_id ?? null,
+    });
+    if (employeeError) {
+      await serviceClient.auth.admin.deleteUser(invited.user.id);
+      console.error(JSON.stringify({ event: "create_user_rollback", reason: "personnel_link_failed", user_id: invited.user.id }));
+      return json({ error: "Personnel account link failed" }, 422);
     }
     console.info(JSON.stringify({ event: "user_created_by_admin", actor_id: authUser.user.id, user_id: invited.user.id, roles }));
     return json({ id: invited.user.id, invitation_sent: temporary === undefined }, 201);

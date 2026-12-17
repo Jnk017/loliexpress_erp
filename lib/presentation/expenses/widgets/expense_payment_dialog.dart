@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../services/expense_service.dart';
+import '../../../widgets/cash_count_grid.dart';
 
 class ExpensePaymentDialog extends StatefulWidget {
   const ExpensePaymentDialog({
@@ -11,12 +12,14 @@ class ExpensePaymentDialog extends StatefulWidget {
     required this.amount,
     required this.currency,
     required this.service,
+    this.requireCashCount = false,
   });
 
   final String expenseId;
   final num amount;
   final String currency;
   final ExpenseService service;
+  final bool requireCashCount;
 
   @override
   State<ExpensePaymentDialog> createState() => _ExpensePaymentDialogState();
@@ -27,9 +30,13 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
   String? _accountKey;
   String? _error;
   bool _paying = false;
+  final _notes = <int, int>{};
 
-  Future<List<Map<String, dynamic>>> _load() =>
-      widget.service.getPaymentAccounts(widget.expenseId);
+  Future<List<Map<String, dynamic>>> _load() => widget.service
+      .getPaymentAccounts(widget.expenseId)
+      .then((rows) => widget.requireCashCount
+          ? rows.where((row) => row['kind'] == 'cash').toList()
+          : rows);
 
   String _key(Map<String, dynamic> account) =>
       "${account['kind']}:${account['id']}";
@@ -49,14 +56,29 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
     return null;
   }
 
+  bool _validCashCount(Map<String, dynamic> account) =>
+      !widget.requireCashCount ||
+      CashCountGrid.total(_notes) ==
+          ((account['payment_amount'] as num? ?? 0) * 100).round();
+
   Future<void> _pay(Map<String, dynamic> account) async {
-    if (_paying || _unavailable(account) != null) return;
+    if (_paying || _unavailable(account) != null || !_validCashCount(account)) {
+      return;
+    }
     setState(() {
       _paying = true;
       _error = null;
     });
     try {
-      await widget.service.markAsPaid(widget.expenseId, account);
+      if (widget.requireCashCount) {
+        await widget.service.confirmPersonnelCashPayment(
+          widget.expenseId,
+          account,
+          CashCountGrid.payload(_notes),
+        );
+      } else {
+        await widget.service.markAsPaid(widget.expenseId, account);
+      }
       if (mounted) {
         setState(() => _paying = false);
         Navigator.of(context).pop(true);
@@ -66,6 +88,7 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
       setState(() {
         _paying = false;
         _accountKey = null;
+        _notes.clear();
         _accounts = _load();
         _error = error is PostgrestException && error.code == '42501'
             ? 'Vous ne pouvez pas payer cette dépense avec ce compte.'
@@ -131,7 +154,10 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
                         ],
                         onChanged: _paying
                             ? null
-                            : (value) => setState(() => _accountKey = value),
+                            : (value) => setState(() {
+                                  _accountKey = value;
+                                  _notes.clear();
+                                }),
                       ),
                     if (account != null) ...[
                       const SizedBox(height: 12),
@@ -146,6 +172,16 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
                         Text(
                             'Taux ${widget.currency == 'USD' ? 'vendeur' : 'acheteur'} : '
                             '${NumberFormat.decimalPattern('fr').format(rate)} CDF/USD'),
+                      if (widget.requireCashCount)
+                        CashCountGrid(
+                          key: ValueKey(_accountKey),
+                          currency: account['currency'] as String,
+                          title: 'Billetage décaissé',
+                          counts: _notes,
+                          enabled: !_paying,
+                          onChanged: (value, count) =>
+                              setState(() => _notes[value] = count),
+                        ),
                       if (_unavailable(account) case final String message)
                         Text(message,
                             style: TextStyle(color: theme.colorScheme.error)),
@@ -160,7 +196,8 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
                 FilledButton(
                   onPressed: _paying ||
                           account == null ||
-                          _unavailable(account) != null
+                          _unavailable(account) != null ||
+                          !_validCashCount(account)
                       ? null
                       : () => _pay(account),
                   child: Text(_paying ? 'Paiement…' : 'Confirmer le paiement'),

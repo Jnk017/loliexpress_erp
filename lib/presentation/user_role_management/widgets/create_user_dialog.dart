@@ -9,9 +9,10 @@ import '../../../services/user_management_service.dart';
 import 'user_site_fields.dart';
 
 class CreateUserDialog extends StatefulWidget {
-  const CreateUserDialog({super.key, this.service});
+  const CreateUserDialog({super.key, this.service, this.employee});
 
   final UserManagementService? service;
+  final Map<String, dynamic>? employee;
 
   @override
   State<CreateUserDialog> createState() => _CreateUserDialogState();
@@ -40,6 +41,14 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
   @override
   void initState() {
     super.initState();
+    final employee = widget.employee;
+    if (employee != null) {
+      _emailController.text = employee['email'] as String? ?? '';
+      _fullNameController.text = employee['full_name'] as String? ?? '';
+      _phoneController.text = employee['phone'] as String? ?? '';
+      final site = employee['warehouse_id'] as String?;
+      if (site != null) _sites = {site};
+    }
     _loadOptions();
   }
 
@@ -83,6 +92,7 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
 
     try {
       await _userService.createUser(
+        employeeId: widget.employee?['id'] as String?,
         email: _emailController.text.trim(),
         fullName: _fullNameController.text.trim(),
         roles: _roles.toList()..sort(),
