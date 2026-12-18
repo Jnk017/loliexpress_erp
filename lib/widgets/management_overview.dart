@@ -174,8 +174,16 @@ class _ManagementOverviewState extends State<ManagementOverview> {
                 if (snapshot.data == null) {
                   return const LinearProgressIndicator();
                 }
-                return Text(
-                    'Résultat net · ${ReportFormat.money(snapshot.data!['netProfit'] as num?, 'CDF')}');
+                final report = snapshot.data!;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        'Revenu net HT · ${ReportFormat.money(report['revenue'] as num?, 'CDF')}'),
+                    Text(
+                        'Résultat net · ${ReportFormat.money(report['netProfit'] as num?, 'CDF')}'),
+                  ],
+                );
               },
             ),
             Wrap(spacing: 8, children: [

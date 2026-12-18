@@ -261,7 +261,15 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
                         controller: _tabsController,
                         children: [
                           _overview(),
-                          _page(_decision.sales(context)),
+                          _page([
+                            KPIWidget(
+                              title: 'Revenu net reconnu · HT',
+                              value: _money(_metric('revenue')),
+                              isPositive: (_metric('revenue') ?? 0) >= 0,
+                              icon: Icons.receipt_long_outlined,
+                            ),
+                            ..._decision.sales(context),
+                          ]),
                           _page(_decision.inventory(context)),
                           _financialTab(),
                           _page(_decision.clients(context)),

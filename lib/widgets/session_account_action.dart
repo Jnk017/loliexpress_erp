@@ -71,6 +71,19 @@ class SessionAccountAction extends StatelessWidget {
                 ),
               if (Supabase.instance.client.auth.currentSession != null)
                 TextButton.icon(
+                  onPressed: () => Navigator.of(sheet).pop(
+                    RoleService.instance.canAccess('/reports-analytics')
+                        ? '/reports-analytics'
+                        : '/individual-reports',
+                  ),
+                  icon: const Icon(Icons.bar_chart_outlined),
+                  label: Text(
+                      RoleService.instance.canAccess('/reports-analytics')
+                          ? 'Rapports de gestion'
+                          : 'Mes rapports'),
+                ),
+              if (Supabase.instance.client.auth.currentSession != null)
+                TextButton.icon(
                   onPressed: () {
                     Navigator.of(sheet).pop('/operation-journal');
                   },

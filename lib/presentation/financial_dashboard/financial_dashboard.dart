@@ -192,15 +192,17 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                       _refresh(clear: true);
                     },
                   ),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.loliexpressRed,
-                      foregroundColor: Colors.white,
+                  if (!RoleService.instance.hasPermission('reports.site') ||
+                      RoleService.instance.hasPermission('finance.treasury'))
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.loliexpressRed,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: _newOperation,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Nouvelle opération'),
                     ),
-                    onPressed: _newOperation,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Nouvelle opération'),
-                  ),
                 ],
               ),
               if (_loading) ...[
@@ -272,9 +274,14 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
               Text('Outils comptables', style: theme.textTheme.titleLarge),
               Card(
                   child: Column(children: [
-                _tool(Icons.account_balance_outlined, 'Rapprochement bancaire',
-                    _data == null ? null : _reconcileBank),
-                const Divider(height: 1),
+                if (!RoleService.instance.hasPermission('reports.site') ||
+                    RoleService.instance.hasPermission('finance.treasury')) ...[
+                  _tool(
+                      Icons.account_balance_outlined,
+                      'Rapprochement bancaire',
+                      _data == null ? null : _reconcileBank),
+                  const Divider(height: 1),
+                ],
                 _tool(
                     Icons.file_download_outlined,
                     _exporting ? 'Export en cours…' : 'Export comptable · CSV',

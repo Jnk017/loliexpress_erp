@@ -400,8 +400,9 @@ class _MainDashboardState extends State<MainDashboard>
                     ? _buildCashierActions(theme)
                     : RoleWorkspacePanel(additionalCards: _managementCards())),
           ),
-          if (RoleService.instance.hasPermission('finance.reports') &&
-              RoleService.instance.hasPermission('finance.treasury'))
+          if (RoleService.instance.hasPermission('reports.site') ||
+              (RoleService.instance.hasPermission('finance.reports') &&
+                  RoleService.instance.hasPermission('finance.treasury')))
             const SliverPadding(
               padding: EdgeInsets.symmetric(horizontal: AppTheme.spaceLarge),
               sliver: SliverToBoxAdapter(child: ManagementOverview()),

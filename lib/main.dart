@@ -161,7 +161,10 @@ class _MyAppState extends State<MyApp> {
                 }
 
                 // Check role access
-                final journalAllowed = routeName == '/operation-journal' &&
+                final journalAllowed = const [
+                      '/operation-journal',
+                      '/individual-reports'
+                    ].contains(routeName) &&
                     Supabase.instance.client.auth.currentSession != null;
                 if (!journalAllowed &&
                     !RoleService.instance.canAccess(routeName)) {

@@ -65,8 +65,8 @@ class RoleService {
       'finance.expenses.pay',
       'finance.expenses.pay_site_cash'
     ],
-    '/reports-analytics': ['finance.reports'],
-    '/financial-dashboard': ['finance.reports'],
+    '/reports-analytics': ['finance.reports', 'reports.site'],
+    '/financial-dashboard': ['finance.reports', 'reports.site'],
     '/supplier-rebates': ['finance.rebates'],
     '/delivery-tracking': ['deliveries.assigned', 'deliveries.manage'],
     '/settings-configuration': ['settings.manage'],

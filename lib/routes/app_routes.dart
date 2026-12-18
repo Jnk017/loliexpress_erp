@@ -21,6 +21,7 @@ import '../presentation/main_dashboard/main_dashboard.dart';
 import '../presentation/notifications_center/notifications_center.dart';
 import '../presentation/product_catalog/product_catalog.dart';
 import '../presentation/reports_analytics/reports_analytics.dart';
+import '../presentation/reports_analytics/individual_report_screen.dart';
 import '../presentation/sales_order_processing/sales_order_processing.dart';
 import '../presentation/security_alert_center/security_alert_center.dart';
 import '../presentation/security_dashboard/security_dashboard.dart';
@@ -75,6 +76,7 @@ class AppRoutes {
         mainDashboard: (context) => const MainDashboard(),
         adminDashboard: (context) => const AdminDashboard(),
         aiAssistant: (context) => const AiAssistantScreen(),
+        '/individual-reports': (_) => const IndividualReportScreen(),
         '/operation-journal': (_) => const OperationJournalScreen(),
         financialDashboard: (context) => const FinancialDashboard(),
         '/personnel': (context) => const PersonnelScreen(),
