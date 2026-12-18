@@ -59,10 +59,10 @@ void main() {
                 'unit_of_measure': 'pièce',
                 'inventory_packaging': {
                   'base_unit': 'pièce',
-                  'packages': {'Paquet': 12}
+                  'packages': {'Paquet': 12, 'Palette': 1680}
                 },
                 'inventory_stock': [
-                  {'warehouse_id': warehouse, 'quantity': 500}
+                  {'warehouse_id': warehouse, 'quantity': 4000}
                 ],
               }
             ];
@@ -77,11 +77,11 @@ void main() {
             ];
           case '/rest/v1/rpc/quote_order_sale_price':
             final params = jsonDecode(request.body) as Map;
-            body = params['p_unit'] == 'Paquet'
-                ? 8200
-                : params['p_customer_id'] == 'new-client'
-                    ? 700
-                    : 750;
+            body = switch (params['p_unit']) {
+              'Palette' => 630000,
+              'Paquet' => params['p_customer_id'] == 'new-client' ? 8200 : 4500,
+              _ => params['p_customer_id'] == 'new-client' ? 700 : 750,
+            };
           case '/rest/v1/rpc/create_order_with_items':
             orderPayload = jsonDecode(request.body) as Map<String, dynamic>;
             body = {'id': 'order', 'order_number': 'ORD-TEST-001'};
@@ -205,6 +205,74 @@ void main() {
       'sale_unit_price': 8200.0,
     });
     expect(find.text('Imprimer le bon de commande'), findsOneWidget);
+  });
+
+  testWidgets('keeps distinct packages of the same product in the cart',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(450, 920));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(Sizer(
+      builder: (_, __, ___) => MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const SalesOrderProcessing(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Rechercher un client'), 'initial');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Client initial'));
+    await tester.pumpAndSettle();
+
+    Future<void> addWater() async {
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Rechercher un produit…'), 'EAU-075');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Aquafina').first);
+      await tester.pumpAndSettle();
+    }
+
+    await addWater();
+    await tester.tap(find.text('Panier : 1 article'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('pièce'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Palette').last);
+    await tester.pumpAndSettle();
+    expect(find.text('630000.00 CDF × 1'), findsOneWidget);
+
+    await tester.tap(find.text('Ajouter des produits'));
+    await tester.pumpAndSettle();
+    await addWater();
+    await tester.tap(find.text('Panier : 2 articles'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('pièce'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Paquet').last);
+    await tester.pumpAndSettle();
+    expect(find.text('630000.00 CDF × 1'), findsOneWidget);
+    expect(find.text('4500.00 CDF × 1'), findsOneWidget);
+    final submit = find.text('Créer la commande');
+    await tester.scrollUntilVisible(submit, 240,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(orderPayload!['p_items'], [
+      {
+        'product_id': 'water',
+        'quantity': 1,
+        'unit': 'Palette',
+        'base_units_per_sale_unit': 1680,
+        'sale_unit_price': 630000.0,
+      },
+      {
+        'product_id': 'water',
+        'quantity': 1,
+        'unit': 'Paquet',
+        'base_units_per_sale_unit': 12,
+        'sale_unit_price': 4500.0,
+      },
+    ]);
   });
 
   test('generates a PDF from persisted lines, quantities and totals', () async {

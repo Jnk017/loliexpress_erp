@@ -219,11 +219,14 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     }
 
     final existingIndex = _orderItems.indexWhere(
-      (item) => item['productId'] == product['id'],
+      (item) =>
+          item['productId'] == product['id'] &&
+          item['saleUnit'] == product['stockUnit'],
     );
-    if (existingIndex >= 0 &&
-        !_quantityFits((_orderItems[existingIndex]['quantity'] as int) + 1,
-            _orderItems[existingIndex]['saleFactor'] as int, stock)) {
+    final existingItem = existingIndex < 0 ? null : _orderItems[existingIndex];
+    final nextQuantity = (existingItem?['quantity'] as int? ?? 0) + 1;
+    if (!_quantityFits(nextQuantity, 1, stock, product['id'],
+        replacing: existingItem)) {
       _showStockAlert(product['name'] as String, stock ?? 100000);
       return;
     }
@@ -256,15 +259,24 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(
         content: Text('Produit ajouté au panier.'),
+        behavior: SnackBarBehavior.floating,
+        margin: EdgeInsets.fromLTRB(16, 0, 16, 76),
         duration: Duration(milliseconds: 900),
       ));
   }
 
-  bool _quantityFits(int quantity, int factor, int? stock) {
+  bool _quantityFits(int quantity, int factor, int? stock, Object? productId,
+      {Map<String, dynamic>? replacing}) {
     final baseQuantity = quantity * factor;
-    return quantity > 0 &&
-        baseQuantity <= 100000 &&
-        (stock == null || baseQuantity <= stock);
+    if (quantity < 1 || baseQuantity > 100000) return false;
+    if (stock == null) return true;
+    final otherLines = _orderItems.where((line) =>
+        !identical(line, replacing) && line['productId'] == productId);
+    final otherQuantity = otherLines.fold<int>(
+        0,
+        (sum, line) =>
+            sum + (line['quantity'] as int) * (line['saleFactor'] as int));
+    return baseQuantity + otherQuantity <= stock;
   }
 
   Future<void> _handleSaleUnitChange(int index, String unit) async {
@@ -274,7 +286,9 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
     final item = _orderItems[index];
     final factor = (item['saleUnits'] as Map<String, int>)[unit]!;
     final stock = item['maxStock'] as int?;
-    if (!_quantityFits(item['quantity'] as int, factor, stock)) {
+    if (!_quantityFits(
+        item['quantity'] as int, factor, stock, item['productId'],
+        replacing: item)) {
       _showStockAlert(item['name'] as String, stock ?? 100000);
       return;
     }
@@ -287,7 +301,9 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
         currency: _orderCurrency,
       );
       if (!mounted || !_orderItems.contains(item)) return;
-      if (!_quantityFits(item['quantity'] as int, factor, stock)) return;
+      if (!_quantityFits(
+          item['quantity'] as int, factor, stock, item['productId'],
+          replacing: item)) return;
       setState(() {
         item['saleUnit'] = unit;
         item['saleFactor'] = factor;
@@ -308,7 +324,9 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
   void _handleQuantityChange(int index, int newQuantity) {
     final item = _orderItems[index];
     final stock = item['maxStock'] as int?;
-    if (!_quantityFits(newQuantity, item['saleFactor'] as int, stock)) {
+    if (!_quantityFits(
+        newQuantity, item['saleFactor'] as int, stock, item['productId'],
+        replacing: item)) {
       _showStockAlert(item['name'] as String, stock ?? 100000);
       return;
     }
@@ -773,7 +791,8 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       return;
     }
     if (_orderItems.any((item) => !_quantityFits(item['quantity'] as int,
-        item['saleFactor'] as int, item['maxStock'] as int?))) {
+        item['saleFactor'] as int, item['maxStock'] as int?, item['productId'],
+        replacing: item))) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Ajustez les quantités au stock du site du client.'),
       ));

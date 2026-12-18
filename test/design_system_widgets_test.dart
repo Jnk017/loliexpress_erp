@@ -143,7 +143,21 @@ void main() {
                 'id': 'product-1',
                 'name': 'Produit de démonstration',
                 'sku': 'DEMO',
-                'price': 4500.0,
+                'price': 500.0,
+                'packaged_prices': [
+                  {
+                    'unit': 'Palette',
+                    'price': 500000,
+                    'currency': 'CDF',
+                    'negotiated': true
+                  },
+                  {
+                    'unit': 'Paquet',
+                    'price': 4500,
+                    'currency': 'CDF',
+                    'negotiated': false
+                  },
+                ],
                 'currency': 'CDF',
                 'currentStock': 0,
                 'minStock': 5,
@@ -158,6 +172,12 @@ void main() {
       ),
     ));
     expect(find.text('Rupture · 0 unité'), findsOneWidget);
+    expect(
+        find.textContaining(
+            RegExp(r'^Palette · 500\s000 CDF · Tarif négocié$')),
+        findsOneWidget);
+    expect(
+        find.textContaining(RegExp(r'^Paquet · 4\s500 CDF$')), findsOneWidget);
     expect(find.textContaining('Statut:'), findsNothing);
     final image = find.byType(ClipRRect);
     expect(tester.getSize(image.last), const Size.square(80));

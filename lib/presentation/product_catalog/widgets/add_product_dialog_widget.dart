@@ -108,7 +108,12 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
       _baseUnit = config['base_unit'] as String;
       final units = config['packages'] as Map<String, dynamic>;
       for (final entry in units.entries) {
-        _packages.add(_PackageDraft(entry.key, entry.value.toString()));
+        final prices = product['sale_packaged_prices'] as Map?;
+        _packages.add(_PackageDraft(
+          entry.key,
+          entry.value.toString(),
+          prices?[entry.key]?.toString() ?? '',
+        ));
       }
     }
     _autoGenerateSku = false;
@@ -251,6 +256,10 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
               item.label.trim(): int.parse(item.count),
           },
         },
+      'sale_packaged_prices': {
+        for (final item in _packages)
+          item.label.trim(): _parsePrice(item.price)!,
+      },
       'min_stock_level': int.tryParse(_minStockController.text.trim()) ?? 0,
       'barcode': _optionalText(_barcodeController.text),
       'description': _optionalText(_descriptionController.text),
@@ -787,6 +796,30 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
                             : null;
                       },
                     ),
+                    const SizedBox(height: AppTheme.spaceSmall),
+                    TextFormField(
+                      initialValue: item.price,
+                      enabled: !_busy,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: 'Prix catalogue du conditionnement',
+                        suffixText: _selectedCurrency,
+                      ),
+                      onChanged: (value) => item.price = value,
+                      validator: (value) {
+                        final price = _parsePrice(value ?? '');
+                        if (price == null ||
+                            !price.isFinite ||
+                            price < 0 ||
+                            price > 99999999.99 ||
+                            !RegExp(r'^\d+(?:[.,]\d{1,2})?$')
+                                .hasMatch(value!.trim())) {
+                          return 'Indiquez un prix avec au plus deux décimales.';
+                        }
+                        return null;
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -796,8 +829,8 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
               child: TextButton.icon(
                 onPressed: _busy || _baseUnit == null
                     ? null
-                    : () =>
-                        setState(() => _packages.add(_PackageDraft('', ''))),
+                    : () => setState(
+                        () => _packages.add(_PackageDraft('', '', ''))),
                 icon: const Icon(Icons.add),
                 label: const Text('Ajouter un conditionnement'),
               ),
@@ -907,8 +940,9 @@ class _AddProductDialogWidgetState extends State<AddProductDialogWidget> {
 }
 
 class _PackageDraft {
-  _PackageDraft(this.label, this.count);
+  _PackageDraft(this.label, this.count, this.price);
 
   String label;
   String count;
+  String price;
 }

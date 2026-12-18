@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
-SELECT plan(107);
+SELECT plan(124);
 
 -- Deterministic identities for all application roles plus isolation controls.
 INSERT INTO auth.users (
@@ -311,7 +311,8 @@ SELECT ok((SELECT count(*) FROM public.security_events) >= 0,'admin can read sec
 RESET ROLE;
 
 -- Packaged negotiated pricing through the production RPCs.
-UPDATE public.products SET unit_price=375,
+UPDATE public.products SET unit_price=500,
+ sale_packaged_prices='{"Palette":630000,"Paquet":4500}'::jsonb,
  inventory_packaging=jsonb_build_object('base_unit',unit_of_measure,'packages','{"Palette":1680,"Paquet":12}'::jsonb)
 WHERE id='30000000-0000-0000-0000-000000000001';
 INSERT INTO public.exchange_rates(currency_pair,rate,buyer_rate,seller_rate,effective_at)
@@ -329,6 +330,14 @@ SELECT lives_ok($$SELECT public.set_customer_packaged_price(
 SELECT results_eq($$SELECT price,catalog_price FROM public.list_customer_packaged_prices(
  '20000000-0000-0000-0000-000000000001')$$,
  $$VALUES (500000::numeric,630000::numeric)$$,'admin sees negotiated and public package prices');
+SELECT is(public.quote_order_sale_price('20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','Paquet','CDF'),
+  4500::numeric,'negotiated palette leaves the package catalogue price intact');
+SELECT is(public.quote_order_sale_price('20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','pièce','CDF'),
+  500::numeric,'negotiated palette leaves the base catalogue price intact');
+SELECT is(public.quote_order_sale_price('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','Palette','CDF'),
+  630000::numeric,'public palette price is independent of the bottle price');
+SELECT is(public.quote_order_sale_price('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','Paquet','CDF'),
+  4500::numeric,'public pack price is independent of the bottle price');
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000007',true);
 SET LOCAL ROLE authenticated;
@@ -342,6 +351,14 @@ SELECT is((public.create_order_with_items(
  '20000000-0000-0000-0000-000000000001',
  '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1,"unit":"Palette"}]',
  'negotiated B2B','CDF')).total_amount,500000::numeric,'B2B order totals exactly 500000 CDF');
+SELECT is((public.create_order_with_items('20000000-0000-0000-0000-000000000001',
+ '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":2,"unit":"Palette"},{"product_id":"30000000-0000-0000-0000-000000000001","quantity":5,"unit":"Paquet"}]',
+ 'mixed package B2B','CDF')).total_amount,1022500::numeric,'mixed units retain their independent prices in one B2B order');
+SELECT results_eq($$SELECT u->>'unit',(u->>'price')::numeric,(u->>'negotiated')::boolean
+ FROM public.get_b2b_packaged_catalog_offers(ARRAY['30000000-0000-0000-0000-000000000001'::uuid]) o
+ CROSS JOIN LATERAL jsonb_array_elements(o.packaged_prices) u ORDER BY u->>'unit'$$,
+ $$VALUES ('Palette',500000::numeric,true),('Paquet',4500::numeric,false)$$,
+ 'B2B catalogue distinguishes negotiated and standard units');
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',true);
 SET LOCAL ROLE authenticated;
@@ -371,6 +388,19 @@ SELECT is((public.issue_manual_invoice(gen_random_uuid(),'20000000-0000-0000-000
  'home_delivery',false,'delivery_fee',0,'expected_total',500000,
  'items','[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1,"unit":"Palette","unit_price":500000}]'::jsonb)
  )->'invoice'->>'total_amount')::numeric,500000::numeric,'manual B2B invoice is issued with the packaged tariff');
+SELECT is((public.create_order_with_items('20000000-0000-0000-0000-000000000002',
+ '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1,"unit":"Palette"}]',
+ 'public palette','CDF')).total_amount,630000::numeric,'public palette produces 630000 CDF');
+SELECT is((public.create_order_with_items('20000000-0000-0000-0000-000000000002',
+ '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":140,"unit":"Paquet"}]',
+ 'public packs','CDF')).total_amount,630000::numeric,'public packs produces 630000 CDF');
+SELECT is((public.create_order_with_items('20000000-0000-0000-0000-000000000002',
+ '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1680,"unit":"pièce"}]',
+ 'public bottles','CDF')).total_amount,840000::numeric,'public bottles produces 840000 CDF');
+SELECT results_eq($$SELECT i.quantity FROM public.order_items i
+ JOIN public.sales_orders o ON o.id=i.order_id
+ WHERE o.notes IN ('public bottles','public packs','public palette') ORDER BY o.notes$$,
+ $$VALUES (1680),(1680),(1680)$$,'all public sale packaging choices persist 1680 stock units');
 SELECT lives_ok($$SELECT public.set_customer_packaged_price(
  '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
  'Palette','CDF',510000)$$,'editing a package tariff succeeds');
@@ -409,6 +439,38 @@ SELECT results_eq($$SELECT action_type::text FROM public.audit_logs
  'tariff audit captures creation, update and deletion');
 SELECT is(500000::numeric - public.inventory_weighted_issue(500000,1680,1680),0::numeric,
  'a palette sold at its weighted acquisition value has zero gross margin');
+
+SET LOCAL ROLE authenticated;
+SELECT is((public.issue_manual_invoice(gen_random_uuid(),'20000000-0000-0000-0000-000000000002','CDF',
+ jsonb_build_object('issue_date',(now() AT TIME ZONE 'Africa/Kinshasa')::date,'payment_mode','cash',
+ 'home_delivery',false,'delivery_fee',0,'expected_total',630000,
+ 'items','[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1,"unit":"Palette","unit_price":630000}]'::jsonb)
+ )->'invoice'->>'total_amount')::numeric,630000::numeric,'manual invoice uses the independent public palette price');
+SELECT public.set_customer_packaged_price('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','Paquet','CDF',4000);
+SELECT is((public.create_order_with_items('20000000-0000-0000-0000-000000000002',
+ '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":140,"unit":"Paquet"}]',
+ 'negotiated packs only','CDF')).total_amount,560000::numeric,'140 negotiated packs use the per-pack price, not the pallet tariff');
+SELECT is(public.quote_order_sale_price('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','Palette','CDF'),
+  630000::numeric,'a negotiated pack leaves the public palette price intact');
+SELECT public.set_customer_packaged_price('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','Palette','CDF',500000);
+SELECT public.set_customer_packaged_price('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','pièce','CDF',475);
+SELECT is((public.create_order_with_items('20000000-0000-0000-0000-000000000002',
+ '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1,"unit":"Palette"},{"product_id":"30000000-0000-0000-0000-000000000001","quantity":2,"unit":"Paquet"},{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1,"unit":"pièce"}]',
+ 'all package prices negotiated','CDF')).total_amount,508475::numeric,'three independent negotiated prices apply in the same order');
+RESET ROLE;
+UPDATE public.products SET sale_packaged_prices=jsonb_set(sale_packaged_prices,'{Palette}','640000')
+WHERE id='30000000-0000-0000-0000-000000000001';
+SELECT results_eq($$SELECT i.sale_unit_price,i.line_total FROM public.order_items i
+ JOIN public.sales_orders o ON o.id=i.order_id WHERE o.notes='public palette'$$,
+ $$VALUES (630000::numeric,630000::numeric)$$,'editing public palette price leaves the previous order intact');
+SELECT is((SELECT (sale_packaged_prices->>'Paquet')::numeric FROM public.products WHERE id='30000000-0000-0000-0000-000000000001'),
+  4500::numeric,'editing public palette price leaves public pack price unchanged');
+
+SELECT ok(EXISTS(SELECT 1 FROM public.manual_invoice_details
+ WHERE snapshot->'invoice'->>'customer_id'='20000000-0000-0000-0000-000000000002'
+   AND (snapshot->'lines'->0->>'unit_price')::numeric=630000
+   AND (snapshot->'lines'->0->>'line_total')::numeric=630000),
+ 'issued public palette invoice stays at 630000 after the catalogue price changes');
 
 -- Deliver the same negotiated order against the weighted cost of a received palette.
 DO $$
@@ -451,6 +513,8 @@ BEGIN
   IF public.confirm_delivery_mission(mission)->>'success' IS DISTINCT FROM 'true'
     THEN RAISE EXCEPTION 'Negotiated sale delivery failed'; END IF;
   PERFORM set_config('request.jwt.claim.sub',admin::text,true);
+  IF coalesce((SELECT quantity FROM public.inventory_stock WHERE product_id=product AND warehouse_id=site),0) <> 0
+    THEN RAISE EXCEPTION 'Delivered palette did not consume all 1680 received base units'; END IF;
 
   SELECT amount,cost INTO STRICT line
   FROM public.report_accounting_lines(now()-interval '1 hour',now()+interval '1 hour','CDF')
