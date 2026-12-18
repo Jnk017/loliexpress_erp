@@ -1,3 +1,4 @@
+import '../../widgets/operation_journal_action.dart';
 import '../../widgets/master_change_workflow.dart';
 import '../../widgets/session_account_action.dart';
 import 'package:file_picker/file_picker.dart';
@@ -591,6 +592,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
       appBar: AppBar(
         title: const Text('Réception des marchandises'),
         actions: [
+          const OperationJournalAction(),
           const SessionAccountAction(),
           IconButton(
             tooltip: 'Actualiser',

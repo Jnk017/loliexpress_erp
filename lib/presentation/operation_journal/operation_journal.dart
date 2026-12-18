@@ -32,6 +32,10 @@ class _OperationJournalScreenState extends State<OperationJournalScreen> {
     'restaurant': 'Restaurant',
     'livraison': 'Livraisons',
     'comptabilite': 'Comptabilité',
+    'ouverture_caisse': 'Ouverture de caisse',
+    'fermeture_caisse': 'Fermeture de caisse',
+    'transfert_caisse': 'Transfert de caisse',
+    'encaissement_restaurant': 'Encaissement restaurant',
   };
   Future<dynamic> _request(String function, [Map<String, dynamic>? params]) =>
       widget.request?.call(function, params) ??

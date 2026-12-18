@@ -1,3 +1,4 @@
+import '../restaurant/restaurant_invoice_list.dart';
 import '../../widgets/cash_count_grid.dart';
 import 'dart:typed_data';
 
@@ -2117,6 +2118,11 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
         showBackButton: true,
         variant: CustomAppBarVariant.standard,
         actions: [
+          IconButton(
+            tooltip: 'Factures restaurant',
+            onPressed: () => showRestaurantInvoices(context),
+            icon: const Icon(Icons.receipt_long_outlined),
+          ),
           IconButton(
             tooltip: 'Convertisseur rapide',
             icon: const Icon(Icons.calculate_outlined),

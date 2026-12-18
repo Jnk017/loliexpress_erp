@@ -1,3 +1,4 @@
+import 'operation_journal_action.dart';
 import 'forex_action.dart';
 import 'session_account_action.dart';
 import 'package:flutter/material.dart';
@@ -87,6 +88,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
       actions: [
         ...?_buildActions(context),
         const ForexAction(),
+        const OperationJournalAction(),
         const SessionAccountAction()
       ],
     );

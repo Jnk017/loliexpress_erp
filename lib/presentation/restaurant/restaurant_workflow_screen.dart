@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/request_id.dart';
+import '../../models/report_format.dart';
+import '../../widgets/operation_journal_action.dart';
+import 'restaurant_invoice_list.dart';
 import '../../widgets/screen_state_view.dart';
 import '../../widgets/session_account_action.dart';
 
@@ -141,6 +144,56 @@ class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
         () async => _client.rpc('send_restaurant_ticket', params: payload));
   }
 
+  Future<void> _collect(Map ticket) async {
+    final id = ticket['id'] as String;
+    await _run(() async {
+      final accounts = await _client
+          .rpc('restaurant_payment_accounts', params: {'p_id': id}) as List;
+      if (!mounted) return;
+      if (accounts.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Aucune caisse ou compte Mobile Money actif dans la devise du ticket sur ce site.'),
+          showCloseIcon: true,
+        ));
+        return;
+      }
+      final total = ReportFormat.money(
+          ticket['amount'] as num?, ticket['currency'] as String);
+      final account = await showDialog<Map>(
+        context: context,
+        builder: (dialog) => SimpleDialog(
+          title: Text('Encaisser $total'),
+          children: [
+            for (final account in accounts)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialog, account),
+                child: Text(
+                    "${account['name']} · ${account['kind'] == 'cash' ? 'Espèces' : 'Mobile Money'}"),
+              ),
+            TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('Annuler')),
+          ],
+        ),
+      );
+      if (!mounted || account == null) return;
+      final invoice = await _client.rpc('settle_restaurant_ticket', params: {
+        'p_id': id,
+        'p_kind': account['kind'],
+        'p_account_id': account['id'],
+      }) as Map;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content:
+            Text("Paiement enregistré · Facture ${invoice['invoice_number']}"),
+        showCloseIcon: true,
+      ));
+      await showRestaurantInvoices(context,
+          initialInvoiceId: invoice['id'] as String);
+    });
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
@@ -156,6 +209,13 @@ class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
                 onPressed: () =>
                     Navigator.of(context).pushNamed('/notifications-center'),
                 icon: const Icon(Icons.notifications_outlined)),
+            const OperationJournalAction(),
+            if (!widget.kitchen)
+              IconButton(
+                tooltip: 'Factures restaurant',
+                onPressed: () => showRestaurantInvoices(context),
+                icon: const Icon(Icons.receipt_long_outlined),
+              ),
             const SessionAccountAction(),
           ],
         ),
@@ -212,6 +272,7 @@ class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
       'ordered' => 'En attente',
       'preparing' => 'En préparation',
       'prepared' => 'Prêt',
+      'served' => 'Servi · À encaisser',
       _ => 'En cours',
     };
     final action = switch ((widget.kitchen, status)) {
@@ -232,6 +293,12 @@ class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
                 style: Theme.of(context).textTheme.headlineSmall),
             Text("${ticket['quantity']} × ${ticket['dish']} · $label"),
             Text(ticket['kitchen'] as String),
+            if (!widget.kitchen && status == 'served')
+              FilledButton.icon(
+                onPressed: _busy ? null : () => _collect(ticket),
+                icon: const Icon(Icons.point_of_sale_outlined),
+                label: const Text('Encaisser'),
+              ),
             if (action != null) ...[
               const SizedBox(height: 12),
               FilledButton(

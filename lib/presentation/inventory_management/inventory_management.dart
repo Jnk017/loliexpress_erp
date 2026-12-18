@@ -108,7 +108,7 @@ class _InventoryManagementState extends State<InventoryManagement>
           .toList();
       if (eligible.isEmpty) {
         _stockMessage(transfer
-            ? 'Aucun stock disponible à transférer dans la sélection.'
+            ? 'Aucun produit en stock dans cet entrepôt. Sélectionnez un autre entrepôt source ou réceptionnez d’abord du stock.'
             : 'Aucune ligne de stock à compter. Réceptionnez d’abord les marchandises.');
         return;
       }
@@ -183,12 +183,23 @@ class _InventoryManagementState extends State<InventoryManagement>
                           onChanged: (value) =>
                               updateDialog(() => destination = value),
                         ),
+                      if (transfer &&
+                          source != null &&
+                          !eligible.any((row) => row['warehouse_id'] == source))
+                        const Text(
+                          'Aucun produit en stock dans cet entrepôt. '
+                          'Sélectionnez un autre entrepôt source ou réceptionnez '
+                          'd’abord du stock.',
+                        ),
                       DropdownMenu<Map<String, dynamic>>(
                         key: ValueKey(('product', source)),
                         expandedInsets: EdgeInsets.zero,
                         enableFilter: true,
                         requestFocusOnTap: true,
-                        enabled: source != null,
+                        enabled: source != null &&
+                            (!transfer ||
+                                eligible.any(
+                                    (row) => row['warehouse_id'] == source)),
                         label: const Text('Rechercher un produit'),
                         dropdownMenuEntries: [
                           for (final row in eligible)

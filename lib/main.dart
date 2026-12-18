@@ -4,6 +4,7 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sizer/sizer.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import '../core/app_export.dart';
@@ -160,7 +161,10 @@ class _MyAppState extends State<MyApp> {
                 }
 
                 // Check role access
-                if (!RoleService.instance.canAccess(routeName)) {
+                final journalAllowed = routeName == '/operation-journal' &&
+                    Supabase.instance.client.auth.currentSession != null;
+                if (!journalAllowed &&
+                    !RoleService.instance.canAccess(routeName)) {
                   return MaterialPageRoute(
                     builder: (context) => Scaffold(
                       appBar: AppBar(title: const Text('Accès refusé')),

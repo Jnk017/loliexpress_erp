@@ -11,7 +11,7 @@ class SessionAccountAction extends StatelessWidget {
     final auth = AuthService.instance;
     final details =
         Supabase.instance.client.rpc('get_my_session_account_details');
-    final logout = await showModalBottomSheet<bool>(
+    final action = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       builder: (sheet) => SafeArea(
@@ -64,30 +64,32 @@ class SessionAccountAction extends StatelessWidget {
               if (RoleService.instance.canAccess('/ai-assistant'))
                 TextButton.icon(
                   onPressed: () {
-                    Navigator.of(sheet).pop();
-                    Navigator.of(context).pushNamed('/ai-assistant');
+                    Navigator.of(sheet).pop('/ai-assistant');
                   },
                   icon: const Icon(Icons.auto_awesome_outlined),
                   label: const Text('Ouvrir Mariel'),
                 ),
-              if (RoleService.instance.canAccess('/operation-journal'))
+              if (Supabase.instance.client.auth.currentSession != null)
                 TextButton.icon(
                   onPressed: () {
-                    Navigator.of(sheet).pop();
-                    Navigator.of(context).pushNamed('/operation-journal');
+                    Navigator.of(sheet).pop('/operation-journal');
                   },
                   icon: const Icon(Icons.history_outlined),
                   label: const Text('Journal des opérations'),
                 ),
               OutlinedButton.icon(
-                onPressed: () => Navigator.of(sheet).pop(true),
+                onPressed: () => Navigator.of(sheet).pop('logout'),
                 icon: const Icon(Icons.logout),
                 label: const Text('Se déconnecter'),
               ),
             ]),
       ))),
     );
-    if (logout != true || !context.mounted) return;
+    if (action == null || !context.mounted) return;
+    if (action != 'logout') {
+      Navigator.of(context, rootNavigator: true).pushNamed(action);
+      return;
+    }
     try {
       await auth.signOut();
       RoleService.instance.setRole(null);

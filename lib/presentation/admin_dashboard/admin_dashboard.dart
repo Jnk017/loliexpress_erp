@@ -1,3 +1,4 @@
+import '../../widgets/operation_journal_action.dart';
 import 'widgets/b2b_support_inbox.dart';
 import '../../widgets/master_change_workflow.dart';
 import '../../widgets/session_account_action.dart';
@@ -164,6 +165,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       appBar: AppBar(
         title: const Text('Tableau de bord admin'),
         actions: [
+          const OperationJournalAction(),
           const SessionAccountAction(),
           IconButton(
             tooltip: 'Actualiser',
