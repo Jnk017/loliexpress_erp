@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../../../models/invoice_payment_settings.dart';
 import '../../../services/company_settings_service.dart';
 
-Future<void> editInvoicePaymentSettings(BuildContext context) async {
-  const service = CompanySettingsService();
-  final InvoicePaymentSettings settings;
+Future<void> editInvoicePaymentSettings(
+  BuildContext context, {
+  CompanySettingsService service = const CompanySettingsService(),
+}) async {
+  final InvoicePaymentSettings? saved;
   try {
-    settings = await service.loadInvoicePaymentSettings();
+    saved = await service.findInvoicePaymentSettings();
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -17,6 +19,7 @@ Future<void> editInvoicePaymentSettings(BuildContext context) async {
     return;
   }
   if (!context.mounted) return;
+  final settings = saved ?? InvoicePaymentSettings.initialDraft;
   final modes = settings.modes.toSet();
   final conditions = Map<String, String>.from(settings.terms);
   var delays = settings.days.join(', ');
@@ -30,7 +33,9 @@ Future<void> editInvoicePaymentSettings(BuildContext context) async {
     builder: (dialog) => StatefulBuilder(
       builder: (_, update) => AlertDialog(
         scrollable: true,
-        title: const Text('Conditions de paiement'),
+        title: Text(saved == null
+            ? 'Configurer les conditions de paiement'
+            : 'Conditions de paiement'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

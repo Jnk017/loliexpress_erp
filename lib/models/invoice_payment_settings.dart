@@ -7,6 +7,14 @@ class InvoicePaymentSettings {
     required this.terms,
   });
 
+  static const initialDraft = InvoicePaymentSettings(
+    modes: ['cash', 'delivery', 'term'],
+    days: [15, 30, 45, 60, 90],
+    defaultMode: 'term',
+    defaultDays: 30,
+    terms: {'cash': '', 'delivery': '', 'term': ''},
+  );
+
   static const labels = {
     'cash': 'Espèces / Comptant',
     'delivery': 'Paiement à la livraison',

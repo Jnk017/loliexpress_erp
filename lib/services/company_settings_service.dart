@@ -18,18 +18,24 @@ class CompanySettingsService {
     return InvoicePaymentSettings.fromRow(row);
   }
 
+  Future<InvoicePaymentSettings?> findInvoicePaymentSettings() async {
+    final row =
+        await _client.from('invoice_payment_settings').select().maybeSingle();
+    return row == null ? null : InvoicePaymentSettings.fromRow(row);
+  }
+
   Future<void> saveInvoicePaymentSettings(
       InvoicePaymentSettings settings) async {
     await _client
         .from('invoice_payment_settings')
-        .update({
+        .upsert({
+          'singleton': true,
           'enabled_modes': settings.modes,
           'allowed_days': settings.days,
           'default_mode': settings.defaultMode,
           'default_days': settings.defaultDays,
           'terms': settings.terms,
-        })
-        .eq('singleton', true)
+        }, onConflict: 'singleton')
         .select('singleton')
         .single();
   }

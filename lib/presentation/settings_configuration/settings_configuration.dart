@@ -280,6 +280,8 @@ class _SettingsConfigurationScreenState
                 TextFormField(
                   initialValue: edits[field.key],
                   obscureText: secret,
+                  keyboardType:
+                      field.key == 'email' ? TextInputType.emailAddress : null,
                   onChanged: (value) => edits[field.key] = value,
                   decoration: InputDecoration(labelText: field.value),
                 ),
@@ -301,16 +303,27 @@ class _SettingsConfigurationScreenState
   }
 
   Future<void> _showEditProfileDialog() async {
-    final input = await _requestFields(
-        'Profil utilisateur',
-        const {'full_name': 'Nom complet', 'phone': 'Téléphone'},
-        {'full_name': _userName, 'phone': _userPhone});
+    final input = await _requestFields('Profil utilisateur', const {
+      'full_name': 'Nom complet',
+      'phone': 'Téléphone',
+      'email': 'Adresse e-mail de connexion',
+    }, {
+      'full_name': _userName,
+      'phone': _userPhone,
+      'email': _userEmail
+    });
     if (!mounted || input == null) return;
     final id = Supabase.instance.client.auth.currentUser?.id;
     if (id == null || input['full_name']!.trim().isEmpty) {
       _showSettingsMessage('Le nom complet est obligatoire.');
       return;
     }
+    final email = input['email']!.trim().toLowerCase();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      _showSettingsMessage('Saisissez une adresse e-mail valide.');
+      return;
+    }
+    final emailChanged = email != _userEmail.toLowerCase();
     try {
       await Supabase.instance.client
           .from('user_profiles')
@@ -323,7 +336,29 @@ class _SettingsConfigurationScreenState
           .single();
       if (!mounted) return;
       await _loadUserProfile();
-      if (mounted) _showSettingsMessage('Profil enregistré.');
+      if (!mounted) return;
+      if (!emailChanged) {
+        _showSettingsMessage('Profil enregistré.');
+        return;
+      }
+      try {
+        final confirmed = await AuthService.instance.requestEmailChange(email);
+        if (!mounted) return;
+        if (confirmed) {
+          await _loadUserProfile();
+          if (mounted) _showSettingsMessage('Adresse e-mail mise à jour.');
+        } else {
+          _showSettingsMessage(
+            'Profil enregistré. Suivez les liens de confirmation envoyés par e-mail.',
+          );
+        }
+      } catch (_) {
+        if (mounted) {
+          _showSettingsMessage(
+            'Profil enregistré. La demande de changement d’e-mail a échoué.',
+          );
+        }
+      }
     } catch (_) {
       if (mounted) {
         _showSettingsMessage('Le profil n’a pas pu être enregistré.');

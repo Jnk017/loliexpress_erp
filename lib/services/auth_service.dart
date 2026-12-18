@@ -95,6 +95,11 @@ class AuthService {
     return profile['must_change_password'] == true;
   }
 
+  Future<bool> requestEmailChange(String email) async {
+    final result = await _client.auth.updateUser(UserAttributes(email: email));
+    return result.user?.email?.toLowerCase() == email.toLowerCase();
+  }
+
   Future<void> changePassword(String password) async {
     if (password.length < 8) {
       throw ArgumentError(
