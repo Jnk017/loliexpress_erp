@@ -89,6 +89,8 @@ BEGIN
  PERFORM public.review_daily_cash_transfer(bank_dep,true);
  IF (SELECT current_balance FROM public.bank_accounts WHERE id=bank)<>25
     OR (SELECT count(*) FROM public.operational_treasury_postings WHERE operation_id=bank_dep)<>2
+   OR (SELECT count(*) FROM public.cash_movements WHERE daily_transfer_id=bank_dep)<>1
+   OR (SELECT count(*) FROM public.bank_transactions WHERE daily_transfer_id=bank_dep)<>1
  THEN RAISE EXCEPTION 'Banque non rapprochée'; END IF;
  PERFORM public.review_daily_cash_transfer(dep,true);
  PERFORM public.review_daily_cash_transfer(dep,true);
@@ -103,6 +105,7 @@ BEGIN
  PERFORM public.review_daily_cash_transfer(disputed,true);
  IF (SELECT count(*) FROM public.operational_treasury_postings WHERE operation_id=inter)<>2
     OR (SELECT sum(signed_amount) FROM public.operational_treasury_postings WHERE operation_id=inter)<>0
+    OR (SELECT count(*) FROM public.cash_movements WHERE daily_transfer_id=inter)<>2
  THEN RAISE EXCEPTION 'Deux écritures équilibrées requises'; END IF;
  BEGIN
    UPDATE public.cash_registers SET current_balance=249 WHERE id=register_b;
@@ -158,6 +161,10 @@ BEGIN
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_a,'role','authenticated')::text,true);
  EXECUTE 'SET LOCAL ROLE authenticated';
  IF EXISTS(SELECT FROM public.bank_accounts WHERE id=bank) THEN RAISE EXCEPTION 'Caissier cumulé lit le solde bancaire'; END IF;
+ IF (public.get_admin_total_report(now()-interval '1 day',now()+interval '1 day')
+        #>>'{operations,bank_balance_cdf}')::numeric IS DISTINCT FROM 0 THEN
+   RAISE EXCEPTION 'Caissier cumulé lit le solde bancaire agrégé';
+ END IF;
  BEGIN
    PERFORM * FROM public.central_vault_balances;
    RAISE EXCEPTION 'Caissier cumulé lit directement le coffre';

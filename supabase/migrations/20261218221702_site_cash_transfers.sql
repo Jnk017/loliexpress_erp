@@ -71,7 +71,10 @@ BEGIN
    RAISE EXCEPTION 'Montant ou référence invalide' USING ERRCODE='22023';
  END IF;
  SELECT * INTO src FROM public.cash_registers WHERE id=p_source AND is_active AND delivery_driver_id IS NULL;
- IF src.warehouse_id IS NULL OR NOT public.can_access_warehouse(src.warehouse_id) THEN
+ IF src.warehouse_id IS NULL OR NOT public.can_access_warehouse(src.warehouse_id)
+   OR (p_kind<>'inter_sites' AND NOT EXISTS(
+      SELECT FROM public.user_warehouses w WHERE w.user_id=auth.uid() AND w.warehouse_id=src.warehouse_id))
+ THEN
    RAISE EXCEPTION 'Caisse source hors périmètre' USING ERRCODE='42501';
  END IF;
  IF p_kind='inter_sites' THEN
@@ -150,7 +153,8 @@ DECLARE t public.daily_cash_transfers; next_status text;
 BEGIN
  SELECT * INTO t FROM public.daily_cash_transfers WHERE id=p_id FOR UPDATE;
  IF t.id IS NULL OR t.kind<>'inter_sites' OR NOT public.daily_control_has_role('cashier')
-    OR NOT public.can_access_warehouse(t.destination_site) THEN
+    OR NOT EXISTS(SELECT FROM public.user_warehouses w
+      WHERE w.user_id=auth.uid() AND w.warehouse_id=t.destination_site) THEN
    RAISE EXCEPTION 'Réception hors périmètre' USING ERRCODE='42501';
  END IF;
  IF p_received IS NULL OR p_received<0 OR p_received>=1e16 OR p_received<>round(p_received,2) THEN
