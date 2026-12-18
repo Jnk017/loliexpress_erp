@@ -164,7 +164,7 @@ BEGIN
    FOR l IN SELECT * FROM public.daily_control_cash_lines WHERE session_id=p_id AND variance<>0 ORDER BY cash_register_id LOOP
      adjustment_id:=gen_random_uuid();
      INSERT INTO public.daily_close_write_context VALUES(pg_current_xact_id(),auth.uid(),'cash',l.cash_register_id);
-     PERFORM public.post_operational_treasury('daily_cash_variance',adjustment_id,p_id,
+     PERFORM public.post_operational_treasury('daily_cash_variance',adjustment_id,adjustment_id,
        'cash',l.cash_register_id,l.currency,l.variance);
      DELETE FROM public.daily_close_write_context WHERE transaction_id=pg_current_xact_id()
       AND actor_id=auth.uid() AND kind='cash' AND resource_id=l.cash_register_id;
@@ -195,7 +195,7 @@ BEGIN
  IF deficit AND p_value<0 THEN
    INSERT INTO public.expenses(id,category,description,amount,currency,status,requested_by,created_by,
     warehouse_id,expense_date,executed_at,approved_by,urgency)
-   VALUES(p_source,'Perte de clôture',s.variance_reason,abs(p_value),p_currency,'executed',s.initiated_by,
+   VALUES(p_source,CASE WHEN s.status='pending_opening_approval' THEN 'Perte d’ouverture' ELSE 'Perte de clôture' END,s.variance_reason,abs(p_value),p_currency,'executed',s.initiated_by,
     auth.uid(),s.warehouse_id,s.session_date,now(),auth.uid(),'normal');
  END IF;
  INSERT INTO public.operation_journal(operation_date,operation_type,reference_document,amount,currency,
@@ -205,7 +205,7 @@ BEGIN
    CASE WHEN deficit THEN 'out' ELSE 'in' END,s.warehouse_id,
    (SELECT w.name FROM public.warehouse_locations w WHERE w.id=s.warehouse_id),
    s.initiated_by,(SELECT p.full_name FROM public.user_profiles p WHERE p.id=s.initiated_by),
-   'daily_control_sessions',p_source,'variance','Écart de clôture',
+   'daily_control_sessions',p_source,'variance',CASE WHEN s.status='pending_opening_approval' THEN 'Écart d’ouverture' ELSE 'Écart de clôture' END,
    jsonb_strip_nulls(jsonb_build_object('responsable',s.initiated_by,'approbateur',auth.uid(),
       'motif',s.variance_reason,'delta_quantite',p_quantity)));
 END

@@ -7,6 +7,11 @@ DECLARE admin_id uuid; manager_id uuid; accountant_id uuid; cashier_a uuid:=gen_
  disputed uuid:=gen_random_uuid(); st uuid:=gen_random_uuid(); output_count integer;
  product uuid; bank uuid; bank_dep uuid:=gen_random_uuid();
  usd_a uuid; usd_b uuid; usd_inter uuid:=gen_random_uuid();
+ direct_cash uuid:=gen_random_uuid(); approved_cash uuid:=gen_random_uuid(); dual_cash uuid:=gen_random_uuid();
+ direct_bank uuid:=gen_random_uuid(); approved_bank uuid:=gen_random_uuid(); dual_bank uuid:=gen_random_uuid();
+ direct_manager uuid:=gen_random_uuid();
+ n10 jsonb:='[{"denomination":10,"quantity":1}]'; n5 jsonb:='[{"denomination":5,"quantity":1}]';
+ d date:=public.daily_control_day();
 BEGIN
  SELECT user_id INTO STRICT admin_id FROM public.user_roles WHERE role_code='admin' LIMIT 1;
  SELECT user_id INTO STRICT accountant_id FROM public.user_roles WHERE role_code='comptable' LIMIT 1;
@@ -69,7 +74,12 @@ BEGIN
  IF NOT EXISTS(SELECT FROM public.list_cash_deposit_destinations('CDF') WHERE destination_type='coffre')
  THEN RAISE EXCEPTION 'Destination coffre absente'; END IF;
  PERFORM public.submit_daily_cash_transfer(bank_dep,'banque',register_a,bank,25,NULL,NULL,NULL,'BORD-TEST');
- PERFORM public.submit_daily_cash_transfer(dep,'coffre',register_a,NULL,100,NULL,NULL,'[{"denomination":100,"quantity":1}]');
+ BEGIN
+  PERFORM public.submit_daily_cash_transfer(gen_random_uuid(),'coffre',register_a,NULL,100,
+      NULL,NULL,'[{"denomination":100,"quantity":1}]');
+  RAISE EXCEPTION 'Un dépôt coffre sans bordereau a été accepté';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ PERFORM public.submit_daily_cash_transfer(dep,'coffre',register_a,NULL,100,NULL,NULL,'[{"denomination":100,"quantity":1}]','COFFRE-123');
 
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_a,'role','authenticated')::text,true);
  BEGIN
@@ -162,9 +172,87 @@ BEGIN
    OR (public.get_daily_control_z(st)->'lines'->0->>'closing_quantity')::integer<>8
  THEN RAISE EXCEPTION 'Clôture du stock ou résultat Z incohérent'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_b,'role','authenticated')::text,true);
- PERFORM public.submit_daily_control_closing(sid_b,jsonb_build_object(register_b,'[{"denomination":100,"quantity":3}]'::jsonb,usd_b,'[{"denomination":10,"quantity":3}]'::jsonb));
+ -- Vault outflows: direct, accountant and dual accounting-management requesters.
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',admin_id,'role','authenticated')::text,true);
+ PERFORM public.submit_central_vault_outflow(direct_cash,'caisse',register_b,'CDF',10,n10,d,'Fournisseur');
+ PERFORM public.submit_central_vault_outflow(direct_cash,'caisse',register_b,'CDF',10,n10,d,'Fournisseur');
+ PERFORM public.submit_central_vault_outflow(direct_bank,'banque',bank,'CDF',10,n10,d,NULL,'BANK-01');
+ BEGIN
+   PERFORM public.submit_central_vault_outflow(gen_random_uuid(),'banque',bank,'CDF',5,n5,d,NULL,NULL);
+   RAISE EXCEPTION 'Le bordereau banque aurait dû être requis';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+   PERFORM public.submit_central_vault_outflow(gen_random_uuid(),'caisse',register_b,'CDF',100,n10,d,'Fournisseur');
+   RAISE EXCEPTION 'Billetage incohérent accepté';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+   PERFORM public.submit_central_vault_outflow(gen_random_uuid(),'caisse',register_b,'CDF',1000,'[{"denomination":1000,"quantity":1}]',d,'Fournisseur');
+   RAISE EXCEPTION 'Dépassement du solde coffre';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+   PERFORM public.submit_central_vault_outflow(gen_random_uuid(),'fournisseur',register_b,'CDF',5,n5,d,'Facture');
+   RAISE EXCEPTION 'Paiement direct fournisseur accepté';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant_id,'role','authenticated')::text,true);
+ PERFORM public.submit_central_vault_outflow(approved_cash,'caisse',register_b,'CDF',10,n10,d,'Fournisseur');
+ PERFORM public.submit_central_vault_outflow(approved_bank,'banque',bank,'CDF',5,n5,d,NULL,'BANK-02');
+ IF (SELECT count(*) FROM public.central_vault_debits WHERE transfer_id IN (approved_cash,approved_bank))<>0
+ THEN RAISE EXCEPTION 'Le Comptable a exécuté sans approbation'; END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',manager_id,'role','authenticated')::text,true);
+ PERFORM public.review_central_vault_outflow(approved_cash,true);
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',admin_id,'role','authenticated')::text,true);
+ PERFORM public.review_central_vault_outflow(approved_bank,true);
+ INSERT INTO public.user_roles(user_id,role_code) VALUES(accountant_id,'manager') ON CONFLICT DO NOTHING;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant_id,'role','authenticated')::text,true);
+ PERFORM public.submit_central_vault_outflow(dual_cash,'caisse',register_b,'CDF',5,n5,d,'Fournisseur');
+ PERFORM public.submit_central_vault_outflow(dual_bank,'banque',bank,'CDF',5,n5,d,NULL,'BANK-03');
+ BEGIN
+  PERFORM public.review_central_vault_outflow(dual_cash,true);
+  RAISE EXCEPTION 'Auto-approbation autorisée';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',manager_id,'role','authenticated')::text,true);
+ BEGIN
+  PERFORM public.review_central_vault_outflow(dual_bank,true);
+  RAISE EXCEPTION 'Manager autorisé pour Comptable cumulé';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',admin_id,'role','authenticated')::text,true);
+ PERFORM public.review_central_vault_outflow(dual_cash,true);
+ PERFORM public.review_central_vault_outflow(dual_bank,true);
+ IF (SELECT balance FROM public.get_central_vault_balances() WHERE currency='CDF')<>55
+    OR (SELECT count(*) FROM public.central_vault_debits WHERE transfer_id IN(direct_cash,direct_bank,approved_cash,approved_bank,dual_cash,dual_bank))<>6
+    OR (SELECT count(*) FROM public.cash_movements WHERE vault_outflow_id IN(direct_cash,approved_cash,dual_cash))<>3
+    OR (SELECT count(*) FROM public.bank_transactions WHERE vault_outflow_id IN(direct_bank,approved_bank,dual_bank))<>3
+    OR (SELECT count(*) FROM public.operation_journal WHERE source_table='central_vault_outflows'
+       AND source_id IN(direct_cash,direct_bank,approved_cash,approved_bank,dual_cash,dual_bank))<>6
+ THEN RAISE EXCEPTION 'Sorties coffre non rapprochées'; END IF;
+ IF (SELECT count(*) FROM jsonb_array_elements(public.get_accounting_dashboard(now()-interval '1 day',now()+interval '1 day','CDF',true)->'accounts') a
+       WHERE a->>'channel'='coffre')<>2 THEN RAISE EXCEPTION 'Coffre absent de la position globale'; END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',manager_id,'role','authenticated')::text,true);
+ PERFORM public.submit_central_vault_outflow(direct_manager,'banque',bank,'CDF',5,n5,d,NULL,'BANK-04');
+ IF NOT EXISTS(SELECT FROM public.central_vault_debits WHERE transfer_id=direct_manager AND amount=5) OR
+    (SELECT count(*) FROM jsonb_array_elements(public.get_accounting_dashboard(now()-interval '1 day',now()+interval '1 day','CDF',true)->'accounts') a
+       WHERE a->>'channel'='coffre')<>2 THEN RAISE EXCEPTION 'Sortie directe Manager ou coffre consolidé manquant'; END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant_id,'role','authenticated')::text,true);
+ DELETE FROM public.user_roles WHERE user_id=accountant_id AND role_code='manager';
+ IF (SELECT count(*) FROM jsonb_array_elements(public.get_accounting_dashboard(now()-interval '1 day',now()+interval '1 day','CDF',true)->'accounts') a
+       WHERE a->>'channel'='coffre')<>2 THEN RAISE EXCEPTION 'Coffre absent de la position Comptable'; END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',site_manager_id,'role','authenticated')::text,true);
+ BEGIN
+  PERFORM * FROM public.list_central_vault_outflow_destinations('CDF');
+  RAISE EXCEPTION 'Gestionnaire de site voit le formulaire coffre';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_b,'role','authenticated')::text,true);
+ BEGIN
+   PERFORM * FROM public.list_central_vault_outflow_destinations('CDF');
+   RAISE EXCEPTION 'Caissier voit le formulaire coffre';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+   PERFORM public.get_accounting_dashboard(now()-interval '1 day',now()+interval '1 day','CDF',true);
+   RAISE EXCEPTION 'Caissier voit la position globale';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM public.submit_daily_control_closing(sid_b,jsonb_build_object(register_b,'[{"denomination":100,"quantity":3},{"denomination":25,"quantity":1}]'::jsonb,usd_b,'[{"denomination":10,"quantity":3}]'::jsonb));
  IF NOT EXISTS(SELECT FROM public.daily_control_cash_lines WHERE session_id=sid_b
-     AND theoretical_amount=300 AND funds_in_transit=50 AND variance=0)
+     AND theoretical_amount=325 AND funds_in_transit=50 AND variance=0)
  THEN RAISE EXCEPTION 'Le comptage inclut des fonds indisponibles'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant_id,'role','authenticated')::text,true);
  PERFORM public.review_daily_control_closing(sid_b,true);
@@ -194,6 +282,7 @@ BEGIN
  ('Déficit de 50 CDF, perte unique et responsable inscrit au Journal'),
  ('Dépôt bancaire équilibré, ouverture de stock obligatoire et perte de 2 unités pour 200 CDF avec rapport Z'),
  ('Clôture destination: fonds litigieux séparés du comptage physique'),
- ('Transfert de 20 USD: coût CDF transféré sans invalider le coût moyen des deux caisses');
+ ('Transfert de 20 USD: coût CDF transféré sans invalider le coût moyen des deux caisses'),
+ ('Les trois circuits coffre, les six autorisations, le Journal, le refus fournisseur et le solde sont vérifiés');
 END $$;
 SELECT * FROM expected_phase1;

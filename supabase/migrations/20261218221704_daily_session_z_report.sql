@@ -8,12 +8,15 @@ BEGIN
  END IF;
  EXECUTE replace(source,
  'ELSIF delta > 0 AND NEW.reference_type = ''purchase_receipt'' THEN',
- 'ELSIF delta > 0 AND NEW.reference_type = ''daily_stock_variance'' THEN
-    SELECT round(l.closing_unit_cost_cdf*delta,12) INTO movement_value
+ 'ELSIF delta > 0 AND NEW.reference_type IN (''daily_stock_variance'',''daily_stock_opening_variance'') THEN
+    SELECT round((CASE WHEN NEW.reference_type=''daily_stock_opening_variance'' THEN l.opening_unit_cost_cdf
+      ELSE l.closing_unit_cost_cdf END)*delta,12) INTO movement_value
     FROM public.daily_control_stock_lines l JOIN public.daily_control_sessions s ON s.id=l.session_id
     WHERE l.session_id=NEW.reference_id AND l.product_id=NEW.product_id
-      AND s.warehouse_id=NEW.warehouse_id AND s.status=''pending_closing_approval''
-      AND l.variance=delta;
+      AND s.warehouse_id=NEW.warehouse_id AND (
+        (NEW.reference_type=''daily_stock_variance'' AND s.status=''pending_closing_approval'' AND l.variance=delta)
+         OR (NEW.reference_type=''daily_stock_opening_variance'' AND s.status=''pending_opening_approval''
+             AND l.opening_quantity-l.opening_theoretical=delta));
   ELSIF delta > 0 AND NEW.reference_type = ''purchase_receipt'' THEN');
 END $$;
 
@@ -45,7 +48,7 @@ BEGIN
         AND m.created_at>=s.opened_at AND m.created_at<s.closing_requested_at
      ) x ON true WHERE l.session_id=s.id
    ) ELSE (
-     SELECT coalesce(jsonb_agg(to_jsonb(l)-'closing_unit_cost_cdf'||jsonb_build_object(
+     SELECT coalesce(jsonb_agg(to_jsonb(l)-'closing_unit_cost_cdf'-'opening_unit_cost_cdf'||jsonb_build_object(
        'product_name',p.name,'unit',p.unit_of_measure,'stock_in',coalesce(x.quantity_in,0),
        'stock_out',coalesce(x.quantity_out,0),'adjustments',coalesce(x.adjustment,0),
        'missing_quantity',greatest(-l.variance,0))
