@@ -303,7 +303,9 @@ class _SalesOrderProcessingState extends State<SalesOrderProcessing> {
       if (!mounted || !_orderItems.contains(item)) return;
       if (!_quantityFits(
           item['quantity'] as int, factor, stock, item['productId'],
-          replacing: item)) return;
+          replacing: item)) {
+        return;
+      }
       setState(() {
         item['saleUnit'] = unit;
         item['saleFactor'] = factor;
