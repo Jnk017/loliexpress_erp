@@ -325,7 +325,23 @@ class DecisionReport {
     final representatives =
         _rank(_group(orders, (r) => r['representative'].toString()));
     final months = _group(history, (r) => r['month'].toString());
+    final restaurant = (data['restaurant_sales'] as List?)?.cast<_Row>() ?? [];
+    final restaurantTotal = _sum(restaurant);
     return [
+      _kpi('Ventes Restaurant · HT', _money(restaurantTotal),
+          Icons.restaurant_outlined,
+          current: restaurantTotal, baseline: _totalPrior('restaurant_sales')),
+      if (restaurant.isNotEmpty)
+        _groups(context, 'Factures Restaurant par jour',
+            _group(restaurant, (r) => ReportFormat.date(r['date'])),
+            measure: _sum,
+            detail: (row) => (
+                  title: row['reference'].toString(),
+                  detail:
+                      "${row['quantity']} × ${row['product']} · ${row['warehouse']}",
+                  value: _money(row['amount'] as num),
+                  contact: null,
+                )),
       _kpi('Total des commandes hors annulations', _money(_sum(orders)),
           Icons.receipt_long_outlined,
           current: _sum(orders), baseline: _totalPrior('orders')),

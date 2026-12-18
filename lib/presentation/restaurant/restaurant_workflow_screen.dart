@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart';
+import 'package:printing/printing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/request_id.dart';
 import '../../models/report_format.dart';
+import '../../services/restaurant_print_service.dart';
 import '../../widgets/operation_journal_action.dart';
 import 'restaurant_invoice_list.dart';
 import '../../widgets/screen_state_view.dart';
@@ -22,6 +25,7 @@ class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
   final _client = Supabase.instance.client;
   late Future<Map<String, dynamic>> _data = _load();
   bool _busy = false;
+  final _printer = const RestaurantPrintService();
 
   Future<Map<String, dynamic>> _load() async => Map<String, dynamic>.from(
         await _client.rpc('get_restaurant_workflow',
@@ -140,8 +144,22 @@ class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
       ),
     );
     if (!mounted || payload == null) return;
-    await _run(
-        () async => _client.rpc('send_restaurant_ticket', params: payload));
+    await _run(() async {
+      await _client.rpc('send_restaurant_ticket', params: payload);
+      if (!mounted) return;
+      final dish =
+          recipes.firstWhere((row) => row['id'] == payload['p_recipe_id']);
+      try {
+        await _printer.printKitchen(
+          table: payload['p_table_label'] as String,
+          dish: dish['name'] as String,
+          quantity: payload['p_quantity'] as int,
+        );
+      } catch (_) {
+        _printMessage(
+            'Le ticket est en cuisine. L’impression du bon cuisine a échoué.');
+      }
+    });
   }
 
   Future<void> _collect(Map ticket) async {
@@ -189,9 +207,94 @@ class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
             Text("Paiement enregistré · Facture ${invoice['invoice_number']}"),
         showCloseIcon: true,
       ));
-      await showRestaurantInvoices(context,
-          initialInvoiceId: invoice['id'] as String);
+      await _offerPrint(invoice['id'] as String);
     });
+  }
+
+  void _printMessage(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), showCloseIcon: true),
+    );
+  }
+
+  Future<void> _offerPrint(String invoiceId) async {
+    try {
+      final invoice = await _client.rpc(
+        'get_restaurant_invoice_document',
+        params: {'p_id': invoiceId},
+      ) as Map?;
+      if (!mounted) return;
+      if (invoice == null) {
+        _printMessage(
+            'Paiement enregistré. La facture est indisponible pour l’impression.');
+        return;
+      }
+      final email = invoice['email']?.toString().trim();
+      final choice = await showModalBottomSheet<String>(
+        context: context,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const ListTile(
+                    title: Text('Voulez-vous imprimer la facture ?')),
+                ListTile(
+                  leading: const Icon(Icons.receipt_outlined),
+                  title: const Text('Ticket thermique 58 mm'),
+                  subtitle: const Text('Recommandé pour le Restaurant'),
+                  onTap: () => Navigator.pop(sheet, 'thermal'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.print_outlined),
+                  title: const Text('Facture A4'),
+                  onTap: () => Navigator.pop(sheet, 'a4'),
+                ),
+                if (email != null && email.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.email_outlined),
+                    title: const Text('Envoyer par e-mail'),
+                    subtitle: Text(email),
+                    onTap: () => Navigator.pop(sheet, 'email'),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(sheet),
+                  child: const Text('Non merci'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (!mounted || choice == null) return;
+      final bytes =
+          await _printer.invoicePdf(invoice, thermal: choice == 'thermal');
+      if (!mounted) return;
+      final name = '${invoice['invoice_number']}.pdf';
+      if (choice == 'email' && email != null) {
+        await Printing.sharePdf(
+            bytes: bytes,
+            filename: name,
+            subject: 'Facture ${invoice['invoice_number']}',
+            emails: [email]);
+      } else {
+        await Printing.layoutPdf(
+          name: name,
+          format: choice == 'thermal'
+              ? const PdfPageFormat(
+                  RestaurantPrintService.thermalWidth, 150 * PdfPageFormat.mm)
+              : PdfPageFormat.a4,
+          onLayout: (_) => bytes,
+        );
+      }
+    } catch (_) {
+      _printMessage(
+          'Paiement enregistré. L’impression ou le partage de la facture a échoué.');
+    }
   }
 
   @override

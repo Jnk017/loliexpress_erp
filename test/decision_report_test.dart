@@ -102,6 +102,32 @@ void main() {
     expect(find.textContaining('CMD-01'), findsOneWidget);
   });
 
+  testWidgets('Restaurant sales remain visible without a sales order',
+      (tester) async {
+    final report = DecisionReport({
+      ...data,
+      'orders': <Map<String, dynamic>>[],
+      'lines': <Map<String, dynamic>>[],
+      'restaurant_sales': [
+        {
+          'reference': 'INV-2026-00019',
+          'date': '2026-12-18T09:29:43Z',
+          'amount': 5000,
+          'quantity': 1,
+          'product': 'Spaghetti',
+          'warehouse': 'ISPT KIN · Cuisine',
+        },
+      ],
+    }, 'CDF');
+    await show(tester, report.sales);
+    expect(find.text('Ventes Restaurant · HT'), findsOneWidget);
+    expect(find.text('5\u202f000 CDF'), findsWidgets);
+    await tester.tap(find.text('Voir les opérations').first);
+    await tester.pumpAndSettle();
+    expect(find.text('INV-2026-00019'), findsOneWidget);
+    expect(find.textContaining('Spaghetti'), findsOneWidget);
+  });
+
   testWidgets(
       'missing inventory cost is explicit and open dues remain native CDF',
       (tester) async {

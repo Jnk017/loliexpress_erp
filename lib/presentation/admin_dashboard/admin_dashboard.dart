@@ -394,7 +394,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     return [
       _metrics('Sur la période sélectionnée', [
         (
-          'Ventes livrées HT',
+          'Ventes et Restaurant HT',
           margin?['net_goods_revenue_cdf'],
           Icons.sell_outlined
         ),
@@ -408,7 +408,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
             Icons.payments_outlined
           ),
       ], previous: {
-        'Ventes livrées HT': priorMargin['net_goods_revenue_cdf'],
+        'Ventes et Restaurant HT': priorMargin['net_goods_revenue_cdf'],
         'Résultat net': priorFinance['net_profit_cdf'],
         'Dépenses': priorFinance['expenses_cdf'],
         'Achats': priorFinance['purchase_cost_cdf'],
@@ -418,7 +418,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       if (margin != null) ...[
         _metrics('Marge brute sur marchandises', [
           (
-            'Ventes livrées nettes HT',
+            'Ventes et Restaurant · net HT',
             margin['net_goods_revenue_cdf'],
             Icons.receipt_long_outlined
           ),
@@ -429,7 +429,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           ),
           ('Marge brute', margin['gross_margin_cdf'], Icons.trending_up),
         ], previous: {
-          'Ventes livrées nettes HT': priorMargin['net_goods_revenue_cdf'],
+          'Ventes et Restaurant · net HT': priorMargin['net_goods_revenue_cdf'],
           'Coût des marchandises vendues':
               priorMargin['net_cost_of_goods_sold_cdf'],
           'Marge brute': priorMargin['gross_margin_cdf'],

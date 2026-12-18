@@ -351,7 +351,10 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
       );
 
   List<(String, String)> _statement() => [
-        ('Ventes livrées HT, après remises', _money(_metric('sales'))),
+        (
+          'Ventes livrées et Restaurant · HT après remises',
+          _money(_metric('sales'))
+        ),
         ('Avoirs sur marchandises', _money(_metric('credits'))),
         ('Revenu net des marchandises', _money(_metric('totalRevenue'))),
         ('Coût des marchandises vendues', _money(_metric('cogs'))),
