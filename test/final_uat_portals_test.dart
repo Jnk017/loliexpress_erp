@@ -73,12 +73,23 @@ void main() {
           'get_b2b_packaged_catalog_offers' => [
               {
                 'product_id': 'product-1',
-                'unit_price': 375,
+                'unit_price': 500,
                 'currency': 'CDF',
                 'negotiated': false,
                 'in_stock': true,
                 'packaged_prices': [
-                  {'unit': 'Palette', 'price': 500000, 'currency': 'CDF'}
+                  {
+                    'unit': 'Palette',
+                    'price': 500000,
+                    'currency': 'CDF',
+                    'negotiated': true
+                  },
+                  {
+                    'unit': 'Paquet',
+                    'price': 4500,
+                    'currency': 'CDF',
+                    'negotiated': false
+                  },
                 ],
               },
             ],
@@ -121,12 +132,13 @@ void main() {
                 'name': 'Eau minérale',
                 'sku': 'EAU',
                 'currency': 'CDF',
-                'unit_price': 375,
+                'unit_price': 500,
                 'unit_of_measure': 'Bouteille',
                 'inventory_packaging': {
                   'base_unit': 'Bouteille',
-                  'packages': {'Palette': 1680}
+                  'packages': {'Palette': 1680, 'Paquet': 12}
                 },
+                'sale_packaged_prices': {'Palette': 630000, 'Paquet': 4500},
                 'inventory_stock': [
                   {'warehouse_id': 'site-1', 'quantity': 24},
                 ],
@@ -246,6 +258,8 @@ void main() {
     await render(tester, const ProductCatalog(), key);
     expect(calls, contains('get_b2b_packaged_catalog_offers'));
     expect(find.textContaining('Palette ·'), findsOneWidget);
+    expect(
+        find.textContaining(RegExp(r'^Paquet · 4\s500 CDF$')), findsOneWidget);
     expect(find.textContaining('Tarif négocié'), findsOneWidget);
     await capture(tester, key, 'catalogue-b2b-tarif');
   });
