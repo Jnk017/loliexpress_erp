@@ -37,6 +37,7 @@ CREATE TABLE public.central_vault_postings (
  transfer_id uuid PRIMARY KEY REFERENCES public.daily_cash_transfers(id),
  currency text NOT NULL CHECK(currency ~ '^[A-Z]{3}$'),
  amount numeric(18,2) NOT NULL CHECK(amount>0),
+ cost_cdf numeric CHECK(cost_cdf>0),
  created_by uuid NOT NULL REFERENCES public.user_profiles(id),
  created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -112,6 +113,9 @@ $$;
 CREATE FUNCTION public.review_daily_cash_transfer(p_id uuid,p_approve boolean,p_reason text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE t public.daily_cash_transfers;
+ usd_source public.treasury_usd_cost_basis;
+ usd_dest public.treasury_usd_cost_basis;
+ dest_kind text; dest_id uuid; dest_before numeric; source_before numeric; carried_cost numeric;
 BEGIN
  SELECT * INTO t FROM public.daily_cash_transfers WHERE id=p_id FOR UPDATE;
  IF t.id IS NULL OR NOT (CASE WHEN t.kind='inter_sites' THEN public.daily_control_has_role('manager','admin')
@@ -132,16 +136,48 @@ BEGIN
   OR (t.kind='inter_sites' AND NOT EXISTS(
      SELECT FROM public.cash_registers c WHERE c.id=t.destination_cash_id AND c.warehouse_id=t.destination_site))
   THEN RAISE EXCEPTION 'Site de caisse modifié' USING ERRCODE='22023'; END IF;
+ IF t.currency='USD' THEN
+   SELECT current_balance INTO source_before FROM public.cash_registers WHERE id=t.source_id;
+   SELECT * INTO usd_source FROM public.treasury_usd_cost_basis
+     WHERE account_kind='cash' AND account_id=t.source_id FOR UPDATE;
+   IF source_before<t.amount OR usd_source.needs_reconciliation IS DISTINCT FROM false
+      OR usd_source.usd_balance IS DISTINCT FROM source_before THEN
+     RAISE EXCEPTION 'Le coût moyen USD de la caisse source doit être rapproché' USING ERRCODE='22023';
+   END IF;
+   carried_cost:=usd_source.cost_cdf*t.amount/source_before;
+   IF t.kind<>'coffre' THEN
+     dest_kind:=CASE WHEN t.kind='inter_sites' THEN 'cash' ELSE 'bank' END;
+     dest_id:=coalesce(t.destination_cash_id,t.destination_bank_id);
+     IF dest_kind='cash' THEN
+       SELECT current_balance INTO STRICT dest_before FROM public.cash_registers WHERE id=dest_id;
+     ELSE
+       SELECT current_balance INTO STRICT dest_before FROM public.bank_accounts WHERE id=dest_id FOR UPDATE;
+     END IF;
+     SELECT * INTO usd_dest FROM public.treasury_usd_cost_basis
+       WHERE account_kind=dest_kind AND account_id=dest_id FOR UPDATE;
+     IF dest_before<>0 AND (usd_dest.needs_reconciliation IS DISTINCT FROM false
+           OR usd_dest.usd_balance IS DISTINCT FROM dest_before) THEN
+       RAISE EXCEPTION 'Le coût moyen USD de la destination doit être rapproché' USING ERRCODE='22023';
+     END IF;
+   END IF;
+ END IF;
  PERFORM public.post_operational_treasury('transfer_cash_out',t.source_posting_id,t.id,'cash',t.source_id,t.currency,-t.amount);
  IF t.kind='inter_sites' THEN
    PERFORM public.post_operational_treasury('transfer_cash_in',t.destination_posting_id,t.id,'cash',t.destination_cash_id,t.currency,t.amount);
  ELSIF t.kind='banque' THEN
    PERFORM public.post_operational_treasury('transfer_cash_bank',t.destination_posting_id,t.id,'bank',t.destination_bank_id,t.currency,t.amount);
  ELSE
-   INSERT INTO public.central_vault_postings(transfer_id,currency,amount,created_by)
-     VALUES(t.id,t.currency,t.amount,auth.uid());
+   INSERT INTO public.central_vault_postings(transfer_id,currency,amount,cost_cdf,created_by)
+     VALUES(t.id,t.currency,t.amount,carried_cost,auth.uid());
    INSERT INTO public.central_vault_balances(currency,balance) VALUES(t.currency,t.amount)
      ON CONFLICT(singleton,currency) DO UPDATE SET balance=public.central_vault_balances.balance+excluded.balance;
+ END IF;
+ IF carried_cost IS NOT NULL AND t.kind<>'coffre' THEN
+   INSERT INTO public.treasury_usd_cost_basis(account_kind,account_id,usd_balance,cost_cdf)
+   VALUES(dest_kind,dest_id,dest_before+t.amount,
+      carried_cost+CASE WHEN dest_before=0 THEN 0 ELSE usd_dest.cost_cdf END)
+   ON CONFLICT(account_kind,account_id) DO UPDATE SET usd_balance=excluded.usd_balance,
+     cost_cdf=excluded.cost_cdf,needs_reconciliation=false;
  END IF;
  UPDATE public.daily_cash_transfers SET status='approved',approved_by=auth.uid(),approved_at=now() WHERE id=p_id;
 END

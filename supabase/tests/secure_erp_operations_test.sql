@@ -121,6 +121,26 @@ VALUES
 INSERT INTO public.cash_registers(id,name,currency,warehouse_id,opening_balance,current_balance)
 VALUES('86000000-0000-0000-0000-000000000001','RPC Settlement Cash','CDF','40000000-0000-0000-0000-000000000001',0,0);
 
+-- Start the ordinary operating day via the same RPCs used by Gate.
+DO $daily_fixture$
+DECLARE cash_session uuid:=gen_random_uuid(); stock_session uuid:=gen_random_uuid();
+ site constant uuid:='40000000-0000-0000-0000-000000000001';
+ cashier constant uuid:='10000000-0000-0000-0000-00000000000a';
+BEGIN
+ INSERT INTO auth.users(id,email,email_confirmed_at) VALUES(cashier,'daily-cashier@test.local',now());
+ PERFORM set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',true);
+ PERFORM public.admin_update_user_access(cashier,'Caissier fixture',NULL,NULL,NULL,ARRAY['cashier'],ARRAY[site]);
+ PERFORM set_config('request.jwt.claim.sub',cashier::text,true);
+ PERFORM public.submit_daily_control_opening(cash_session,'cash',site,
+   '{"86000000-0000-0000-0000-000000000001":[]}'::jsonb);
+ PERFORM set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',true);
+ PERFORM public.submit_daily_control_opening(stock_session,'stock',site,'{}');
+ PERFORM set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',true);
+ PERFORM public.review_daily_control_opening(cash_session,true);
+ PERFORM public.review_daily_control_opening(stock_session,true);
+END
+$daily_fixture$;
+
 -- create_order_with_items: normal, multi-line and tampering/rollback paths.
 SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',true);
 SELECT set_config('request.jwt.claim.role','authenticated',true);

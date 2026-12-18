@@ -6,6 +6,7 @@ DECLARE admin_id uuid; manager_id uuid; accountant_id uuid; cashier_a uuid:=gen_
  sid_b uuid:=gen_random_uuid(); dep uuid:=gen_random_uuid(); inter uuid:=gen_random_uuid();
  disputed uuid:=gen_random_uuid(); st uuid:=gen_random_uuid(); output_count integer;
  product uuid; bank uuid; bank_dep uuid:=gen_random_uuid();
+ usd_a uuid; usd_b uuid; usd_inter uuid:=gen_random_uuid();
 BEGIN
  SELECT user_id INTO STRICT admin_id FROM public.user_roles WHERE role_code='admin' LIMIT 1;
  SELECT user_id INTO STRICT accountant_id FROM public.user_roles WHERE role_code='comptable' LIMIT 1;
@@ -29,6 +30,12 @@ BEGIN
   VALUES('UAT CDF A','CDF',1000,1000,true,site_a) RETURNING id INTO register_a;
  INSERT INTO public.cash_registers(name,currency,opening_balance,current_balance,is_active,warehouse_id)
   VALUES('UAT CDF B','CDF',100,100,true,site_b) RETURNING id INTO register_b;
+ INSERT INTO public.cash_registers(name,currency,opening_balance,current_balance,is_active,warehouse_id)
+  VALUES('UAT USD A','USD',100,100,true,site_a) RETURNING id INTO usd_a;
+ INSERT INTO public.cash_registers(name,currency,opening_balance,current_balance,is_active,warehouse_id)
+  VALUES('UAT USD B','USD',10,10,true,site_b) RETURNING id INTO usd_b;
+ INSERT INTO public.treasury_usd_cost_basis(account_kind,account_id,usd_balance,cost_cdf)
+  VALUES('cash',usd_a,100,225000),('cash',usd_b,10,23000);
  PERFORM public.create_central_vault('Coffre central UAT');
  BEGIN
    PERFORM public.create_central_vault('Interdit');
@@ -73,9 +80,11 @@ BEGIN
    PERFORM * FROM public.get_central_vault_balances();
    RAISE EXCEPTION 'Caissier voit le solde du coffre';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- PERFORM public.submit_daily_control_opening(sid_a,'cash',site_a,jsonb_build_object(register_a,'[{"denomination":1000,"quantity":1}]'::jsonb));
+ PERFORM public.submit_daily_control_opening(sid_a,'cash',site_a,jsonb_build_object(register_a,'[{"denomination":1000,"quantity":1}]'::jsonb,
+   usd_a,'[{"denomination":100,"quantity":1}]'::jsonb));
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_b,'role','authenticated')::text,true);
- PERFORM public.submit_daily_control_opening(sid_b,'cash',site_b,jsonb_build_object(register_b,'[{"denomination":100,"quantity":1}]'::jsonb));
+ PERFORM public.submit_daily_control_opening(sid_b,'cash',site_b,jsonb_build_object(register_b,'[{"denomination":100,"quantity":1}]'::jsonb,
+   usd_b,'[{"denomination":10,"quantity":1}]'::jsonb));
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',keeper,'role','authenticated')::text,true);
  PERFORM public.submit_daily_control_opening(st,'stock',site_a,'{}');
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant_id,'role','authenticated')::text,true);
@@ -99,10 +108,17 @@ BEGIN
    OR (SELECT count(*) FROM public.central_vault_postings WHERE transfer_id=dep)<>1
  THEN RAISE EXCEPTION 'Dépôt coffre non rapproché'; END IF;
  PERFORM public.submit_daily_cash_transfer(inter,'inter_sites',register_a,register_b,200,'Réassort',current_date);
+ PERFORM public.submit_daily_cash_transfer(usd_inter,'inter_sites',usd_a,usd_b,20,'Réassort USD',current_date);
  PERFORM public.submit_daily_cash_transfer(disputed,'inter_sites',register_a,register_b,50,'Réassort',current_date);
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',manager_id,'role','authenticated')::text,true);
  PERFORM public.review_daily_cash_transfer(inter,true);
  PERFORM public.review_daily_cash_transfer(disputed,true);
+ PERFORM public.review_daily_cash_transfer(usd_inter,true);
+ IF NOT EXISTS(SELECT FROM public.treasury_usd_cost_basis b WHERE b.account_id=usd_b
+    AND b.usd_balance=30 AND b.cost_cdf=68000 AND NOT b.needs_reconciliation)
+   OR NOT EXISTS(SELECT FROM public.treasury_usd_cost_basis b WHERE b.account_id=usd_a
+    AND b.usd_balance=80 AND b.cost_cdf=180000 AND NOT b.needs_reconciliation)
+ THEN RAISE EXCEPTION 'Coût USD non transmis'; END IF;
  IF (SELECT count(*) FROM public.operational_treasury_postings WHERE operation_id=inter)<>2
     OR (SELECT sum(signed_amount) FROM public.operational_treasury_postings WHERE operation_id=inter)<>0
     OR (SELECT count(*) FROM public.cash_movements WHERE daily_transfer_id=inter)<>2
@@ -114,6 +130,7 @@ BEGIN
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_b,'role','authenticated')::text,true);
  PERFORM public.receive_daily_cash_transfer(inter,200);
  PERFORM public.receive_daily_cash_transfer(inter,200);
+ PERFORM public.receive_daily_cash_transfer(usd_inter,20);
  PERFORM public.receive_daily_cash_transfer(disputed,40,'Billet manquant');
  IF (SELECT status FROM public.daily_cash_transfers WHERE id=inter)<>'received'
     OR (SELECT status FROM public.daily_cash_transfers WHERE id=disputed)<>'disputed'
@@ -123,7 +140,7 @@ BEGIN
    RAISE EXCEPTION 'Fonds litigieux dépensables';
  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_a,'role','authenticated')::text,true);
- PERFORM public.submit_daily_control_closing(sid_a,jsonb_build_object(register_a,'[{"denomination":100,"quantity":5},{"denomination":25,"quantity":3}]'::jsonb),'erreur_saisie');
+ PERFORM public.submit_daily_control_closing(sid_a,jsonb_build_object(register_a,'[{"denomination":100,"quantity":5},{"denomination":25,"quantity":3}]'::jsonb,usd_a,'[{"denomination":20,"quantity":4}]'::jsonb),'erreur_saisie');
  BEGIN
    UPDATE public.cash_registers SET current_balance=649 WHERE id=register_a;
    RAISE EXCEPTION 'Mouvement autorisé pendant la clôture';
@@ -145,7 +162,7 @@ BEGIN
    OR (public.get_daily_control_z(st)->'lines'->0->>'closing_quantity')::integer<>8
  THEN RAISE EXCEPTION 'Clôture du stock ou résultat Z incohérent'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_b,'role','authenticated')::text,true);
- PERFORM public.submit_daily_control_closing(sid_b,jsonb_build_object(register_b,'[{"denomination":100,"quantity":3}]'::jsonb));
+ PERFORM public.submit_daily_control_closing(sid_b,jsonb_build_object(register_b,'[{"denomination":100,"quantity":3}]'::jsonb,usd_b,'[{"denomination":10,"quantity":3}]'::jsonb));
  IF NOT EXISTS(SELECT FROM public.daily_control_cash_lines WHERE session_id=sid_b
      AND theoretical_amount=300 AND funds_in_transit=50 AND variance=0)
  THEN RAISE EXCEPTION 'Le comptage inclut des fonds indisponibles'; END IF;
@@ -176,6 +193,7 @@ BEGIN
  ('Deux écritures inter-sites, réservation, réception idempotente et statut disputed'),
  ('Déficit de 50 CDF, perte unique et responsable inscrit au Journal'),
  ('Dépôt bancaire équilibré, ouverture de stock obligatoire et perte de 2 unités pour 200 CDF avec rapport Z'),
- ('Clôture destination: fonds litigieux séparés du comptage physique');
+ ('Clôture destination: fonds litigieux séparés du comptage physique'),
+ ('Transfert de 20 USD: coût CDF transféré sans invalider le coût moyen des deux caisses');
 END $$;
 SELECT * FROM expected_phase1;
