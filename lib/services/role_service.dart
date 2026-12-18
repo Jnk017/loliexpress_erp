@@ -119,6 +119,7 @@ class RoleService {
     if (_permissions.isNotEmpty) {
       if (const [
         '/ai-assistant',
+        '/operation-journal',
         '/notifications-screen',
         '/notifications-center'
       ].contains(route)) {

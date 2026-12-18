@@ -8,7 +8,7 @@ const allowedProviders = new Set([
   "https://generativelanguage.googleapis.com/v1beta/openai",
   openRouterUrl,
 ]);
-const topics = ["open_orders", "receivables", "stock", "deliveries", "expenses", "kitchen", "purchases", "sales", "profit", "margin", "forecast"] as const;
+const topics = ["open_orders", "receivables", "stock", "deliveries", "expenses", "kitchen", "purchases", "sales", "profit", "margin", "forecast", "cash", "bank"] as const;
 type Topic = typeof topics[number];
 
 const reply = (body: Record<string, unknown>, status = 200) =>
@@ -16,6 +16,8 @@ const reply = (body: Record<string, unknown>, status = 200) =>
 
 export function recognize(question: string): Topic | undefined {
   const normalized = question.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  if (/solde.*banque|compte bancaire|banques?\b/.test(normalized)) return "bank";
+  if (/caisse|especes disponibles/.test(normalized)) return "cash";
   if (/prevision|projection|tendance|prevoi/.test(normalized)) return "forecast";
   if (/marge brute/.test(normalized)) return "margin";
   if (/profit|benefice|resultat net|marge nette/.test(normalized)) return "profit";
@@ -73,6 +75,8 @@ async function classify(question: string, tools: readonly Topic[]): Promise<Topi
             profit: "Résultat net marchandises et taux de marge nette du mois",
             margin: "Marge brute marchandises et taux du mois",
             forecast: "Projection des ventes sur les mois complets documentés",
+            cash: "Solde des caisses accessibles, par devise",
+            bank: "Solde des comptes bancaires accessibles, par devise",
           }[name], parameters: { type: "object", properties: {}, additionalProperties: false } },
         })),
       }),
@@ -157,6 +161,7 @@ Deno.serve(async (request) => {
       ...(has("orders.assigned", "sales.pos", "sales.backoffice", "orders.fulfill", "invoices.accounting.read") ? ["open_orders" as const] : []),
       ...(has("invoices.accounting.read", "finance.reports") ? ["receivables" as const] : []),
       ...(has("finance.reports") ? ["expenses", "sales", "profit", "margin", "forecast"] as const : []),
+      ...(has("finance.reports") && has("finance.treasury") ? ["cash", "bank"] as const : []),
       ...(has("stock.read") ? ["stock" as const] : []),
       ...(has("deliveries.assigned") ? ["deliveries" as const] : []),
       ...(has("restaurant.pos", "restaurant.kds") ? ["kitchen" as const] : []),
@@ -227,6 +232,23 @@ Deno.serve(async (request) => {
       }
       return reply({ answer: "Consultez le rapport des créances pour obtenir le total complet." });
     }
+    if (topic === "cash" || topic === "bank") {
+      if (!has("finance.reports") || !has("finance.treasury")) return denied();
+      const end = new Date();
+      const { data, error } = await user.rpc("get_accounting_dashboard", {
+        p_start: new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1) - 3600000).toISOString(),
+        p_end: end.toISOString(),
+        p_currency: "CDF",
+        p_include_position: true,
+      });
+      if (error || !Array.isArray(data?.accounts)) return reply({ error: "unavailable" }, 503);
+      const balances: Record<string, number> = {};
+      for (const account of data.accounts) {
+        if (account.channel !== topic || typeof account.balance !== "number") continue;
+        balances[account.currency] = (balances[account.currency] ?? 0) + account.balance;
+      }
+      return reply({ answer: `${topic === "cash" ? "Soldes de caisse" : "Soldes bancaires"} sur votre périmètre : ${amount(balances) || "aucun compte actif"}.` });
+    }
     if (topic === "expenses" || topic === "sales" || topic === "profit" || topic === "margin" || topic === "forecast") {
       if (!has("finance.reports")) return denied();
       const local = new Date(Date.now() + 3600000);
@@ -258,7 +280,7 @@ Deno.serve(async (request) => {
       })));
       if (topic === "profit" || topic === "margin") {
         if (reports.some(({ data, error }) => error || !data)) return reply({ error: "unavailable" }, 503);
-        const fields = topic === "profit" ? ["netProfit", "netMargin"] : ["grossProfit", "profitMargin"];
+        const fields = topic === "profit" ? ["netProfitBeforeRebates", "netMarginBeforeRebates"] : ["grossProfit", "profitMargin"];
         const entries = reports.map(({ data }, index) => {
           const currency = currencies[index];
           const value = data[fields[0]];
@@ -267,8 +289,12 @@ Deno.serve(async (request) => {
             ? `${formatter.format(value)} ${currency}${typeof rate === "number" ? ` (${formatter.format(rate)} %)` : ""}`
             : `${currency} : indisponible (vérifiez les coûts et les taux historiques)`;
         });
-        const label = topic === "profit" ? "Résultat net marchandises" : "Marge brute marchandises";
-        return reply({ answer: `${label} du mois sur votre périmètre : ${entries.join(" ; ")}.` });
+        const label = topic === "profit" ? "Résultat net avant ristournes" : "Marge brute marchandises";
+        const includingRebates = topic === "profit"
+          ? reports.flatMap(({ data }, index) => typeof data.netProfit === "number" && Number(data.rebatesReceived) > 0
+            ? [`${formatter.format(data.netProfit)} ${currencies[index]}`] : [])
+          : [];
+        return reply({ answer: `${label} du mois sur votre périmètre : ${entries.join(" ; ")}.${includingRebates.length ? ` Après ristournes encaissées : ${includingRebates.join(" ; ")}.` : ""}` });
       }
       const field = topic === "sales" ? "totalRevenue" : "totalExpenses";
       if (reports.some(({ data, error }) => error || typeof data?.[field] !== "number")) {
@@ -286,6 +312,7 @@ Deno.serve(async (request) => {
       kitchen: "les tickets restaurant en cours", purchases: "les achats à réceptionner",
       sales: "les ventes livrées du mois", profit: "le résultat net",
       margin: "la marge brute", forecast: "les prévisions de ventes",
+      cash: "les soldes de caisse", bank: "les soldes bancaires",
     };
     return reply({ answer: tools.length
       ? `Je peux consulter ${new Intl.ListFormat("fr").format(tools.map((tool) => suggestions[tool]))} pour votre compte. Sur quel sujet souhaitez-vous des informations ?`

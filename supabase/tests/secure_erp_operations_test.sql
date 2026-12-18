@@ -432,6 +432,7 @@ DECLARE
   cash constant uuid := '86000000-0000-0000-0000-000000000001';
   report_before jsonb;
   report_after jsonb;
+  balance_before numeric;
   line record;
 BEGIN
   PERFORM public.adjust_stock(product,site,-remaining,'Reset test quantity before priced receipt');
@@ -460,11 +461,17 @@ BEGIN
   PERFORM public.activate_supplier_rebate(supplier,period);
   PERFORM public.register_supplier_bill_with_tax_details(purchase,'RPC-PALETTE-BILL',day,510000,day,500000,10000);
   INSERT INTO storage.objects(bucket_id,name,owner) VALUES('supplier-rebate-proofs',proof,admin);
+  SELECT current_balance INTO STRICT balance_before FROM public.cash_registers WHERE id=cash;
   report_before := public.get_report_profit(now()-interval '1 hour',now()+interval '1 hour','CDF');
   PERFORM public.receive_supplier_rebate(receipt,supplier,period,'CDF',25000,proof,'cash',cash);
   PERFORM public.receive_supplier_rebate(receipt,supplier,period,'CDF',25000,proof,'cash',cash);
   report_after := public.get_report_profit(now()-interval '1 hour',now()+interval '1 hour','CDF');
-  IF report_after IS DISTINCT FROM report_before OR NOT EXISTS (
+  IF (report_after->>'netProfit')::numeric IS DISTINCT FROM (report_before->>'netProfit')::numeric+25000
+  OR report_after->'grossProfit' IS DISTINCT FROM report_before->'grossProfit'
+  OR (SELECT current_balance FROM public.cash_registers WHERE id=cash) IS DISTINCT FROM balance_before+25000
+  OR (SELECT count(*) FROM public.cash_movements WHERE related_entity_id=receipt
+      AND movement_type='in' AND currency='CDF' AND amount=25000 AND cash_register_id=cash)<>1
+  OR NOT EXISTS (
     SELECT 1 FROM public.supplier_rebate_receipts WHERE id=receipt AND amount=25000 AND expected_at_receipt=25000
   ) OR (SELECT count(*) FROM public.operational_treasury_postings
         WHERE source_id=receipt AND signed_amount=25000) <> 1 THEN
@@ -472,7 +479,7 @@ BEGIN
   END IF;
 END;
 $$;
-SELECT pass('invoice and weighted stock cost both equal 500000 CDF; 25000 CDF rebate posted once outside the sales result');
+SELECT pass('invoice and weighted stock cost both equal 500000 CDF; 25000 CDF rebate credits cash and net profit once without changing gross margin');
 
 SELECT * FROM finish();
 ROLLBACK;

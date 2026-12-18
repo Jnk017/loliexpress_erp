@@ -358,6 +358,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
         ('Marge brute', _money(_metric('grossProfit'))),
         ('Taux de marge brute', ReportFormat.percent(_metric('profitMargin'))),
         ('Dépenses payées', _money(_metric('totalExpenses'))),
+        ('Ristournes encaissées', _money(_metric('rebatesReceived'))),
         ('Profit net', _money(_metric('netProfit'))),
         ('Taux de marge nette', ReportFormat.percent(_metric('netMargin'))),
       ];
@@ -371,7 +372,8 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen>
           onTap: () => _showDetail('Compte de résultat', _statement(),
               empty: _metric('transaction_count') == 0 &&
                   _metric('totalRevenue') == 0 &&
-                  _metric('totalExpenses') == 0),
+                  _metric('totalExpenses') == 0 &&
+                  (_metric('rebatesReceived') ?? 0) == 0),
         ),
         ..._decision.expenses(context),
       ]);

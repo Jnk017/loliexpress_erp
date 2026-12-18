@@ -25,7 +25,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     if (_b2b) {
       return 'Bonjour. Posez une question sur les commandes et les factures de votre entreprise.';
     }
-    if (RoleService.instance.hasPermission('finance.reports')) {
+    final roles = RoleService.instance;
+    if (roles.hasPermission('finance.reports') &&
+        roles.hasPermission('finance.treasury') &&
+        roles.hasPermission('stock.read')) {
+      return 'Bonjour. Posez une question sur vos ventes, dépenses, créances, '
+          'stock, caisse ou banques.';
+    }
+    if (roles.hasPermission('finance.reports')) {
       return 'Bonjour. Posez une question sur vos ventes, vos marges, vos charges, '
           'vos créances ou les prévisions disponibles.';
     }

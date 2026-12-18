@@ -46,6 +46,11 @@ void main() {
         theme: AppTheme.lightTheme,
         debugShowCheckedModeBanner: false,
         home: FinancialDashboard(service: service),
+        routes: {
+          '/operation-journal': (_) => Scaffold(
+                appBar: AppBar(title: const Text('Journal métier')),
+              ),
+        },
       ),
     ));
     await tester.pumpAndSettle();
@@ -88,7 +93,9 @@ void main() {
     await tester.tap(definitions);
     await tester.pumpAndSettle();
     expect(
-        find.textContaining('charges réglées) ÷ revenu net'), findsOneWidget);
+        find.textContaining(
+            'charges réglées + ristournes encaissées) ÷ revenu net'),
+        findsOneWidget);
     await tester.tap(find.text('Fermer'));
     await tester.pumpAndSettle();
     expect(find.text('387\u202f000 CDF'), findsOneWidget);
@@ -109,9 +116,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Journal des opérations'));
     await tester.pumpAndSettle();
-    expect(find.text('Journal des opérations · CDF'), findsOneWidget);
-    expect(find.textContaining('VIR-011'), findsOneWidget);
-    await tester.tap(find.text('Fermer'));
+    expect(find.text('Journal métier'), findsOneWidget);
+    await tester.pageBack();
     await tester.pumpAndSettle();
 
     final overdue = find.text('En retard');

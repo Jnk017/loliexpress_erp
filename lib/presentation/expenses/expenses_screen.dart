@@ -28,6 +28,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
   List<Map<String, dynamic>> _pendingPayments = [];
   List<Map<String, dynamic>> _history = [];
   bool _loading = true;
+  Map<String, String> _beneficiaries = {};
 
   @override
   void initState() {
@@ -69,6 +70,21 @@ class _ExpensesScreenState extends State<ExpensesScreen>
         _pendingPayments = await _expenseService.getPendingPayments();
       }
       _history = await _expenseService.getExpenses(terminal: true);
+      final personnel = {
+        for (final expense in [
+          ..._myExpenses,
+          ..._pendingApprovals,
+          ..._pendingPayments,
+          ..._history
+        ])
+          if (_requiresCashier(expense)) expense['id'] as String,
+      }.toList();
+      try {
+        _beneficiaries =
+            await _expenseService.personnelBeneficiaries(personnel);
+      } catch (_) {
+        _beneficiaries = {};
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -230,7 +246,9 @@ class _ExpensesScreenState extends State<ExpensesScreen>
     final category = expense['category'] as String? ?? '';
     final createdAt = expense['created_at'] as String? ?? '';
     final requester = expense['user_profiles'] as Map<String, dynamic>?;
-    final requesterName = requester?['full_name'] as String? ?? 'Inconnu';
+    final requesterName = _requiresCashier(expense)
+        ? _beneficiaries[expense['id']] ?? 'Bénéficiaire RH indisponible'
+        : requester?['full_name'] as String? ?? 'Demandeur non renseigné';
 
     return Card(
       margin: EdgeInsets.only(bottom: 1.5.h),
@@ -287,9 +305,12 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                     color: Theme.of(context).primaryColor,
                   ),
                 ),
-                Text(
-                  requesterName,
-                  style: TextStyle(fontSize: 10.sp, color: Colors.grey[600]),
+                Flexible(
+                  child: Text(
+                    requesterName,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(fontSize: 10.sp, color: Colors.grey[600]),
+                  ),
                 ),
               ],
             ),

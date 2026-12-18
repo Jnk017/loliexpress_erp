@@ -1,3 +1,4 @@
+import '../presentation/operation_journal/operation_journal.dart';
 import 'package:flutter/material.dart';
 
 import '../presentation/audit_log/audit_log.dart';
@@ -74,6 +75,7 @@ class AppRoutes {
         mainDashboard: (context) => const MainDashboard(),
         adminDashboard: (context) => const AdminDashboard(),
         aiAssistant: (context) => const AiAssistantScreen(),
+        '/operation-journal': (_) => const OperationJournalScreen(),
         financialDashboard: (context) => const FinancialDashboard(),
         '/personnel': (context) => const PersonnelScreen(),
         '/restaurant-management': (context) => const RestaurantScreen(),

@@ -137,6 +137,16 @@ class ExpenseService {
     });
   }
 
+  Future<Map<String, String>> personnelBeneficiaries(List<String> ids) async {
+    if (ids.isEmpty) return {};
+    final rows = await _client.rpc('list_personnel_expense_beneficiaries',
+        params: {'p_expense_ids': ids}) as List;
+    return {
+      for (final row in rows)
+        row['expense_id'] as String: row['full_name'] as String
+    };
+  }
+
   Future<List<Map<String, dynamic>>> getExpenseHistory(String expenseId) async {
     final rows = await _client.rpc('get_expense_activity', params: {
       'p_expense_id': expenseId,

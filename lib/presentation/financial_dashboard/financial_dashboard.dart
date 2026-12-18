@@ -343,7 +343,7 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
           content: Text(
             'Achats et charges réglées sont présentés séparément.\n\n'
             'Marge nette\n'
-            '(Revenu net − coût des marchandises vendues − charges réglées) ÷ revenu net.\n\n'
+            '(Revenu net − coût des marchandises vendues − charges réglées + ristournes encaissées) ÷ revenu net.\n\n'
             'Recouvrement et DSO\n'
             'Sur les factures émises dans la période, le recouvrement rapporte les '
             'encaissements aux montants après avoirs. Le DSO mesure le délai moyen '
@@ -617,53 +617,7 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
     return '${ReportFormat.date(value)} à ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
   }
 
-  void _showJournal() {
-    final period = _period;
-    final currency = _currency;
-    final data = _service.journal(period, currency, 0);
-    showDialog<void>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-              scrollable: true,
-              title: Text('Journal des opérations · $currency'),
-              content: SizedBox(
-                  width: 460,
-                  child: FutureBuilder(
-                    future: data,
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        return const Text('Le journal est indisponible.');
-                      }
-                      final rows = snapshot.data;
-                      if (rows == null) return const LinearProgressIndicator();
-                      if (rows.isEmpty) {
-                        return const Text(
-                            'Aucune écriture dans cette devise sur la période.');
-                      }
-                      return Column(mainAxisSize: MainAxisSize.min, children: [
-                        for (final row in rows.take(30))
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                                '${row['account']} · ${ReportFormat.money(row['signed_amount'] as num?, currency)}'),
-                            subtitle: Text(
-                                '${_journalDate(row['occurred_at'])} · ${_channel(row['channel'])}'
-                                '${row['description'] == null ? '' : ' · ${row['description']}'}'
-                                '${row['reference'] == null ? '' : '\n${row['reference']}'}'),
-                          ),
-                        if (rows.length > 30)
-                          const Text(
-                              'Les 30 dernières écritures sont affichées. Le CSV comprend toute la période.'),
-                      ]);
-                    },
-                  )),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(dialog),
-                    child: const Text('Fermer')),
-              ],
-            ));
-  }
+  void _showJournal() => Navigator.pushNamed(context, '/operation-journal');
 
   Future<void> _exportJournal() async {
     final period = _period;

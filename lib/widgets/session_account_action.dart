@@ -70,6 +70,15 @@ class SessionAccountAction extends StatelessWidget {
                   icon: const Icon(Icons.auto_awesome_outlined),
                   label: const Text('Ouvrir Mariel'),
                 ),
+              if (RoleService.instance.canAccess('/operation-journal'))
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.of(sheet).pop();
+                    Navigator.of(context).pushNamed('/operation-journal');
+                  },
+                  icon: const Icon(Icons.history_outlined),
+                  label: const Text('Journal des opérations'),
+                ),
               OutlinedButton.icon(
                 onPressed: () => Navigator.of(sheet).pop(true),
                 icon: const Icon(Icons.logout),
