@@ -1,3 +1,5 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../cod_cash/cod_cash.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:intl/intl.dart';
@@ -262,6 +264,15 @@ class _DeliveryTrackingState extends State<DeliveryTracking> {
           title: _managesDeliveries ? 'Livraisons' : 'Mes missions',
           showBackButton: Navigator.canPop(context),
           actions: [
+            if (!_managesDeliveries)
+              IconButton(
+                tooltip: 'Ma caisse COD',
+                icon: const Icon(Icons.point_of_sale_outlined),
+                onPressed: () =>
+                    Navigator.of(context).push<void>(MaterialPageRoute(
+                  builder: (_) => const CodCash(mode: CodCashMode.driver),
+                )),
+              ),
             IconButton(
                 onPressed: () =>
                     Navigator.of(context).pushNamed('/ai-assistant'),
@@ -465,6 +476,13 @@ class _MissionPageState extends State<_MissionPage> {
     }
   }
 
+  Future<void> _acceptCod() => _run(() async {
+        await Supabase.instance.client.rpc(
+          'accept_cod_delivery',
+          params: {'p_delivery_id': _id},
+        );
+      }, 'Mission COD acceptée. La caisse est ouverte.');
+
   Future<void> _confirm() async {
     final confirmed = await showDialog<bool>(
         context: context,
@@ -484,6 +502,12 @@ class _MissionPageState extends State<_MissionPage> {
             ));
     if (!mounted || confirmed != true) return;
     await _run(() async {
+      if (_cash > 0) {
+        await Supabase.instance.client.rpc(
+          'accept_cod_delivery',
+          params: {'p_delivery_id': _id},
+        );
+      }
       await DeliveryService.instance
           .updateDeliveryStatus(_id, 'delivered', collected: _cash);
       if (mounted) setState(() => _delivered = true);
@@ -627,6 +651,11 @@ class _MissionPageState extends State<_MissionPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_cash > 0)
+                      OutlinedButton(
+                        onPressed: _busy ? null : _acceptCod,
+                        child: const Text('Accepter la mission COD'),
+                      ),
                     FilledButton(
                         onPressed: _busy ? null : _confirm,
                         child: const Text('Confirmer la livraison')),

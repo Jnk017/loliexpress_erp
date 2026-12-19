@@ -106,11 +106,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Achat de dollars'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Caisse USD'));
+    final usdPicker = find.ancestor(
+        of: find.text('Caisse USD'),
+        matching: find.byType(DropdownButton<Map<String, dynamic>>));
+    await tester.ensureVisible(usdPicker);
+    await tester.tap(usdPicker);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Guichet USD · ISPT').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Caisse CDF du même site'));
+    final cdfPicker = find.ancestor(
+        of: find.text('Caisse CDF du même site'),
+        matching: find.byType(DropdownButton<String>));
+    await tester.ensureVisible(cdfPicker);
+    await tester.tap(cdfPicker);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Guichet CDF · ISPT').last);
     await tester.pumpAndSettle();

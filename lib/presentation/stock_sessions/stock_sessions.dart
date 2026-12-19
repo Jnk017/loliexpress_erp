@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pdf;
 import 'package:printing/printing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/request_id.dart';
+import '../../services/daily_z_print_service.dart';
 import '../cash_sessions/cash_sessions.dart';
 
 class StockSessions extends StatefulWidget {
@@ -410,76 +409,4 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
   }
 }
 
-Future<Uint8List> buildStockZ(Map report) async {
-  final session = report['session'] as Map;
-  final id = session['id'] as String;
-  final logo = await rootBundle.load('assets/images/loliexpress_emblem.png');
-  final regular = await rootBundle.load('assets/fonts/Inter-Regular.ttf');
-  final bold = await rootBundle.load('assets/fonts/Inter-Bold.ttf');
-  final lines = List<Map<String, dynamic>>.from(report['lines'] as List);
-  final valuesVisible =
-      lines.any((row) => row.containsKey('variance_value_cdf'));
-  final doc = pdf.Document(
-      theme: pdf.ThemeData.withFont(
-    base: pdf.Font.ttf(regular),
-    bold: pdf.Font.ttf(bold),
-  ));
-  doc.addPage(pdf.MultiPage(
-    pageFormat: PdfPageFormat.a4.landscape,
-    maxPages: 500,
-    header: (_) => pdf.Row(
-      mainAxisAlignment: pdf.MainAxisAlignment.spaceBetween,
-      children: [
-        pdf.Image(
-            pdf.MemoryImage(logo.buffer
-                .asUint8List(logo.offsetInBytes, logo.lengthInBytes)),
-            height: 40),
-        pdf.Column(children: [
-          pdf.Text('LoliExpress · Rapport Z stock'),
-          pdf.Text('${report['warehouse']} · ${session['session_date']}'),
-          pdf.Text(id, style: const pdf.TextStyle(fontSize: 8)),
-        ]),
-        pdf.BarcodeWidget(
-            barcode: pdf.Barcode.qrCode(), data: id, width: 48, height: 48),
-      ],
-    ),
-    footer: (context) => pdf.Text(
-        'Document généré par LoliExpress ERP · ${context.pageNumber}/${context.pagesCount}'),
-    build: (_) => [
-      pdf.SizedBox(height: 12),
-      pdf.TableHelper.fromTextArray(
-        headers: [
-          'Produit',
-          'Unité',
-          'Ouverture',
-          'Entrées',
-          'Sorties',
-          'Ajust.',
-          'Théorique',
-          'Compté',
-          'Écart',
-          if (valuesVisible) 'Écart CDF',
-        ],
-        data: [
-          for (final row in lines)
-            [
-              for (final key in [
-                'product_name',
-                'unit',
-                'opening_quantity',
-                'stock_in',
-                'stock_out',
-                'adjustments',
-                'closing_theoretical',
-                'closing_quantity',
-                'variance',
-                if (valuesVisible) 'variance_value_cdf',
-              ])
-                row[key]?.toString() ?? '—'
-            ],
-        ],
-      ),
-    ],
-  ));
-  return doc.save();
-}
+Future<Uint8List> buildStockZ(Map report) => buildDailyZ(report, cash: false);

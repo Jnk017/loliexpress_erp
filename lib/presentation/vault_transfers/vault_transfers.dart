@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/request_id.dart';
 import '../../widgets/cash_count_grid.dart';
 import '../cash_sessions/cash_sessions.dart';
+import 'inter_site_transfers.dart';
 
 class VaultTransfers extends StatefulWidget {
   const VaultTransfers({super.key});
@@ -163,6 +164,14 @@ class _VaultTransfersState extends State<VaultTransfers> {
                   FilledButton(
                     onPressed: () => _open(true, roles),
                     child: const Text('Sortie du coffre'),
+                  ),
+                if (outgoing)
+                  TextButton(
+                    onPressed: () =>
+                        Navigator.of(context).push<void>(MaterialPageRoute(
+                      builder: (_) => const InterSiteTransfers(),
+                    )),
+                    child: const Text('Transferts inter-sites'),
                   ),
                 if (roles.contains('comptable'))
                   _queue(out: false, roles: roles),

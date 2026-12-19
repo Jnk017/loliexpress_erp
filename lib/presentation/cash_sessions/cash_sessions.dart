@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/request_id.dart';
+import '../../services/daily_z_print_service.dart';
 import '../../widgets/cash_count_grid.dart';
+import '../vault_transfers/inter_site_transfers.dart';
+import '../cod_cash/cod_cash.dart';
 
 class CashSessions extends StatefulWidget {
   const CashSessions({super.key, this.review = false});
@@ -124,6 +128,25 @@ class _CashSessionsState extends State<CashSessions> {
     if (mounted && changed == true) _refresh();
   }
 
+  Future<void> _export(String id) async {
+    setState(() => _busy = true);
+    try {
+      final data = await _db
+          .rpc('get_daily_control_z', params: {'p_session': id}) as Map;
+      final bytes = await buildDailyZ(data, cash: true);
+      if (mounted) {
+        await Printing.layoutPdf(
+          name: 'Z-caisse-${(data['session'] as Map)['session_date']}.pdf',
+          onLayout: (_) async => bytes,
+        );
+      }
+    } catch (_) {
+      if (mounted) _message('Impossible d’ouvrir le rapport Z caisse.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _message(String message) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(message)));
 
@@ -175,6 +198,26 @@ class _CashSessionsState extends State<CashSessions> {
                 children: [
                   if (site == null && !widget.review)
                     const Text('Aucun site de caisse affecté.'),
+                  if (!widget.review)
+                    TextButton(
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                            builder: (_) => const InterSiteTransfers()),
+                      ),
+                      child: const Text('Transferts inter-sites'),
+                    ),
+                  TextButton(
+                    onPressed: () =>
+                        Navigator.of(context).push<void>(MaterialPageRoute(
+                      builder: (_) => CodCash(
+                          mode: widget.review
+                              ? CodCashMode.accountant
+                              : CodCashMode.cashier),
+                    )),
+                    child: Text(widget.review
+                        ? 'Approbations COD'
+                        : 'Remises cash COD'),
+                  ),
                   if (canOpen)
                     FilledButton.icon(
                       onPressed: _busy ? null : () => _count(site),
@@ -202,7 +245,17 @@ class _CashSessionsState extends State<CashSessions> {
                                             _count(site, row['id'] as String),
                                     child: const Text('Clôturer la caisse'),
                                   )
-                                : null,
+                                : row['status'] == 'closed'
+                                    ? IconButton(
+                                        tooltip: 'Imprimer le PDF Z caisse',
+                                        icon: const Icon(
+                                            Icons.picture_as_pdf_outlined),
+                                        onPressed: _busy
+                                            ? null
+                                            : () =>
+                                                _export(row['id'] as String),
+                                      )
+                                    : null,
                         onTap: widget.review ? () => _review(row) : null,
                       ),
                     ),
