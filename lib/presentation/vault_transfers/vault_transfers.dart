@@ -106,6 +106,13 @@ class _VaultTransfersState extends State<VaultTransfers> {
               : 'Décision impossible. Actualisez la file.'),
         ));
       }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content:
+              Text('Connexion interrompue. Actualisez avant de réessayer.'),
+        ));
+      }
     }
   }
 
