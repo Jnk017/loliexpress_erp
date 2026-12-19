@@ -52,6 +52,10 @@ BEGIN
        'product_name',p.name,'unit',p.unit_of_measure,'stock_in',coalesce(x.quantity_in,0),
        'stock_out',coalesce(x.quantity_out,0),'adjustments',coalesce(x.adjustment,0),
        'missing_quantity',greatest(-l.variance,0))
+       || CASE WHEN public.daily_control_has_role('admin','manager','comptable') THEN
+         jsonb_build_object('variance_value_cdf',
+           CASE WHEN l.variance=0 THEN 0 ELSE round(l.variance*l.closing_unit_cost_cdf,2) END)
+         ELSE '{}'::jsonb END
       ORDER BY p.name,p.id),'[]')
      FROM public.daily_control_stock_lines l JOIN public.products p ON p.id=l.product_id
      LEFT JOIN LATERAL (

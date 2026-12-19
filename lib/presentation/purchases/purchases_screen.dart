@@ -1,3 +1,4 @@
+import '../stock_sessions/stock_sessions.dart';
 import '../../widgets/operation_journal_action.dart';
 import '../../widgets/master_change_workflow.dart';
 import '../../widgets/session_account_action.dart';
@@ -292,6 +293,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
           emptyMessage: 'Aucun entrepôt actif ne peut recevoir cet achat.',
         );
         if (!mounted || warehouse == null) return;
+        if (!await _canReceiveAt(warehouse['id'] as String) || !mounted) return;
         final requestId = newRequestId();
         await _submitPurchaseOperation(
             'Réception physique', [_receiptInputLabel(line)], (values) async {
@@ -548,6 +550,17 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     return '$remaining $unit restant(s) · ${remaining * factor} $stockUnit';
   }
 
+  Future<bool> _canReceiveAt(String site) async {
+    if (await StockSessions.isOpen(site)) return true;
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'Une ouverture de stock approuvée est nécessaire pour réceptionner.'),
+      ));
+    }
+    return false;
+  }
+
   Future<void> _receiveWarehouseLine(Map<String, dynamic> line) async {
     try {
       final warehouses = await PurchaseService.instance
@@ -560,6 +573,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
         emptyMessage: 'Aucun entrepôt actif ne peut recevoir cet article.',
       );
       if (!mounted || warehouse == null) return;
+      if (!await _canReceiveAt(warehouse['id'] as String) || !mounted) return;
       final requestId = newRequestId();
       await _submitPurchaseOperation(
         'Réception physique',

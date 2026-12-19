@@ -165,13 +165,22 @@ BEGIN
         AND j.operation_type='perte_caisse' AND j.actor_user_id=cashier_a)<>1
  THEN RAISE EXCEPTION 'Clôture et perte non rapprochées'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',keeper,'role','authenticated')::text,true);
+ IF public.is_daily_stock_open(site_a) IS DISTINCT FROM true
+   OR public.is_daily_stock_open(site_b) IS DISTINCT FROM false
+ THEN RAISE EXCEPTION 'État du stock incorrect pour le Magasinier'; END IF;
  PERFORM public.submit_daily_control_closing(st,jsonb_build_object(product,8),'casse');
+ IF public.is_daily_stock_open(site_a) IS DISTINCT FROM false
+ THEN RAISE EXCEPTION 'Stock encore ouvert pendant la clôture'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant_id,'role','authenticated')::text,true);
  PERFORM public.review_daily_control_closing(st,true);
  IF (SELECT quantity FROM public.inventory_stock WHERE product_id=product AND warehouse_id=site_a)<>8
    OR (SELECT count(*) FROM public.expenses WHERE requested_by=keeper AND amount=200)<>1
    OR (public.get_daily_control_z(st)->'lines'->0->>'closing_quantity')::integer<>8
+   OR (public.get_daily_control_z(st)->'lines'->0->>'variance_value_cdf')::numeric IS DISTINCT FROM -200::numeric
  THEN RAISE EXCEPTION 'Clôture du stock ou résultat Z incohérent'; END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',keeper,'role','authenticated')::text,true);
+ IF (public.get_daily_control_z(st)->'lines'->0) ? 'variance_value_cdf'
+ THEN RAISE EXCEPTION 'La valorisation est visible par le Magasinier'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_b,'role','authenticated')::text,true);
  -- Vault outflows: direct, accountant and dual accounting-management requesters.
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',admin_id,'role','authenticated')::text,true);

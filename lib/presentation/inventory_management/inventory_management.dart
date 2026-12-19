@@ -1,3 +1,4 @@
+import '../stock_sessions/stock_sessions.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/stock_packaging.dart';
 import 'package:flutter/services.dart';
@@ -31,6 +32,25 @@ class _InventoryManagementState extends State<InventoryManagement>
   String _warehouseId = _allWarehouses;
   bool _operationPending = false;
   int _stockRevision = 0;
+  Future<bool>? _stockAvailability;
+
+  Future<void> _openStockSessions() async {
+    final site = _warehouseId;
+    if (site.isEmpty) {
+      _stockMessage('Sélectionnez un entrepôt.');
+      return;
+    }
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => StockSessions(site: site),
+    ));
+    if (mounted) {
+      setState(() {
+        _stockAvailability = StockSessions.isOpen(site);
+        _stockRevision++;
+      });
+    }
+  }
+
   final _inventory = InventoryService.instance;
   Map<String, String> _locations = {_allWarehouses: 'Tous les entrepôts'};
 
@@ -70,6 +90,8 @@ class _InventoryManagementState extends State<InventoryManagement>
           _warehouseId =
               rows.length == 1 ? rows.single['id'] as String : _allWarehouses;
         }
+        _stockAvailability =
+            _warehouseId.isEmpty ? null : StockSessions.isOpen(_warehouseId);
       });
     } catch (_) {
       if (!mounted) return;
@@ -336,6 +358,13 @@ class _InventoryManagementState extends State<InventoryManagement>
         ),
       );
       if (confirmed != true || !mounted) return;
+      final sourceOpen = source != null && await StockSessions.isOpen(source!);
+      if (!mounted) return;
+      if (!sourceOpen) {
+        _stockMessage(
+            'Une ouverture de stock approuvée est nécessaire sur le site source.');
+        return;
+      }
       final stock = selected!;
       final quantity = int.parse(quantityText.trim());
       final reason = transfer
@@ -460,6 +489,20 @@ class _InventoryManagementState extends State<InventoryManagement>
                   'Actions Rapides',
                   style: theme.textTheme.titleLarge,
                 ),
+                if (_stockAvailability != null &&
+                    RoleService.instance.hasPermission('stock.manage'))
+                  FutureBuilder<bool>(
+                    future: _stockAvailability,
+                    builder: (context, snapshot) => snapshot.data == false
+                        ? ListTile(
+                            title: const Text(
+                                'Stock fermé ou en attente d’approbation'),
+                            trailing: TextButton(
+                                onPressed: _openStockSessions,
+                                child: const Text('Voir la session')),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
                 SizedBox(height: 3.h),
                 if (RoleService.instance.hasPermission('purchases.receive'))
                   _buildQuickActionItem(
@@ -585,6 +628,14 @@ class _InventoryManagementState extends State<InventoryManagement>
             ? () => navigator.pushReplacementNamed(home)
             : null,
         variant: CustomAppBarVariant.standard,
+        actions: [
+          if (RoleService.instance.hasPermission('stock.manage'))
+            IconButton(
+              tooltip: 'Sessions de stock',
+              onPressed: _openStockSessions,
+              icon: const Icon(Icons.fact_check_outlined),
+            ),
+        ],
       ),
       body: Column(
         children: [
@@ -593,7 +644,11 @@ class _InventoryManagementState extends State<InventoryManagement>
             selectedLocation: _warehouseId,
             locations: _locations,
             onLocationChanged: (location) {
-              setState(() => _warehouseId = location);
+              setState(() {
+                _warehouseId = location;
+                _stockAvailability =
+                    location.isEmpty ? null : StockSessions.isOpen(location);
+              });
             },
           ),
 
@@ -656,17 +711,8 @@ class _InventoryManagementState extends State<InventoryManagement>
               ? null
               : FloatingActionButton.extended(
                   onPressed: _operationPending ? null : _showQuickActions,
-                  icon: CustomIconWidget(
-                    iconName: 'add',
-                    color: AppTheme.loliexpressWhite,
-                    size: 24,
-                  ),
-                  label: Text(
-                    'Actions',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: AppTheme.loliexpressWhite,
-                    ),
-                  ),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Actions'),
                   backgroundColor: AppTheme.loliexpressRed,
                 ),
       bottomNavigationBar: const CustomBottomBar(currentIndex: 1),

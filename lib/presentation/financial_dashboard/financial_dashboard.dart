@@ -1,3 +1,4 @@
+import '../stock_sessions/stock_sessions.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -159,14 +160,24 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
           FutureBuilder<bool>(
             future: _canReviewCash,
             builder: (context, snapshot) => snapshot.data == true
-                ? IconButton(
-                    tooltip: 'Approbations caisse',
-                    icon: const Icon(Icons.fact_check_outlined),
-                    onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                          builder: (_) => const CashSessions(review: true)),
+                ? Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      tooltip: 'Approbations stock',
+                      icon: const Icon(Icons.inventory_2_outlined),
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                            builder: (_) => const StockSessions(review: true)),
+                      ),
                     ),
-                  )
+                    IconButton(
+                      tooltip: 'Approbations caisse',
+                      icon: const Icon(Icons.fact_check_outlined),
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                            builder: (_) => const CashSessions(review: true)),
+                      ),
+                    ),
+                  ])
                 : const SizedBox.shrink(),
           ),
           IconButton(

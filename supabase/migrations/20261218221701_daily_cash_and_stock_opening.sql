@@ -217,3 +217,21 @@ REVOKE ALL ON FUNCTION public.daily_control_day(),public.daily_control_counted_c
 GRANT EXECUTE ON FUNCTION public.can_read_daily_control_session(text,uuid,uuid),
  public.submit_daily_control_opening(uuid,text,uuid,jsonb,text),public.review_daily_control_opening(uuid,boolean,text)
  TO authenticated;
+
+-- Operational users can check whether stock movements are available without
+-- reading the counting sessions owned by another warehouse operator.
+CREATE FUNCTION public.is_daily_stock_open(p_site uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT coalesce(public.can_access_warehouse(p_site),false)
+   AND (
+      public.has_rbac_permission('stock.manage')
+      OR public.has_rbac_permission('purchases.receive')
+   )
+   AND EXISTS (
+     SELECT FROM public.daily_control_sessions s
+     WHERE s.kind='stock' AND s.warehouse_id=p_site AND s.status='open'
+       AND s.session_date=public.daily_control_day()
+   );
+$$;
+REVOKE ALL ON FUNCTION public.is_daily_stock_open(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.is_daily_stock_open(uuid) TO authenticated;

@@ -33,6 +33,7 @@ void main() {
           '/rest/v1/rpc/list_accessible_warehouses' => [
               {'id': 'a', 'name': 'ISPT KIN', 'is_active': true},
             ],
+          '/rest/v1/rpc/is_daily_stock_open' => true,
           '/rest/v1/inventory_stock' => [
               {
                 'warehouse_id': 'a',
