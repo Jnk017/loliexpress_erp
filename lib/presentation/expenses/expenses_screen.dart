@@ -1,3 +1,4 @@
+import '../cash_sessions/cash_sessions.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
@@ -28,6 +29,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
   List<Map<String, dynamic>> _pendingPayments = [];
   List<Map<String, dynamic>> _history = [];
   bool _loading = true;
+  bool _siteCashOpen = false;
   Map<String, String> _beneficiaries = {};
 
   @override
@@ -61,6 +63,11 @@ class _ExpensesScreenState extends State<ExpensesScreen>
 
   Future<void> _loadData() async {
     setState(() => _loading = true);
+    if (_isCashier) {
+      final open = await CashSessions.canOperate();
+      if (!mounted) return;
+      _siteCashOpen = open;
+    }
     try {
       _myExpenses = await _expenseService.getExpenses(own: true);
       if (_roleService.canApproveExpenses) {
@@ -351,11 +358,16 @@ class _ExpensesScreenState extends State<ExpensesScreen>
             ),
             if (type == 'payment' && expense['approved_by'] != null) ...[
               SizedBox(height: 1.h),
+              if (_isCashier && !_siteCashOpen)
+                const Text(
+                    'Décaissement disponible après ouverture de caisse approuvée.'),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   FilledButton.icon(
-                    onPressed: () => _markAsPaid(expense),
+                    onPressed: _isCashier && !_siteCashOpen
+                        ? null
+                        : () => _markAsPaid(expense),
                     icon: const Icon(Icons.payment_outlined),
                     label: Text(_requiresCashier(expense)
                         ? (_isCashier
@@ -487,6 +499,17 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       return;
     }
 
+    if (_isCashier && !await CashSessions.canOperate()) {
+      if (mounted) {
+        setState(() => _siteCashOpen = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Une ouverture de caisse approuvée est nécessaire pour décaisser.'),
+        ));
+      }
+      return;
+    }
+    if (!mounted) return;
     final paid = await showDialog<bool>(
       context: context,
       barrierDismissible: false,

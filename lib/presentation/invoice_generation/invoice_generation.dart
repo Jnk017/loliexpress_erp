@@ -1,3 +1,4 @@
+import '../cash_sessions/cash_sessions.dart';
 import '../restaurant/restaurant_invoice_list.dart';
 import '../../widgets/cash_count_grid.dart';
 import 'dart:typed_data';
@@ -100,6 +101,14 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
   bool _homeDelivery = false;
   bool _canIssueInvoice = false;
   bool _canCreditDeliveryFee = false;
+  bool _cashPaymentAllowed = false;
+  bool get _siteCashier => RoleService.instance.usesCashierDashboard;
+
+  Future<void> _loadCashPaymentAccess() async {
+    if (!_siteCashier) return;
+    final open = await CashSessions.canOperate();
+    if (mounted) setState(() => _cashPaymentAllowed = open);
+  }
 
   Future<void>? _invoiceSources;
   List<Map<String, dynamic>> _customers = [];
@@ -111,6 +120,7 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     _generateInvoiceNumber();
     _loadDefaultInvoiceCurrency();
     _loadInvoicePaymentSettings();
+    _loadCashPaymentAccess();
     _loadInvoicePermissions().then((_) {
       if (mounted && widget.paymentInvoiceId != null) {
         if (_canIssueInvoice) {
@@ -179,6 +189,15 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
     final client = Supabase.instance.client;
     setState(() => _isProcessing = true);
     try {
+      if (_siteCashier && !await CashSessions.canOperate()) {
+        if (mounted) {
+          setState(() => _cashPaymentAllowed = false);
+          _showErrorSnackBar(
+              'Une ouverture de caisse approuvée est nécessaire pour encaisser.');
+        }
+        return;
+      }
+      if (!mounted) return;
       final balances = client
           .from('invoice_open_balances')
           .select('invoice_id,currency,outstanding_amount');
@@ -2157,7 +2176,8 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                     onIssueFromOrder: _canIssueInvoice
                         ? () => _runInvoiceAction(_issueFromOrder)
                         : null,
-                    onRecordPayment: _canIssueInvoice
+                    onRecordPayment: _canIssueInvoice &&
+                            (!_siteCashier || _cashPaymentAllowed)
                         ? () => _runInvoiceAction(_recordInvoicePayment)
                         : null,
                     onCreditReturnedItem: _canCreditDeliveryFee
@@ -2167,6 +2187,9 @@ class _InvoiceGenerationState extends State<InvoiceGeneration>
                         ? () => _runInvoiceAction(_creditDeliveryFee)
                         : null,
                   ),
+                  if (_siteCashier && !_cashPaymentAllowed)
+                    const Text(
+                        'Encaissement disponible après ouverture de caisse approuvée.'),
                   const SizedBox(height: AppTheme.spaceLarge),
                 ],
                 InvoiceHeaderWidget(

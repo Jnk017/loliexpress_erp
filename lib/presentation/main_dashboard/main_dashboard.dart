@@ -1,5 +1,6 @@
 import '../../widgets/management_overview.dart';
 import '../admin_dashboard/widgets/b2b_support_inbox.dart';
+import '../cash_sessions/cash_sessions.dart';
 import 'dart:async';
 
 import '../../widgets/master_change_workflow.dart';
@@ -50,6 +51,15 @@ class _MainDashboardState extends State<MainDashboard>
   List<Map<String, dynamic>> _kpiData = [];
   List<Map<String, dynamic>>? _salesEvolution;
   List<Map<String, dynamic>> _recentCashReceipts = [];
+  Future<bool>? _cashAvailability;
+
+  Future<void> _openCashSessions() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const CashSessions()),
+    );
+    if (mounted) await _refreshData();
+  }
+
   bool get _cashierDashboard => RoleService.instance.usesCashierDashboard;
 
   bool get _salesRepDashboard =>
@@ -270,6 +280,11 @@ class _MainDashboardState extends State<MainDashboard>
   }
 
   Future<void> _refreshData() async {
+    if (_cashierDashboard && mounted) {
+      setState(() {
+        _cashAvailability = CashSessions.canOperate();
+      });
+    }
     setState(() => _isSyncing = true);
     await _loadDashboardData();
   }
@@ -577,6 +592,16 @@ class _MainDashboardState extends State<MainDashboard>
       ];
 
   Widget _buildCashierActions(ThemeData theme) {
+    return FutureBuilder<bool>(
+      future: _cashAvailability ??= CashSessions.canOperate(),
+      builder: (context, snapshot) => _cashierWorkspace(
+        theme,
+        snapshot.data == true && !snapshot.hasError,
+      ),
+    );
+  }
+
+  Widget _cashierWorkspace(ThemeData theme, bool cashOpen) {
     final roles = RoleService.instance;
     const actions = [
       (
@@ -599,24 +624,42 @@ class _MainDashboardState extends State<MainDashboard>
       children: [
         Text('Espace de travail', style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
+        if (!cashOpen)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text(
+                'Ouvrez la caisse et attendez l’approbation du Comptable pour encaisser ou décaisser.'),
+          ),
         ResponsiveCardGrid(children: [
+          WorkspaceActionCard(
+            label: 'Sessions de caisse',
+            icon: const Icon(Icons.lock_clock_outlined),
+            onPressed: _openCashSessions,
+          ),
           for (final (title, route, icon) in actions)
             if (roles.canAccess(route))
               WorkspaceActionCard(
                 label: title,
                 icon: Icon(icon),
-                onPressed: () => Navigator.pushNamed(context, route),
+                onPressed: !cashOpen &&
+                        (route == '/sales-order-processing' ||
+                            route == '/invoice-generation')
+                    ? null
+                    : () => Navigator.pushNamed(context, route),
               ),
           ..._forexReviewCards(),
           if (roles.hasPermission('fx.counter'))
             WorkspaceActionCard(
               label: 'Change et billetage',
               icon: const Icon(Icons.currency_exchange),
-              onPressed: () async {
-                if (await showCashExchangeDialog(context) == true && mounted) {
-                  await _refreshData();
-                }
-              },
+              onPressed: !cashOpen
+                  ? null
+                  : () async {
+                      if (await showCashExchangeDialog(context) == true &&
+                          mounted) {
+                        await _refreshData();
+                      }
+                    },
             ),
         ]),
       ],

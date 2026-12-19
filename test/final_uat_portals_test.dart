@@ -1,3 +1,4 @@
+import 'package:loliexpress_erp/widgets/workspace_action_card.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
@@ -306,6 +307,9 @@ void main() {
     expect(find.text('Ventes'), findsOneWidget);
     expect(find.text('Change et billetage'), findsOneWidget);
     expect(find.text('Nouvelle vente'), findsOneWidget);
+    final sale = find.widgetWithText(WorkspaceActionCard, 'Nouvelle vente');
+    expect(tester.widget<WorkspaceActionCard>(sale).onPressed, isNull);
+    expect(find.text('Sessions de caisse'), findsOneWidget);
     await capture(tester, key, 'tableau-caissier');
     await tester.pumpWidget(const SizedBox.shrink());
   });

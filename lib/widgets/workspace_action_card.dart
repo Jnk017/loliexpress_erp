@@ -13,7 +13,7 @@ class WorkspaceActionCard extends StatelessWidget {
 
   final String label;
   final Widget icon;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final Color? accent;
 
   @override
