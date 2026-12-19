@@ -59,10 +59,11 @@ class _CustomerPricingState extends State<CustomerPricing> {
       builder: (_) => _ProposalForm(
           customerId: widget.customerId, initialLine: initialLine),
     );
-    if (mounted && saved == true)
+    if (mounted && saved == true) {
       setState(() {
         _profile = _load();
       });
+    }
   }
 
   @override
