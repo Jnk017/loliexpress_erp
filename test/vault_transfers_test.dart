@@ -1,0 +1,134 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:loliexpress_erp/presentation/vault_transfers/vault_transfers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  var roles = <String>{};
+  final reads = <String>[];
+  final writes = <Map<String, dynamic>>[];
+
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'https://example.test',
+      anonKey: 'test-key',
+      authOptions: const FlutterAuthClientOptions(
+        detectSessionInUri: false,
+        localStorage: EmptyLocalStorage(),
+      ),
+      httpClient: MockClient((request) async {
+        final endpoint = request.url.pathSegments.last;
+        reads.add(endpoint);
+        final Object? result;
+        switch (endpoint) {
+          case 'daily_control_has_role':
+            final params = jsonDecode(request.body) as Map;
+            result = (params['p_roles'] as List).any(roles.contains);
+          case 'assigned_warehouse':
+            result = 'site';
+          case 'cash_registers':
+            result = [
+              {'id': 'cash', 'name': 'Caisse du site'}
+            ];
+          case 'list_cash_deposit_destinations':
+            result = [
+              {
+                'id': null,
+                'destination_type': 'coffre',
+                'label': 'Coffre central'
+              },
+              {
+                'id': 'bank',
+                'destination_type': 'banque',
+                'label': 'Banque du site'
+              },
+            ];
+          case 'list_central_vault_outflow_destinations':
+            result = [
+              {
+                'id': 'bank',
+                'destination_type': 'banque',
+                'label': 'Banque du site'
+              }
+            ];
+          case 'central_vault_outflows':
+            result = [
+              {
+                'id': 'request',
+                'amount': 500,
+                'currency': 'CDF',
+                'approval_requires_admin': true,
+                'initiated_by': 'other',
+                'destination_type': 'banque',
+              },
+            ];
+          case 'daily_cash_transfers':
+            result = [];
+          case 'submit_daily_cash_transfer':
+            writes.add(jsonDecode(request.body) as Map<String, dynamic>);
+            result = 'transfer';
+          default:
+            throw StateError('Unexpected request: $endpoint');
+        }
+        return http.Response(jsonEncode(result), 200,
+            request: request, headers: {'content-type': 'application/json'});
+      }),
+    );
+  });
+  tearDownAll(() async => Supabase.instance.dispose());
+
+  testWidgets('site manager deposits into the vault without reading balances',
+      (tester) async {
+    roles = {'site_manager'};
+    reads.clear();
+    writes.clear();
+    await tester.binding.setSurfaceSize(const Size(520, 1500));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home: VaultTransfers()));
+    await tester.pumpAndSettle();
+    expect(find.text('Sortie du coffre'), findsNothing);
+    await tester.tap(find.text('Déposer depuis une caisse'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Caisse source'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Caisse du site').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Destination'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('coffre · Coffre central').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Référence du bordereau'), 'B-42');
+    final quantities = find.widgetWithText(TextFormField, 'Qté');
+    await tester.enterText(quantities.first, '1');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmer la demande'));
+    await tester.pumpAndSettle();
+    expect(writes.single, containsPair('p_kind', 'coffre'));
+    expect(writes.single, containsPair('p_deposit_reference', 'B-42'));
+    expect(writes.single, containsPair('p_destination', null));
+    expect(reads, isNot(contains('get_central_vault_balances')));
+    expect(reads, isNot(contains('bank_accounts')));
+  });
+
+  testWidgets(
+      'the combined manager and accountant cannot approve an admin-only request',
+      (tester) async {
+    roles = {'comptable', 'manager'};
+    await tester.pumpWidget(const MaterialApp(home: VaultTransfers()));
+    await tester.pumpAndSettle();
+    expect(
+        find.textContaining('Validation Super Admin requise'), findsOneWidget);
+    expect(find.byTooltip('Approuver'), findsNothing);
+    await tester.tap(find.text('Sortie du coffre'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('validation d’un Super Admin'), findsOneWidget);
+  });
+}

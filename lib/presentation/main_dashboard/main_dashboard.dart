@@ -1,3 +1,4 @@
+import '../vault_transfers/vault_transfers.dart';
 import '../../widgets/management_overview.dart';
 import '../admin_dashboard/widgets/b2b_support_inbox.dart';
 import '../cash_sessions/cash_sessions.dart';
@@ -338,6 +339,7 @@ class _MainDashboardState extends State<MainDashboard>
         isSyncing: _isSyncing,
         lastSyncTime: _lastSyncTime,
         actions: [
+          const VaultAccessButton(),
           if (MasterChanges.canReview)
             IconButton(
                 icon: const Icon(Icons.fact_check_outlined),

@@ -1,3 +1,4 @@
+import '../vault_transfers/vault_transfers.dart';
 import '../stock_sessions/stock_sessions.dart';
 import 'dart:convert';
 
@@ -157,6 +158,7 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
       appBar: AppBar(
         title: const Text('Tableau financier'),
         actions: [
+          const VaultAccessButton(),
           FutureBuilder<bool>(
             future: _canReviewCash,
             builder: (context, snapshot) => snapshot.data == true
