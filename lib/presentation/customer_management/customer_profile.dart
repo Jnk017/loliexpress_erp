@@ -236,7 +236,12 @@ class _CustomerProfileState extends State<CustomerProfile> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
                 children: [
-                  if (RoleService.instance.hasPermission('orders.discount'))
+                  if ([
+                    'orders.discount',
+                    'customers.assigned',
+                    'customers.full',
+                    'customers.manage'
+                  ].any(RoleService.instance.hasPermission))
                     CustomerPricing(customerId: widget.customerId),
                   _section(customer['company_name'] as String, [
                     Text(customer['is_active'] == false

@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
-SELECT plan(124);
+SELECT plan(139);
 
 -- Deterministic identities for all application roles plus isolation controls.
 INSERT INTO auth.users (
@@ -310,6 +310,13 @@ SELECT ok((SELECT count(*) FROM public.customers) >= 2,'admin reads all customer
 SELECT ok((SELECT count(*) FROM public.security_events) >= 0,'admin can read security events');
 RESET ROLE;
 
+CREATE FUNCTION pg_temp.approve_test_tariff(customer uuid,product uuid,unit_name text,currency text,price numeric)
+RETURNS void LANGUAGE sql AS $$
+  SELECT public.approve_customer_pricing_proposal(public.propose_customer_pricing(customer,
+    jsonb_build_array(jsonb_build_object('product_id',product,'sale_unit',unit_name,
+      'currency',currency,'price',price)), 'Recette tarifaire'))
+$$;
+
 -- Packaged negotiated pricing through the production RPCs.
 UPDATE public.products SET unit_price=500,
  sale_packaged_prices='{"Palette":630000,"Paquet":4500}'::jsonb,
@@ -324,7 +331,7 @@ VALUES('10000000-0000-0000-0000-000000000010','priced-cashier@test.local',now())
 SELECT public.admin_update_user_access('10000000-0000-0000-0000-000000000010','Tariff cashier',
   NULL,NULL,NULL,ARRAY['cashier'],ARRAY['40000000-0000-0000-0000-000000000001'::uuid]);
 SET LOCAL ROLE authenticated;
-SELECT lives_ok($$SELECT public.set_customer_packaged_price(
+SELECT lives_ok($$SELECT pg_temp.approve_test_tariff(
  '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
  'Palette','CDF',500000)$$,'admin saves an exact packaged tariff');
 SELECT results_eq($$SELECT price,catalog_price FROM public.list_customer_packaged_prices(
@@ -401,18 +408,18 @@ SELECT results_eq($$SELECT i.quantity FROM public.order_items i
  JOIN public.sales_orders o ON o.id=i.order_id
  WHERE o.notes IN ('public bottles','public packs','public palette') ORDER BY o.notes$$,
  $$VALUES (1680),(1680),(1680)$$,'all public sale packaging choices persist 1680 stock units');
-SELECT lives_ok($$SELECT public.set_customer_packaged_price(
+SELECT lives_ok($$SELECT pg_temp.approve_test_tariff(
  '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
  'Palette','CDF',510000)$$,'editing a package tariff succeeds');
-SELECT lives_ok($$SELECT public.set_customer_packaged_price(
+SELECT lives_ok($$SELECT pg_temp.approve_test_tariff(
  '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
  'Palette','USD',225)$$,'explicit USD tariff can coexist with CDF tariff');
 SELECT is(public.quote_order_sale_price(
  '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
  'Palette','USD'),225::numeric,'exact-currency price takes precedence');
-SELECT lives_ok($$SELECT public.set_customer_packaged_price(
+SELECT lives_ok($$SELECT pg_temp.approve_test_tariff(
  '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
- 'Palette','USD',NULL), public.set_customer_packaged_price(
+ 'Palette','USD',NULL), pg_temp.approve_test_tariff(
  '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',
  'Palette','CDF',NULL)$$,'admin can remove both packaged tariffs');
 SELECT is(public.quote_order_sale_price(
@@ -446,14 +453,14 @@ SELECT is((public.issue_manual_invoice(gen_random_uuid(),'20000000-0000-0000-000
  'home_delivery',false,'delivery_fee',0,'expected_total',630000,
  'items','[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1,"unit":"Palette","unit_price":630000}]'::jsonb)
  )->'invoice'->>'total_amount')::numeric,630000::numeric,'manual invoice uses the independent public palette price');
-SELECT public.set_customer_packaged_price('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','Paquet','CDF',4000);
+SELECT pg_temp.approve_test_tariff('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','Paquet','CDF',4000);
 SELECT is((public.create_order_with_items('20000000-0000-0000-0000-000000000002',
  '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":140,"unit":"Paquet"}]',
  'negotiated packs only','CDF')).total_amount,560000::numeric,'140 negotiated packs use the per-pack price, not the pallet tariff');
 SELECT is(public.quote_order_sale_price('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','Palette','CDF'),
   630000::numeric,'a negotiated pack leaves the public palette price intact');
-SELECT public.set_customer_packaged_price('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','Palette','CDF',500000);
-SELECT public.set_customer_packaged_price('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','pièce','CDF',475);
+SELECT pg_temp.approve_test_tariff('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','Palette','CDF',500000);
+SELECT pg_temp.approve_test_tariff('20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','pièce','CDF',475);
 SELECT is((public.create_order_with_items('20000000-0000-0000-0000-000000000002',
  '[{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1,"unit":"Palette"},{"product_id":"30000000-0000-0000-0000-000000000001","quantity":2,"unit":"Paquet"},{"product_id":"30000000-0000-0000-0000-000000000001","quantity":1,"unit":"pièce"}]',
  'all package prices negotiated','CDF')).total_amount,508475::numeric,'three independent negotiated prices apply in the same order');
@@ -544,6 +551,85 @@ BEGIN
 END;
 $$;
 SELECT pass('invoice and weighted stock cost both equal 500000 CDF; 25000 CDF rebate credits cash and net profit once without changing gross margin');
+
+-- Pricing proposals: permissions, atomic decision and notification.
+CREATE TEMP TABLE pricing_proposal_fixtures(label text PRIMARY KEY,id uuid NOT NULL);
+GRANT SELECT,INSERT ON pricing_proposal_fixtures TO authenticated;
+INSERT INTO auth.users(id,email,email_confirmed_at) VALUES
+ ('10000000-0000-0000-0000-000000000011','pricing-manager@test.local',now()),
+ ('10000000-0000-0000-0000-000000000012','pricing-site-manager@test.local',now());
+SELECT public.admin_update_user_access('10000000-0000-0000-0000-000000000011','Pricing manager',
+ NULL,NULL,NULL,ARRAY['manager'],ARRAY[]::uuid[]);
+SELECT public.admin_update_user_access('10000000-0000-0000-0000-000000000012','Pricing site manager',
+ NULL,NULL,NULL,ARRAY['site_manager'],ARRAY['40000000-0000-0000-0000-000000000001'::uuid]);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',true);
+SELECT throws_ok($$SELECT public.propose_customer_pricing(
+ '20000000-0000-0000-0000-000000000002','[]','Hors portefeuille')$$,'42501',NULL,
+ 'commercial cannot propose for a customer outside their portfolio');
+INSERT INTO pricing_proposal_fixtures SELECT 'group',public.propose_customer_pricing(
+ '20000000-0000-0000-0000-000000000001',
+ '[{"product_id":"30000000-0000-0000-0000-000000000001","sale_unit":"Palette","price":500000,"currency":"CDF"},
+   {"product_id":"30000000-0000-0000-0000-000000000001","sale_unit":"Paquet","price":4000,"currency":"CDF"},
+   {"product_id":"30000000-0000-0000-0000-000000000002","sale_unit":"pièce","price":40,"currency":"CDF"}]',
+ 'Accord groupé');
+SELECT is(public.quote_order_sale_price(
+ '20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','Palette','CDF'),
+ 640000::numeric,'pending proposal leaves catalogue price unchanged');
+SELECT throws_ok($$SELECT public.approve_customer_pricing_proposal(
+ (SELECT id FROM pricing_proposal_fixtures WHERE label='group'))$$,'42501',NULL,
+ 'commercial cannot approve their own proposal');
+INSERT INTO pricing_proposal_fixtures SELECT 'reject',public.propose_customer_pricing(
+ '20000000-0000-0000-0000-000000000001',
+ '[{"product_id":"30000000-0000-0000-0000-000000000002","sale_unit":"pièce","price":45,"currency":"CDF"}]',
+ 'Demande à rejeter');
+SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000012',true);
+SELECT throws_ok($$SELECT public.approve_customer_pricing_proposal(
+ (SELECT id FROM pricing_proposal_fixtures WHERE label='group'))$$,'42501',NULL,
+ 'site manager cannot approve pricing');
+SELECT is((SELECT count(*) FROM public.customer_pricing_proposals WHERE id=
+ (SELECT id FROM pricing_proposal_fixtures WHERE label='group')),0::bigint,
+ 'site manager cannot read another requester proposal');
+SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',true);
+SELECT throws_ok($$SELECT public.propose_customer_pricing(
+ '20000000-0000-0000-0000-000000000001','[]','Comptabilité')$$,'42501',NULL,
+ 'accounting cannot propose negotiated pricing');
+SELECT set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000011',true);
+SELECT lives_ok($$SELECT pg_temp.approve_test_tariff(
+ '20000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000002','pièce','CDF',45)$$,
+ 'global manager can submit and self approve');
+RESET ROLE;
+UPDATE public.products SET is_active=false WHERE id='30000000-0000-0000-0000-000000000002';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$SELECT public.approve_customer_pricing_proposal(
+ (SELECT id FROM pricing_proposal_fixtures WHERE label='group'))$$,'22023',NULL,
+ 'an inactive product prevents processing the whole proposal');
+RESET ROLE;
+SELECT ok(NOT EXISTS(SELECT FROM public.customer_packaged_prices
+ WHERE customer_id='20000000-0000-0000-0000-000000000001'),
+ 'a failed group approval applies no partial prices');
+UPDATE public.products SET is_active=true WHERE id='30000000-0000-0000-0000-000000000002';
+SET LOCAL ROLE authenticated;
+SELECT lives_ok($$SELECT public.approve_customer_pricing_proposal(
+ (SELECT id FROM pricing_proposal_fixtures WHERE label='group'))$$,'manager approves a grouped proposal');
+SELECT throws_ok($$SELECT public.reject_customer_pricing_proposal(
+ (SELECT id FROM pricing_proposal_fixtures WHERE label='reject'),' ')$$,'22023',NULL,'rejection requires a reason');
+SELECT lives_ok($$SELECT public.reject_customer_pricing_proposal(
+ (SELECT id FROM pricing_proposal_fixtures WHERE label='reject'),'Tarif insuffisant')$$,
+ 'global manager rejects with a reason');
+RESET ROLE;
+SELECT is((SELECT count(*) FROM public.customer_packaged_prices t
+ WHERE t.customer_id='20000000-0000-0000-0000-000000000001'
+   AND (t.sale_unit,t.price) IN (('palette',500000),('paquet',4000),('pièce',40))),
+ 3::bigint,'all group lines are applied atomically');
+SELECT ok(EXISTS(SELECT FROM public.notification_queue
+ WHERE recipient_id='10000000-0000-0000-0000-000000000002'
+   AND related_entity_id=(SELECT id FROM pricing_proposal_fixtures WHERE label='reject')
+   AND message LIKE '%Tarif insuffisant%'),'the commercial receives the rejection reason');
+SELECT is((SELECT count(*) FROM public.operation_journal
+ WHERE source_id=(SELECT id FROM pricing_proposal_fixtures WHERE label='group')
+   AND operation_type IN ('tarif_negocie_propose','tarif_negocie_approuve')),
+ 2::bigint,'journal records proposal and approval');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -10,6 +10,8 @@ import '../../widgets/custom_icon_widget.dart';
 import 'customer_form.dart';
 import 'customer_profile.dart';
 import './widgets/customer_card_widget.dart';
+import './widgets/customer_pricing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import './widgets/empty_state_widget.dart';
 import './widgets/filter_bottom_sheet_widget.dart';
 
@@ -27,6 +29,9 @@ class _CustomerManagementState extends State<CustomerManagement> {
   bool _isLoading = true;
   String? _errorMessage;
   Timer? _debounce;
+  String _pricingFilter = 'Tous';
+  bool _canApprovePricing = false;
+  bool _hasPricingStatuses = false;
 
   Map<String, dynamic> _currentFilters = {
     'location': 'Tous',
@@ -68,9 +73,37 @@ class _CustomerManagementState extends State<CustomerManagement> {
       final results = await CustomerService.instance.getCustomerDirectory(
         search: query.isNotEmpty ? query : null,
       );
+      final directory = <String, Map<String, dynamic>>{};
+      var canApprove = false;
+      try {
+        final pricing = await loadPricingDirectory(
+          results.map((row) => row['id'] as String).toList(),
+        );
+        for (final entry in pricing) {
+          directory[entry['customer_id'] as String] = entry;
+        }
+        canApprove = pricing.any((entry) => entry['can_approve'] == true) ||
+            (pricing.isEmpty &&
+                await Supabase.instance.client
+                        .rpc('pricing_proposal_has_role', params: {
+                      'allowed': ['admin', 'manager']
+                    }) ==
+                    true);
+      } catch (_) {
+        // The customer directory remains usable if pricing is unavailable.
+      }
       if (!mounted) return;
       setState(() {
-        _customers = results.map(_mapCustomerToUi).toList();
+        _canApprovePricing = canApprove;
+        _hasPricingStatuses = directory.isNotEmpty;
+        if (!_hasPricingStatuses) _pricingFilter = 'Tous';
+        _customers = results
+            .map((row) => {
+                  ..._mapCustomerToUi(row),
+                  if (directory[row['id']] case final pricing?)
+                    'pricingLabel': pricingLabel(pricing),
+                })
+            .toList();
         _applyLocalFilters();
         _isLoading = false;
       });
@@ -117,7 +150,14 @@ class _CustomerManagementState extends State<CustomerManagement> {
       final matchesStatus = _currentFilters['accountStatus'] == 'Tous' ||
           customer['accountStatus'] == _currentFilters['accountStatus'];
 
-      return matchesLocation && matchesTier && matchesStatus;
+      final matchesPricing = switch (_pricingFilter) {
+        'Catalogue' => customer['pricingLabel'] == 'Tarifs catalogue',
+        'Négocié' =>
+          (customer['pricingLabel'] as String?)?.startsWith('Négociés') == true,
+        'En attente' => customer['pricingLabel'] == 'Proposition en attente',
+        _ => true,
+      };
+      return matchesLocation && matchesTier && matchesStatus && matchesPricing;
     }).toList();
   }
 
@@ -175,6 +215,17 @@ class _CustomerManagementState extends State<CustomerManagement> {
       appBar: AppBar(
         title: const Text('Gestion des clients'),
         actions: [
+          if (_canApprovePricing)
+            IconButton(
+              tooltip: 'Propositions tarifaires',
+              icon: const Icon(Icons.fact_check_outlined),
+              onPressed: () async {
+                await Navigator.of(context).push<void>(MaterialPageRoute(
+                  builder: (_) => const PricingReviewQueue(),
+                ));
+                if (mounted) await _loadCustomers();
+              },
+            ),
           IconButton(
             icon: const Icon(Icons.filter_list),
             onPressed: _showFilterBottomSheet,
@@ -243,6 +294,32 @@ class _CustomerManagementState extends State<CustomerManagement> {
               ),
             ),
           ),
+          if (_hasPricingStatuses)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  for (final filter in [
+                    'Tous',
+                    'Catalogue',
+                    'Négocié',
+                    'En attente'
+                  ])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: ChoiceChip(
+                        label: Text(filter),
+                        selected: _pricingFilter == filter,
+                        onSelected: (_) => setState(() {
+                          _pricingFilter = filter;
+                          _applyLocalFilters();
+                        }),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           Expanded(
             child: _buildBody(theme),
           ),

@@ -23,7 +23,7 @@ void main() {
   final calls = <String>[];
   Map<String, dynamic>? opening;
   var emptyCatalog = false;
-  Map<String, dynamic>? tariff;
+  Map<String, dynamic>? proposal;
   final priceWrites = <Map<String, dynamic>>[];
   final captures = Platform.environment['UAT_CAPTURES'];
 
@@ -52,24 +52,36 @@ void main() {
         if (endpoint == 'open_treasury_account') {
           opening = jsonDecode(request.body) as Map<String, dynamic>;
         }
-        if (endpoint == 'set_customer_packaged_price') {
+        if (endpoint == 'propose_customer_pricing') {
           final change = jsonDecode(request.body) as Map<String, dynamic>;
           priceWrites.add(change);
-          tariff = change['p_price'] == null
-              ? null
-              : {
-                  'product_id': change['p_product_id'],
-                  'product_name': 'Eau minérale',
-                  'sale_unit': change['p_unit'],
-                  'currency': change['p_currency'],
-                  'price': change['p_price'],
-                  'catalog_price': 630000,
-                  'catalog_currency': 'CDF',
-                };
+          proposal = {
+            'id': 'proposal-1',
+            'customer_id': change['p_customer_id'],
+            'proposed_lines': change['p_lines'],
+            'reason': change['p_reason'],
+            'status': 'pending_approval',
+          };
+        }
+        if (endpoint == 'approve_customer_pricing_proposal') {
+          proposal!['status'] = 'approved';
         }
         final Object? response = switch (endpoint) {
-          'list_customer_packaged_prices' => [if (tariff != null) tariff],
-          'set_customer_packaged_price' => null,
+          'customer_pricing_directory' => [
+              {
+                'customer_id': 'client',
+                'pending': proposal?['status'] == 'pending_approval',
+                'negotiated_count': proposal?['status'] == 'approved' ? 2 : 0,
+                'can_propose': true,
+                'can_approve': true,
+              }
+            ],
+          'customer_pricing_proposals' => [if (proposal != null) proposal],
+          'list_customer_packaged_prices' => proposal?['status'] == 'approved'
+              ? proposal!['proposed_lines']
+              : [],
+          'propose_customer_pricing' => 'proposal-1',
+          'approve_customer_pricing_proposal' => null,
           'get_b2b_packaged_catalog_offers' => [
               {
                 'product_id': 'product-1',
@@ -156,7 +168,7 @@ void main() {
     calls.clear();
     RoleService.instance.setRole(null);
     emptyCatalog = false;
-    tariff = null;
+    proposal = null;
     priceWrites.clear();
   });
   tearDownAll(() => Supabase.instance.dispose());
@@ -206,49 +218,54 @@ void main() {
     await capture(tester, key, 'catalogue-admin');
   });
 
-  testWidgets('Admin adds, edits and removes a negotiated package price',
+  testWidgets('Admin submits grouped package prices and approves them',
       (tester) async {
     final key = GlobalKey();
     await render(tester,
         const Scaffold(body: CustomerPricing(customerId: 'client')), key);
-    expect(find.text('Aucun tarif négocié.'), findsOneWidget);
-    await tester.tap(find.text('Ajouter un tarif'));
+    expect(find.text('Tarifs catalogue'), findsOneWidget);
+    await tester.tap(find.text('Proposer une tarification négociée'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-        find.widgetWithText(TextField, 'Rechercher un produit'), 'Eau');
-    await tester.tap(find.byTooltip('Rechercher'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Eau minérale'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Bouteille'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Palette').last);
-    await tester.pumpAndSettle();
-    final amount = find.widgetWithText(TextFormField, 'Prix négocié');
-    await tester.enterText(amount, '500000');
-    await tester.tap(find.text('Enregistrer'));
-    await tester.pumpAndSettle();
-    expect(priceWrites.single, containsPair('p_unit', 'Palette'));
-    expect(priceWrites.single, containsPair('p_price', 500000));
-    expect(find.textContaining('Catalogue'), findsOneWidget);
-    await capture(tester, key, 'grille-tarifaire-admin');
 
-    await tester.tap(find.byTooltip('Actions du tarif'));
+    Future<void> addLine(String unit, String price) async {
+      await tester.tap(find.text('Ajouter un tarif'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Rechercher un produit'), 'Eau');
+      await tester.tap(find.byTooltip('Rechercher'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Eau minérale'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bouteille'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(unit).last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Prix négocié'), price);
+      await tester.tap(find.text('Enregistrer'));
+      await tester.pumpAndSettle();
+    }
+
+    await addLine('Palette', '500000');
+    await addLine('Paquet', '4000');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Motif'), 'Accord cadre');
+    await tester.tap(find.text('Soumettre la proposition'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Modifier'));
+    final lines = priceWrites.single['p_lines'] as List;
+    expect(lines.map((line) => line['sale_unit']), ['Palette', 'Paquet']);
+    expect(lines.map((line) => line['price']), [500000, 4000]);
+    expect(find.text('Proposition en attente'), findsOneWidget);
+
+    await tester.tap(find.text('En attente'));
     await tester.pumpAndSettle();
-    await tester.enterText(amount, '510000');
-    await tester.tap(find.text('Enregistrer'));
+    await tester.tap(find.text('Approuver'));
     await tester.pumpAndSettle();
-    expect(priceWrites.last, containsPair('p_price', 510000));
-    await tester.tap(find.byTooltip('Actions du tarif'));
+    await tester.tap(find.text('Approuver').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Supprimer'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Supprimer'));
-    await tester.pumpAndSettle();
-    expect(priceWrites.last, containsPair('p_price', null));
-    expect(find.text('Aucun tarif négocié.'), findsOneWidget);
+    expect(calls, contains('approve_customer_pricing_proposal'));
+    expect(find.text('Négociés (2)'), findsOneWidget);
+    await capture(tester, key, 'grille-tarifaire-admin');
   });
 
   testWidgets('B2B catalogue displays the negotiated palette', (tester) async {

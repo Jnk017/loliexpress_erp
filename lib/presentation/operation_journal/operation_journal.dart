@@ -35,6 +35,9 @@ class _OperationJournalScreenState extends State<OperationJournalScreen> {
     'ouverture_caisse': 'Ouverture de caisse',
     'fermeture_caisse': 'Fermeture de caisse',
     'transfert_caisse': 'Transfert de caisse',
+    'tarif_negocie_propose': 'Tarification négociée proposée',
+    'tarif_negocie_approuve': 'Tarification négociée approuvée',
+    'tarif_negocie_rejete': 'Tarification négociée rejetée',
     'encaissement_restaurant': 'Encaissement restaurant',
   };
   Future<dynamic> _request(String function, [Map<String, dynamic>? params]) =>

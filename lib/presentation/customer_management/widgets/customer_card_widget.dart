@@ -19,15 +19,22 @@ class CustomerCardWidget extends StatelessWidget {
       child: ListTile(
         onTap: onTap,
         title: Text(customer['companyName'] as String),
-        subtitle: Text([
-          if (contact.isNotEmpty) contact,
-          if (city.isNotEmpty) city,
-          if ((customer['commune'] as String).isNotEmpty)
-            customer['commune'] as String,
-          if ((customer['quartier'] as String).isNotEmpty)
-            customer['quartier'] as String,
-          customer['accountStatus'] as String,
-        ].join(' · ')),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text([
+              if (contact.isNotEmpty) contact,
+              if (city.isNotEmpty) city,
+              if ((customer['commune'] as String).isNotEmpty)
+                customer['commune'] as String,
+              if ((customer['quartier'] as String).isNotEmpty)
+                customer['quartier'] as String,
+              customer['accountStatus'] as String,
+            ].join(' · ')),
+            if (customer['pricingLabel'] case final String label)
+              Chip(label: Text(label)),
+          ],
+        ),
         trailing: const Icon(Icons.chevron_right),
       ),
     );
