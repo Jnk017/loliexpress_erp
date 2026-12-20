@@ -38,9 +38,11 @@ class _VaultTransfersState extends State<VaultTransfers> {
     };
   }
 
-  Future<void> _open(bool outgoing, Set<String> roles) async {
+  Future<void> _open(
+      bool outgoing, Set<String> roles, String type, String label) async {
     await Navigator.of(context).push<void>(MaterialPageRoute(
-      builder: (_) => _VaultForm(outgoing: outgoing, roles: roles),
+      builder: (_) => _VaultForm(
+          outgoing: outgoing, roles: roles, type: type, label: label),
     ));
     if (mounted) _refresh();
   }
@@ -156,15 +158,23 @@ class _VaultTransfersState extends State<VaultTransfers> {
                 if (!deposits && !outgoing)
                   const Text('Aucune opération de coffre autorisée.'),
                 if (deposits)
-                  FilledButton(
-                    onPressed: () => _open(false, roles),
-                    child: const Text('Déposer depuis une caisse'),
-                  ),
+                  for (final (type, label) in const [
+                    ('coffre', 'Transfert caisse → coffre'),
+                    ('banque', 'Transfert caisse → banque'),
+                  ])
+                    FilledButton(
+                      onPressed: () => _open(false, roles, type, label),
+                      child: Text(label),
+                    ),
                 if (outgoing)
-                  FilledButton(
-                    onPressed: () => _open(true, roles),
-                    child: const Text('Sortie du coffre'),
-                  ),
+                  for (final (type, label) in const [
+                    ('caisse', 'Sortie coffre → caisse'),
+                    ('banque', 'Sortie coffre → banque'),
+                  ])
+                    FilledButton(
+                      onPressed: () => _open(true, roles, type, label),
+                      child: Text(label),
+                    ),
                 if (outgoing)
                   TextButton(
                     onPressed: () =>
@@ -271,7 +281,13 @@ class _VaultQueueState extends State<_VaultQueue> {
 }
 
 class _VaultForm extends StatefulWidget {
-  const _VaultForm({required this.outgoing, required this.roles});
+  const _VaultForm(
+      {required this.outgoing,
+      required this.roles,
+      required this.type,
+      required this.label});
+  final String type;
+  final String label;
   final bool outgoing;
   final Set<String> roles;
 
@@ -306,14 +322,11 @@ class _VaultFormState extends State<_VaultForm> {
     final currency = _currency;
     final site = await CashSessions.assignedSite();
     if (site == null) return [];
-    return _db
-        .from('cash_registers')
-        .select('id,name')
-        .eq('warehouse_id', site)
-        .eq('currency', currency)
-        .eq('is_active', true)
-        .isFilter('delivery_driver_id', null)
-        .order('name');
+    final rows =
+        await _db.rpc('list_operational_site_cash', params: {'p_site': site});
+    return List<Map<String, dynamic>>.from(rows as List)
+        .where((row) => row['currency'] == currency)
+        .toList();
   }
 
   Future<List<Map<String, dynamic>>> _loadDestinations() async {
@@ -322,7 +335,9 @@ class _VaultFormState extends State<_VaultForm> {
             ? 'list_central_vault_outflow_destinations'
             : 'list_cash_deposit_destinations',
         params: {'p_currency': _currency});
-    return List<Map<String, dynamic>>.from(data as List);
+    return List<Map<String, dynamic>>.from(data as List)
+        .where((row) => row['destination_type'] == widget.type)
+        .toList();
   }
 
   Future<void> _submit() async {
@@ -407,10 +422,7 @@ class _VaultFormState extends State<_VaultForm> {
   Widget build(BuildContext context) {
     final dual = widget.roles.containsAll({'comptable', 'manager'});
     return Scaffold(
-      appBar: AppBar(
-          title: Text(widget.outgoing
-              ? 'Sortie du coffre'
-              : 'Déposer depuis une caisse')),
+      appBar: AppBar(title: Text(widget.label)),
       body: SafeArea(
           child: ListView(
         padding: const EdgeInsets.all(16),
@@ -535,7 +547,9 @@ class _VaultPicker extends StatelessWidget {
 }
 
 class VaultAccessButton extends StatefulWidget {
-  const VaultAccessButton({super.key});
+  const VaultAccessButton({super.key, this.labeled = false});
+
+  final bool labeled;
 
   @override
   State<VaultAccessButton> createState() => _VaultAccessButtonState();
@@ -552,17 +566,26 @@ class _VaultAccessButtonState extends State<VaultAccessButton> {
     return roles[0] || !roles[4] && (roles[1] || roles[2] || roles[3]);
   }
 
+  void _open() => Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const VaultTransfers()),
+      );
+
   @override
   Widget build(BuildContext context) => FutureBuilder<bool>(
         future: _access,
-        builder: (context, snapshot) => snapshot.data != true
-            ? const SizedBox.shrink()
-            : IconButton(
-                tooltip: 'Coffre et banque',
-                icon: const Icon(Icons.account_balance_outlined),
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const VaultTransfers()),
-                ),
-              ),
+        builder: (context, snapshot) {
+          if (snapshot.data != true) return const SizedBox.shrink();
+          return widget.labeled
+              ? OutlinedButton.icon(
+                  onPressed: _open,
+                  icon: const Icon(Icons.account_balance_outlined),
+                  label: const Text('Transferts coffre et banque'),
+                )
+              : IconButton(
+                  tooltip: 'Coffre et banque',
+                  icon: const Icon(Icons.account_balance_outlined),
+                  onPressed: _open,
+                );
+        },
       );
 }

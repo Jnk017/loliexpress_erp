@@ -33,9 +33,9 @@ void main() {
             result = (params['p_roles'] as List).any(roles.contains);
           case 'assigned_warehouse':
             result = 'site';
-          case 'cash_registers':
+          case 'list_operational_site_cash':
             result = [
-              {'id': 'cash', 'name': 'Caisse du site'}
+              {'id': 'cash', 'name': 'Caisse du site', 'currency': 'CDF'}
             ];
           case 'list_cash_deposit_destinations':
             result = [
@@ -93,8 +93,8 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const MaterialApp(home: VaultTransfers()));
     await tester.pumpAndSettle();
-    expect(find.text('Sortie du coffre'), findsNothing);
-    await tester.tap(find.text('Déposer depuis une caisse'));
+    expect(find.text('Sortie coffre → banque'), findsNothing);
+    await tester.tap(find.text('Transfert caisse → coffre'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Caisse source'));
     await tester.pumpAndSettle();
@@ -127,7 +127,7 @@ void main() {
     expect(
         find.textContaining('Validation Super Admin requise'), findsOneWidget);
     expect(find.byTooltip('Approuver'), findsNothing);
-    await tester.tap(find.text('Sortie du coffre'));
+    await tester.tap(find.text('Sortie coffre → banque'));
     await tester.pumpAndSettle();
     expect(find.textContaining('validation d’un Super Admin'), findsOneWidget);
   });

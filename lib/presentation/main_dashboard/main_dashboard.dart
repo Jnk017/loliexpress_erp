@@ -1,3 +1,4 @@
+import '../../widgets/approvals_hub.dart';
 import '../vault_transfers/vault_transfers.dart';
 import '../../widgets/management_overview.dart';
 import '../admin_dashboard/widgets/b2b_support_inbox.dart';
@@ -548,7 +549,8 @@ class _MainDashboardState extends State<MainDashboard>
   }
 
   List<Widget> _managementCards() => [
-        ..._forexReviewCards(),
+        const ApprovalsWorkspaceCard(),
+        const VaultAccessButton(labeled: true),
         if (RoleService.instance
                 .hasPermission('finance.expenses.pay_site_cash') &&
             RoleService.instance.canApproveExpenses &&
@@ -566,23 +568,8 @@ class _MainDashboardState extends State<MainDashboard>
             'Paramètres',
             Icons.settings_outlined
           ),
-          (
-            'customers.accounting',
-            '/customer-management',
-            'Clients',
-            Icons.people_outline
-          ),
-          (
-            'stock.read',
-            '/inventory-management',
-            'Stock',
-            Icons.inventory_2_outlined
-          ),
         ])
-          if (RoleService.instance.hasPermission(permission) &&
-              (permission != 'customers.accounting' &&
-                      permission != 'stock.read' ||
-                  RoleService.instance.hasPermission('customers.contact.edit')))
+          if (RoleService.instance.hasPermission(permission))
             WorkspaceActionCard(
                 label: label,
                 icon: Icon(icon),

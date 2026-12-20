@@ -83,7 +83,7 @@ class CashFlowChartWidget extends StatelessWidget {
                 ]),
             ]),
             const SizedBox(height: 8),
-            Text('Solde cumulé final · ${ReportFormat.money(net, currency)}',
+            Text('Flux net de la période · ${ReportFormat.money(net, currency)}',
                 style: theme.textTheme.labelMedium),
             const SizedBox(height: 12),
             SizedBox(

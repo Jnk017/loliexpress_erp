@@ -37,7 +37,7 @@ void main() {
                   'status': 'pending_opening_approval'
                 }
             ];
-          case 'inventory_stock':
+          case 'list_daily_stock_count':
             result = [
               {
                 'id': 'row',

@@ -1,3 +1,5 @@
+import '../../widgets/approvals_hub.dart';
+import '../vault_transfers/vault_transfers.dart';
 import '../../widgets/operation_journal_action.dart';
 import 'widgets/b2b_support_inbox.dart';
 import '../../widgets/master_change_workflow.dart';
@@ -185,6 +187,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
               _rateCard(),
               RoleWorkspacePanel(
                 additionalCards: [
+                  const ApprovalsWorkspaceCard(),
+                  const VaultAccessButton(labeled: true),
                   if (MasterChanges.canReview)
                     const MasterChangeReviewTile(workspace: true),
                   if (RoleService.instance.hasPermission('documents.admin'))

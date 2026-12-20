@@ -6,6 +6,7 @@ import '../../core/request_id.dart';
 import '../../services/daily_z_print_service.dart';
 import '../../widgets/cash_count_grid.dart';
 import '../vault_transfers/inter_site_transfers.dart';
+import '../vault_transfers/vault_transfers.dart';
 import '../cod_cash/cod_cash.dart';
 
 class CashSessions extends StatefulWidget {
@@ -33,15 +34,11 @@ class CashSessions extends StatefulWidget {
   static Future<bool> isOpen() async {
     final site = await assignedSite();
     if (site == null) return false;
-    final row = await Supabase.instance.client
-        .from('daily_control_sessions')
-        .select('id')
-        .eq('kind', 'cash')
-        .eq('warehouse_id', site)
-        .eq('session_date', kinshasaDay(DateTime.now()))
-        .eq('status', 'open')
-        .maybeSingle();
-    return row != null;
+    return await Supabase.instance.client.rpc(
+          'is_daily_cash_open',
+          params: {'p_site': site},
+        ) ==
+        true;
   }
 
   @override
@@ -80,13 +77,9 @@ class _CashSessionsState extends State<CashSessions> {
   Future<void> _count(String site, [String? sessionId]) async {
     setState(() => _busy = true);
     try {
-      final registers = await _db
-          .from('cash_registers')
-          .select('id,name,currency,current_balance')
-          .eq('warehouse_id', site)
-          .eq('is_active', true)
-          .isFilter('delivery_driver_id', null)
-          .inFilter('currency', ['CDF', 'USD']).order('name');
+      final rows =
+          await _db.rpc('list_operational_site_cash', params: {'p_site': site});
+      final registers = List<Map<String, dynamic>>.from(rows as List);
       if (sessionId != null) {
         final lines = await _db
             .from('daily_control_cash_lines')
@@ -100,9 +93,18 @@ class _CashSessionsState extends State<CashSessions> {
       }
       if (!mounted) return;
       if (registers.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Aucune caisse CDF ou USD sur ce site.')),
+        await showDialog<void>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: const Text('Aucune caisse configurée pour ce site'),
+            content: const Text(
+                'Demandez à l’Admin de créer une caisse CDF ou USD dans Trésorerie et de la rattacher à votre site. Actualisez ensuite les sessions.'),
+            actions: [
+              FilledButton(
+                  onPressed: () => Navigator.pop(dialog),
+                  child: const Text('Compris')),
+            ],
+          ),
         );
         return;
       }
@@ -199,14 +201,14 @@ class _CashSessionsState extends State<CashSessions> {
                   if (site == null && !widget.review)
                     const Text('Aucun site de caisse affecté.'),
                   if (!widget.review)
-                    TextButton(
+                    OutlinedButton(
                       onPressed: () => Navigator.of(context).push<void>(
                         MaterialPageRoute(
                             builder: (_) => const InterSiteTransfers()),
                       ),
                       child: const Text('Transferts inter-sites'),
                     ),
-                  TextButton(
+                  OutlinedButton(
                     onPressed: () =>
                         Navigator.of(context).push<void>(MaterialPageRoute(
                       builder: (_) => CodCash(
@@ -218,6 +220,7 @@ class _CashSessionsState extends State<CashSessions> {
                         ? 'Approbations COD'
                         : 'Remises cash COD'),
                   ),
+                  const VaultAccessButton(labeled: true),
                   if (canOpen)
                     FilledButton.icon(
                       onPressed: _busy ? null : () => _count(site),

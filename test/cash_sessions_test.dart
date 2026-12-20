@@ -12,6 +12,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final writes = <Map<String, dynamic>>[];
   var status = '';
+  var noRegisters = false;
   final today = CashSessions.kinshasaDay(DateTime.now());
 
   setUpAll(() async {
@@ -41,10 +42,12 @@ void main() {
                         status != 'open')
                 ? []
                 : [row];
-          case 'cash_registers':
+          case 'list_operational_site_cash':
             body = [
-              {'id': 'cdf', 'name': 'Caisse principale', 'currency': 'CDF'},
-              {'id': 'usd', 'name': 'Caisse devises', 'currency': 'USD'},
+              if (!noRegisters) ...[
+                {'id': 'cdf', 'name': 'Caisse principale', 'currency': 'CDF'},
+                {'id': 'usd', 'name': 'Caisse devises', 'currency': 'USD'},
+              ],
             ];
           case 'daily_control_cash_lines':
             body = [
@@ -89,6 +92,20 @@ void main() {
     final after = DateTime.utc(2026, 12, 19, 23);
     expect(CashSessions.kinshasaDay(before), '2026-12-19');
     expect(CashSessions.kinshasaDay(after), '2026-12-20');
+  });
+
+  testWidgets(
+      'shows configuration guidance when the scoped site has no register',
+      (tester) async {
+    noRegisters = true;
+    addTearDown(() => noRegisters = false);
+    status = '';
+    await tester.pumpWidget(const MaterialApp(home: CashSessions()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ouvrir la caisse'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aucune caisse configurée pour ce site'), findsOneWidget);
+    expect(find.textContaining('dans Trésorerie'), findsOneWidget);
   });
 
   testWidgets('requires both currency counts before submitting for approval',

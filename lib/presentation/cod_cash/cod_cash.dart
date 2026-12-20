@@ -168,14 +168,11 @@ class _CodCountState extends State<_CodCount> {
 
   Future<List<Map<String, dynamic>>> _loadRegisters() async {
     if (!widget.receive) return [];
-    return _db
-        .from('cash_registers')
-        .select('id,name')
-        .eq('warehouse_id', widget.row['warehouse_id'] as String)
-        .eq('currency', widget.row['currency'] as String)
-        .eq('is_active', true)
-        .isFilter('delivery_driver_id', null)
-        .order('name');
+    final rows = await _db.rpc('list_operational_site_cash',
+        params: {'p_site': widget.row['warehouse_id']});
+    return List<Map<String, dynamic>>.from(rows as List)
+        .where((row) => row['currency'] == widget.row['currency'])
+        .toList();
   }
 
   @override

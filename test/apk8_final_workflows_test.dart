@@ -46,8 +46,8 @@ void main() {
                 'declared_amount': 500
               },
             ],
-          'cash_registers' => [
-              {'id': 'site-cash', 'name': 'Caisse du site'}
+          'list_operational_site_cash' => [
+              {'id': 'site-cash', 'name': 'Caisse du site', 'currency': 'CDF'}
             ],
           'receive_daily_cash_transfer' || 'receive_cod_cash' => null,
           _ => throw StateError('Unexpected request: $endpoint'),

@@ -1,0 +1,175 @@
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../presentation/cash_sessions/cash_sessions.dart';
+import '../presentation/cod_cash/cod_cash.dart';
+import '../presentation/customer_management/widgets/customer_pricing.dart';
+import '../presentation/stock_sessions/stock_sessions.dart';
+import '../presentation/vault_transfers/inter_site_transfers.dart';
+import '../presentation/vault_transfers/vault_transfers.dart';
+import '../services/role_service.dart';
+import 'forex_review.dart';
+import 'workspace_action_card.dart';
+
+class ApprovalsWorkspaceCard extends StatelessWidget {
+  const ApprovalsWorkspaceCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = RoleService.instance;
+    if (!roles.hasPermission('finance.reports') &&
+        !roles.hasPermission('security.admin')) {
+      return const SizedBox.shrink();
+    }
+    return WorkspaceActionCard(
+      label: 'Approbations',
+      icon: const Icon(Icons.fact_check_outlined),
+      onPressed: () => Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const ApprovalsHub()),
+      ),
+    );
+  }
+}
+
+typedef _Queue = ({
+  String label,
+  Widget screen,
+  Future<List<dynamic>> Function() load,
+});
+
+class ApprovalsHub extends StatefulWidget {
+  const ApprovalsHub({super.key});
+
+  @override
+  State<ApprovalsHub> createState() => _ApprovalsHubState();
+}
+
+class _ApprovalsHubState extends State<ApprovalsHub> {
+  SupabaseClient get _db => Supabase.instance.client;
+  late Future<List<(_Queue, int?)>> _items = _load();
+
+  Future<List<(_Queue, int?)>> _load() async {
+    final values = await Future.wait(
+        ['comptable', 'manager', 'admin'].map(VaultTransfers.hasRole));
+    final accountant = values[0];
+    final manager = values[1] || values[2];
+    final actions = <_Queue>[
+      if (accountant) ...[
+        (
+          label: 'Caisse · ouverture et clôture',
+          screen: const CashSessions(review: true),
+          load: () => _sessions('cash')
+        ),
+        (
+          label: 'Stock · ouverture et clôture',
+          screen: const StockSessions(review: true),
+          load: () => _sessions('stock')
+        ),
+        (
+          label: 'Déclarations et remises COD',
+          screen: const CodCash(mode: CodCashMode.accountant),
+          load: () => _db
+              .from('cod_cash_sessions')
+              .select('id')
+              .eq('status', 'pending_approval')
+        ),
+      ],
+      if (accountant || manager)
+        (
+          label: 'Coffre et banque',
+          screen: const VaultTransfers(),
+          load: () async {
+            final rows = await Future.wait([
+              if (accountant)
+                _db
+                    .from('daily_cash_transfers')
+                    .select('id')
+                    .eq('status', 'pending_approval')
+                    .inFilter('kind', ['coffre', 'banque']),
+              if (manager)
+                _db
+                    .from('central_vault_outflows')
+                    .select('id')
+                    .eq('status', 'pending_approval'),
+            ]);
+            return rows.expand((row) => row).toList();
+          }
+        ),
+      if (manager) ...[
+        (
+          label: 'Transferts inter-sites',
+          screen: const InterSiteTransfers(),
+          load: () => _db
+              .from('daily_cash_transfers')
+              .select('id')
+              .eq('kind', 'inter_sites')
+              .eq('status', 'pending_approval')
+        ),
+        (
+          label: 'Tarifs négociés',
+          screen: const PricingReviewQueue(),
+          load: () async =>
+              await _db.rpc('list_pending_customer_pricing_proposals') as List
+        ),
+      ],
+      if (RoleService.instance.hasPermission('fx.rates.manage') ||
+          RoleService.instance.hasPermission('finance.fx_report'))
+        (
+          label: 'Demandes de change',
+          screen: ForexReview(
+              readOnly: !RoleService.instance.hasPermission('fx.rates.manage')),
+          load: () => _db
+              .from('forex_cash_requests')
+              .select('id')
+              .isFilter('executed_at', null)
+              .isFilter('rejected_at', null)
+        ),
+    ];
+    return Future.wait(actions.map((queue) async {
+      try {
+        return (queue, (await queue.load()).length);
+      } catch (_) {
+        return (queue, null);
+      }
+    }));
+  }
+
+  Future<List<dynamic>> _sessions(String kind) =>
+      _db.from('daily_control_sessions').select('id').eq('kind', kind).inFilter(
+          'status', ['pending_opening_approval', 'pending_closing_approval']);
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Approbations')),
+        body: SafeArea(
+            child: FutureBuilder<List<(_Queue, int?)>>(
+          future: _items,
+          builder: (context, snapshot) {
+            final rows = snapshot.data;
+            if (rows == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (rows.isEmpty) {
+              return const Center(
+                  child: Text('Aucune file dans votre périmètre.'));
+            }
+            return ListView(children: [
+              for (final (queue, count) in rows)
+                ListTile(
+                  title: Text(queue.label),
+                  trailing: Chip(label: Text(count?.toString() ?? '—')),
+                  onTap: () async {
+                    await Navigator.of(context).push<void>(
+                        MaterialPageRoute(builder: (_) => queue.screen));
+                    if (mounted) {
+                      setState(() {
+                        _items = _load();
+                      });
+                    }
+                  },
+                ),
+            ]);
+          },
+        )),
+      );
+}

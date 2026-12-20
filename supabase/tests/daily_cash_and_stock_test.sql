@@ -179,8 +179,8 @@ BEGIN
    OR (public.get_daily_control_z(st)->'lines'->0->>'variance_value_cdf')::numeric IS DISTINCT FROM -200::numeric
  THEN RAISE EXCEPTION 'Clôture du stock ou résultat Z incohérent'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',keeper,'role','authenticated')::text,true);
- IF (public.get_daily_control_z(st)->'lines'->0) ? 'variance_value_cdf'
- THEN RAISE EXCEPTION 'La valorisation est visible par le Magasinier'; END IF;
+ IF (public.get_daily_control_z(st)->'lines'->0->>'variance_value_cdf')::numeric IS DISTINCT FROM -200::numeric
+ THEN RAISE EXCEPTION 'La valorisation de sa session manque pour le Magasinier'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_b,'role','authenticated')::text,true);
  -- Vault outflows: direct, accountant and dual accounting-management requesters.
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',admin_id,'role','authenticated')::text,true);

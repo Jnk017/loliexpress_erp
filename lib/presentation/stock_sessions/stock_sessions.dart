@@ -197,10 +197,7 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
   Future<List<Map<String, dynamic>>> _load() async {
     if (widget.review) {
       return _db
-          .from('daily_control_stock_lines')
-          .select(
-              'product_id,opening_theoretical,opening_quantity,closing_theoretical,closing_quantity,products(name,unit_of_measure)')
-          .eq('session_id', _id);
+          .rpc('list_daily_stock_review', params: {'p_session': _id}).select();
     }
     final required = <String>{};
     if (!_opening) {
@@ -214,9 +211,8 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
     // Page by the stable stock row ID to cover warehouses above the API row limit.
     for (var offset = 0;; offset += 500) {
       final page = await _db
-          .from('inventory_stock')
-          .select('id,product_id,quantity,products(name,unit_of_measure)')
-          .eq('warehouse_id', widget.site)
+          .rpc('list_daily_stock_count', params: {'p_site': widget.site})
+          .select()
           .order('id')
           .range(offset, offset + 499);
       products.addAll(page.where((row) =>
@@ -403,6 +399,12 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
               }),
             ),
           if (actual != null) Text('Écart · ${actual - expected} $unit'),
+          if (actual != null && actual != expected)
+            Text(row['unit_cost_cdf'] is num
+                ? 'Valorisation au CMP · ${((actual - expected) * (row['unit_cost_cdf'] as num)).toStringAsFixed(2)} CDF'
+                : 'Valorisation au CMP indisponible'),
+          if (!widget.review && actual != null && actual != expected)
+            const Text('Responsable du comptage · votre compte'),
         ],
       ),
     );
