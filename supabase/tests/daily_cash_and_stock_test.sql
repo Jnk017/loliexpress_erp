@@ -7,6 +7,7 @@ DECLARE admin_id uuid; manager_id uuid; accountant_id uuid; cashier_a uuid:=gen_
  sid_b uuid:=gen_random_uuid(); dep uuid:=gen_random_uuid(); inter uuid:=gen_random_uuid();
  disputed uuid:=gen_random_uuid(); st uuid:=gen_random_uuid(); output_count integer;
  product uuid; bank uuid; bank_dep uuid:=gen_random_uuid();
+ usd_session_a uuid:=gen_random_uuid(); usd_session_b uuid:=gen_random_uuid();
  usd_a uuid; usd_b uuid; usd_inter uuid:=gen_random_uuid();
  direct_cash uuid:=gen_random_uuid(); approved_cash uuid:=gen_random_uuid(); dual_cash uuid:=gen_random_uuid();
  direct_bank uuid:=gen_random_uuid(); approved_bank uuid:=gen_random_uuid(); dual_bank uuid:=gen_random_uuid();
@@ -91,16 +92,18 @@ BEGIN
    PERFORM * FROM public.get_central_vault_balances();
    RAISE EXCEPTION 'Caissier voit le solde du coffre';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- PERFORM public.submit_daily_control_opening(sid_a,'cash',site_a,jsonb_build_object(register_a,'[{"denomination":1000,"quantity":1}]'::jsonb,
-   usd_a,'[{"denomination":100,"quantity":1}]'::jsonb));
+ PERFORM public.submit_daily_control_opening(sid_a,'cash',site_a,jsonb_build_object(register_a,'[{"denomination":1000,"quantity":1}]'::jsonb));
+ PERFORM public.submit_daily_control_opening(usd_session_a,'cash',site_a,jsonb_build_object(usd_a,'[{"denomination":100,"quantity":1}]'::jsonb));
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_b,'role','authenticated')::text,true);
- PERFORM public.submit_daily_control_opening(sid_b,'cash',site_b,jsonb_build_object(register_b,'[{"denomination":100,"quantity":1}]'::jsonb,
-   usd_b,'[{"denomination":10,"quantity":1}]'::jsonb));
+ PERFORM public.submit_daily_control_opening(sid_b,'cash',site_b,jsonb_build_object(register_b,'[{"denomination":100,"quantity":1}]'::jsonb));
+ PERFORM public.submit_daily_control_opening(usd_session_b,'cash',site_b,jsonb_build_object(usd_b,'[{"denomination":10,"quantity":1}]'::jsonb));
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',keeper,'role','authenticated')::text,true);
  PERFORM public.submit_daily_control_opening(st,'stock',site_a,'{}');
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant_id,'role','authenticated')::text,true);
  PERFORM public.review_daily_control_opening(sid_a,true);
+ PERFORM public.review_daily_control_opening(usd_session_a,true);
  PERFORM public.review_daily_control_opening(sid_b,true);
+ PERFORM public.review_daily_control_opening(usd_session_b,true);
  PERFORM public.review_daily_control_opening(st,true);
  INSERT INTO public.stock_movements(product_id,warehouse_id,movement_type,quantity,created_by)
    VALUES(product,site_a,'in',10,accountant_id);
@@ -151,7 +154,7 @@ BEGIN
    RAISE EXCEPTION 'Fonds litigieux dépensables';
  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_a,'role','authenticated')::text,true);
- PERFORM public.submit_daily_control_closing(sid_a,jsonb_build_object(register_a,'[{"denomination":100,"quantity":5},{"denomination":25,"quantity":3}]'::jsonb,usd_a,'[{"denomination":20,"quantity":4}]'::jsonb),'erreur_saisie');
+ PERFORM public.submit_cash_register_closing(sid_a,jsonb_build_object(register_a,'[{"denomination":100,"quantity":5},{"denomination":25,"quantity":3}]'::jsonb),'erreur_saisie',cashier_a);
  BEGIN
    UPDATE public.cash_registers SET current_balance=649 WHERE id=register_a;
    RAISE EXCEPTION 'Mouvement autorisé pendant la clôture';
@@ -172,6 +175,10 @@ BEGIN
  IF public.is_daily_stock_open(site_a) IS DISTINCT FROM false
  THEN RAISE EXCEPTION 'Stock encore ouvert pendant la clôture'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant_id,'role','authenticated')::text,true);
+ IF NOT EXISTS (SELECT FROM public.list_stock_approval_totals(ARRAY[st]) t
+   WHERE t.product_count=1 AND t.theoretical_cdf=1000 AND t.counted_cdf=800 AND t.variance_cdf=-200) THEN
+   RAISE EXCEPTION 'Résumé CMP de la file Stock incohérent';
+ END IF;
  PERFORM public.review_daily_control_closing(st,true);
  IF (SELECT quantity FROM public.inventory_stock WHERE product_id=product AND warehouse_id=site_a)<>8
    OR (SELECT count(*) FROM public.expenses WHERE requested_by=keeper AND amount=200)<>1
@@ -261,7 +268,7 @@ BEGIN
    PERFORM public.get_accounting_dashboard(now()-interval '1 day',now()+interval '1 day','CDF',true);
    RAISE EXCEPTION 'Caissier voit la position globale';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- PERFORM public.submit_daily_control_closing(sid_b,jsonb_build_object(register_b,'[{"denomination":100,"quantity":3},{"denomination":25,"quantity":1}]'::jsonb,usd_b,'[{"denomination":10,"quantity":3}]'::jsonb));
+ PERFORM public.submit_cash_register_closing(sid_b,jsonb_build_object(register_b,'[{"denomination":100,"quantity":3},{"denomination":25,"quantity":1}]'::jsonb));
  IF NOT EXISTS(SELECT FROM public.daily_control_cash_lines WHERE session_id=sid_b
      AND theoretical_amount=325 AND funds_in_transit=50 AND variance=0)
  THEN RAISE EXCEPTION 'Le comptage inclut des fonds indisponibles'; END IF;

@@ -35,6 +35,7 @@ void main() {
       expectedQuantity: 29,
       countedQuantity: 24,
       reason: 'Casse',
+      responsibleId: 'keeper',
     );
     expect(requests[0].url.path, '/rest/v1/rpc/transfer_stock_packaged');
     expect(jsonDecode(requests[0].body), {
@@ -52,6 +53,7 @@ void main() {
       'p_expected_quantity': 29,
       'p_counted_quantity': 24,
       'p_reason': 'Casse',
+      'p_responsible': 'keeper',
     });
   });
 

@@ -308,7 +308,9 @@ void main() {
     expect(find.text('Change et billetage'), findsOneWidget);
     expect(find.text('Nouvelle vente'), findsOneWidget);
     final sale = find.widgetWithText(WorkspaceActionCard, 'Nouvelle vente');
-    expect(tester.widget<WorkspaceActionCard>(sale).onPressed, isNull);
+    expect(tester.widget<WorkspaceActionCard>(sale).onPressed, isNotNull);
+    expect(find.textContaining('attendez l’approbation du Comptable'),
+        findsOneWidget);
     expect(find.text('Sessions de caisse'), findsOneWidget);
     await capture(tester, key, 'tableau-caissier');
     await tester.pumpWidget(const SizedBox.shrink());

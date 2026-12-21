@@ -1,3 +1,4 @@
+import '../../widgets/cash_count_grid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
@@ -35,7 +36,8 @@ class _StockSessionsState extends State<StockSessions> {
 
   Future<List<Map<String, dynamic>>> _load() async {
     var query = _db.from('daily_control_sessions').select(
-        'id,warehouse_id,session_date,status,rejection_reason,opening_variance_reason,variance_reason,warehouse_locations(name)');
+          'id,warehouse_id,session_date,status,rejection_reason,opening_variance_reason,variance_reason,created_at,closing_requested_at,warehouse_locations(name),requester:user_profiles!daily_control_sessions_initiated_by_fkey(full_name)',
+        );
     query = query.eq('kind', 'stock');
     if (widget.review) {
       query = query.inFilter('status', [
@@ -45,17 +47,32 @@ class _StockSessionsState extends State<StockSessions> {
     } else {
       query = query.eq('warehouse_id', widget.site!);
     }
-    return query.order('session_date', ascending: false).limit(50);
+    final rows = await query.order('session_date', ascending: false).limit(50);
+    if (!widget.review || rows.isEmpty) return rows;
+    final summaries = await _db.rpc(
+      'list_stock_approval_totals',
+      params: {'p_ids': rows.map((row) => row['id'] as String).toList()},
+    );
+    final summariesById = {
+      for (final summary in List<Map<String, dynamic>>.from(summaries as List))
+        summary['session_id']: summary,
+    };
+    return [
+      for (final row in rows)
+        {...row, 'approval_totals': summariesById[row['id']]},
+    ];
   }
 
   Future<void> _open([Map<String, dynamic>? session]) async {
-    final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => _StockSessionDetails(
-        site: widget.site ?? session!['warehouse_id'] as String,
-        session: session,
-        review: widget.review,
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => _StockSessionDetails(
+          site: widget.site ?? session!['warehouse_id'] as String,
+          session: session,
+          review: widget.review,
+        ),
       ),
-    ));
+    );
     if (mounted && changed == true) _refresh();
   }
 
@@ -104,9 +121,10 @@ class _StockSessionsState extends State<StockSessions> {
               Text(widget.review ? 'Approbations stock' : 'Sessions de stock'),
           actions: [
             IconButton(
-                onPressed: _refresh,
-                tooltip: 'Actualiser',
-                icon: const Icon(Icons.refresh))
+              onPressed: _refresh,
+              tooltip: 'Actualiser',
+              icon: const Icon(Icons.refresh),
+            ),
           ],
         ),
         body: SafeArea(
@@ -118,52 +136,80 @@ class _StockSessionsState extends State<StockSessions> {
               }
               if (snapshot.hasError) {
                 return Center(
-                    child: TextButton(
-                        onPressed: _refresh,
-                        child:
-                            const Text('Sessions indisponibles. Réessayer')));
+                  child: TextButton(
+                    onPressed: _refresh,
+                    child: const Text('Sessions indisponibles. Réessayer'),
+                  ),
+                );
               }
               final rows = snapshot.data!;
               final today = CashSessions.kinshasaDay(DateTime.now());
               final canOpen = !widget.review &&
-                  !rows.any((row) =>
-                      row['status'] != 'rejected' &&
-                      (row['status'] != 'closed' ||
-                          row['session_date'] == today));
+                  !rows.any(
+                    (row) =>
+                        row['status'] != 'rejected' &&
+                        (row['status'] != 'closed' ||
+                            row['session_date'] == today),
+                  );
               return ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
                   if (canOpen)
                     FilledButton(
-                        onPressed: () => _open(),
-                        child: const Text('Ouvrir le stock')),
+                      onPressed: () => _open(),
+                      child: const Text('Ouvrir le stock'),
+                    ),
+                  if (!widget.review &&
+                      !canOpen &&
+                      rows.any(
+                        (row) =>
+                            row['status'] == 'closed' &&
+                            row['session_date'] == today,
+                      ))
+                    const ListTile(
+                      leading: Icon(Icons.lock_clock_outlined),
+                      title: Text('Stock clôturé aujourd’hui — reprise à J+1'),
+                      subtitle: Text(
+                        'Une seule session de stock est autorisée par entrepôt et par jour.',
+                      ),
+                    ),
                   if (widget.review && rows.isEmpty)
                     const Text('Aucune demande de stock en attente.'),
                   for (final row in rows)
                     Card(
-                        child: ListTile(
-                      title: Text(_label(row['status'])),
-                      subtitle: Text([
-                        (row['warehouse_locations'] as Map?)?['name'],
-                        row['session_date'],
-                        row['rejection_reason'],
-                      ].whereType<String>().join(' · ')),
-                      onTap: widget.review ? () => _open(row) : null,
-                      trailing: switch (row['status']) {
-                        'open' => TextButton(
-                            onPressed: () => _open(row),
-                            child: const Text('Clôturer')),
-                        'closed' => IconButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _export(row['id'] as String),
-                            tooltip: 'Imprimer le PDF Z stock',
-                            icon: const Icon(Icons.picture_as_pdf_outlined)),
-                        _ => widget.review
-                            ? const Icon(Icons.chevron_right)
-                            : null,
-                      },
-                    )),
+                      child: ListTile(
+                        title: Text(_label(row['status'])),
+                        subtitle: Text(
+                          [
+                            (row['warehouse_locations'] as Map?)?['name'],
+                            row['session_date'],
+                            if ((row['requester'] as Map?)?['full_name']
+                                case final String author)
+                              'Demandeur · $author',
+                            _stockApprovalSummary(
+                                row['approval_totals'] as Map?),
+                            row['rejection_reason'],
+                          ].whereType<String>().join('\n'),
+                        ),
+                        onTap: widget.review ? () => _open(row) : null,
+                        trailing: switch (row['status']) {
+                          'open' => TextButton(
+                              onPressed: () => _open(row),
+                              child: const Text('Clôturer'),
+                            ),
+                          'closed' => IconButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _export(row['id'] as String),
+                              tooltip: 'Imprimer le PDF Z stock',
+                              icon: const Icon(Icons.picture_as_pdf_outlined),
+                            ),
+                          _ => widget.review
+                              ? const Icon(Icons.chevron_right)
+                              : null,
+                        },
+                      ),
+                    ),
                 ],
               );
             },
@@ -173,8 +219,11 @@ class _StockSessionsState extends State<StockSessions> {
 }
 
 class _StockSessionDetails extends StatefulWidget {
-  const _StockSessionDetails(
-      {required this.site, required this.session, required this.review});
+  const _StockSessionDetails({
+    required this.site,
+    required this.session,
+    required this.review,
+  });
   final String site;
   final Map<String, dynamic>? session;
   final bool review;
@@ -199,14 +248,6 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
       return _db
           .rpc('list_daily_stock_review', params: {'p_session': _id}).select();
     }
-    final required = <String>{};
-    if (!_opening) {
-      final previous = await _db
-          .from('daily_control_stock_lines')
-          .select('product_id')
-          .eq('session_id', _id);
-      required.addAll(previous.map((row) => row['product_id'] as String));
-    }
     final products = <Map<String, dynamic>>[];
     // Page by the stable stock row ID to cover warehouses above the API row limit.
     for (var offset = 0;; offset += 500) {
@@ -215,8 +256,7 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
           .select()
           .order('id')
           .range(offset, offset + 499);
-      products.addAll(page.where((row) =>
-          row['quantity'] != 0 || required.contains(row['product_id'])));
+      products.addAll(page);
       if (page.length < 500) break;
     }
     return products;
@@ -228,26 +268,27 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialog) => StatefulBuilder(
-            builder: (context, refresh) => AlertDialog(
-                  title: const Text('Rejeter la demande de stock'),
-                  content: TextField(
-                    autofocus: true,
-                    decoration:
-                        const InputDecoration(labelText: 'Motif obligatoire'),
-                    onChanged: (value) =>
-                        refresh(() => rejection = value.trim()),
-                  ),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(dialog),
-                        child: const Text('Annuler')),
-                    FilledButton(
-                        onPressed: rejection.isEmpty
-                            ? null
-                            : () => Navigator.pop(dialog, true),
-                        child: const Text('Confirmer le rejet')),
-                  ],
-                )),
+          builder: (context, refresh) => AlertDialog(
+            title: const Text('Rejeter la demande de stock'),
+            content: TextField(
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Motif obligatoire'),
+              onChanged: (value) => refresh(() => rejection = value.trim()),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                onPressed: rejection.isEmpty
+                    ? null
+                    : () => Navigator.pop(dialog, true),
+                child: const Text('Confirmer le rejet'),
+              ),
+            ],
+          ),
+        ),
       );
       if (!mounted || confirmed != true) return;
     }
@@ -262,18 +303,21 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
       (false, false) => 'submit_daily_control_closing',
     };
     try {
-      await _db.rpc(rpc, params: {
-        'p_id': _id,
-        if (widget.review) ...{
-          'p_approve': approve,
-          if (approve == false)
-            (_opening ? 'p_rejection' : 'p_reason'): rejection,
-        } else ...{
-          if (_opening) ...{'p_kind': 'stock', 'p_site': widget.site},
-          'p_counts': _counts,
-          'p_reason': _reason,
+      await _db.rpc(
+        rpc,
+        params: {
+          'p_id': _id,
+          if (widget.review) ...{
+            'p_approve': approve,
+            if (approve == false)
+              (_opening ? 'p_rejection' : 'p_reason'): rejection,
+          } else ...{
+            if (_opening) ...{'p_kind': 'stock', 'p_site': widget.site},
+            'p_counts': _counts,
+            'p_reason': _reason,
+          },
         },
-      });
+      );
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (mounted) {
@@ -290,7 +334,8 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-            title: Text(_opening ? 'Ouverture du stock' : 'Clôture du stock')),
+          title: Text(_opening ? 'Ouverture du stock' : 'Clôture du stock'),
+        ),
         body: SafeArea(
           child: FutureBuilder<List<Map<String, dynamic>>>(
             future: _items,
@@ -303,24 +348,48 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
               }
               final items = snapshot.data!;
               final variance = !widget.review &&
-                  items.any((row) =>
-                      _counts.containsKey(row['product_id']) &&
-                      _counts[row['product_id']] != row['quantity']);
+                  items.any(
+                    (row) =>
+                        _counts.containsKey(row['product_id']) &&
+                        _counts[row['product_id']] != row['quantity'],
+                  );
               return ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (widget.review) ...[
+                    if ((widget.session?['warehouse_locations']
+                            as Map?)?['name']
+                        case final String site)
+                      Text(site),
+                    if ((widget.session?['requester'] as Map?)?['full_name']
+                        case final String author)
+                      Text('Demandeur · $author'),
+                    if (widget.session?[
+                            _opening ? 'created_at' : 'closing_requested_at']
+                        case final String date)
+                      Text(
+                        'Soumise le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}',
+                      ),
+                    if (_stockApprovalSummary(
+                      widget.session?['approval_totals'] as Map?,
+                    )
+                        case final String summary)
+                      Text(summary),
+                  ],
                   if (items.isEmpty) const Text('Aucun produit à compter.'),
                   for (final row in items) _product(row),
                   if (!widget.review)
                     DropdownButtonFormField<String>(
                       initialValue: _reason,
-                      decoration:
-                          const InputDecoration(labelText: 'Motif de l’écart'),
+                      decoration: const InputDecoration(
+                        labelText: 'Motif de l’écart',
+                      ),
                       items: const [
                         DropdownMenuItem(value: 'casse', child: Text('Casse')),
                         DropdownMenuItem(
-                            value: 'erreur_saisie',
-                            child: Text('Erreur de saisie')),
+                          value: 'erreur_saisie',
+                          child: Text('Erreur de saisie'),
+                        ),
                         DropdownMenuItem(value: 'vol', child: Text('Vol')),
                         DropdownMenuItem(value: 'autre', child: Text('Autre')),
                       ],
@@ -329,19 +398,26 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
                           : (value) => setState(() => _reason = value),
                     ),
                   if (_error != null)
-                    Text(_error!,
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.error)),
+                    Text(
+                      _error!,
+                      style:
+                          TextStyle(color: Theme.of(context).colorScheme.error),
+                    ),
                   const SizedBox(height: 16),
                   if (widget.review)
-                    Wrap(spacing: 12, children: [
-                      OutlinedButton(
+                    Wrap(
+                      spacing: 12,
+                      children: [
+                        OutlinedButton(
                           onPressed: _busy ? null : () => _act(approve: false),
-                          child: const Text('Rejeter')),
-                      FilledButton(
+                          child: const Text('Rejeter'),
+                        ),
+                        FilledButton(
                           onPressed: _busy ? null : () => _act(approve: true),
-                          child: const Text('Approuver')),
-                    ])
+                          child: const Text('Approuver'),
+                        ),
+                      ],
+                    )
                   else
                     FilledButton(
                       onPressed: _busy ||
@@ -387,7 +463,7 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
               keyboardType: TextInputType.number,
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(10)
+                LengthLimitingTextInputFormatter(10),
               ],
               onChanged: (value) => setState(() {
                 final count = int.tryParse(value);
@@ -400,9 +476,11 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
             ),
           if (actual != null) Text('Écart · ${actual - expected} $unit'),
           if (actual != null && actual != expected)
-            Text(row['unit_cost_cdf'] is num
-                ? 'Valorisation au CMP · ${((actual - expected) * (row['unit_cost_cdf'] as num)).toStringAsFixed(2)} CDF'
-                : 'Valorisation au CMP indisponible'),
+            Text(
+              row['unit_cost_cdf'] is num
+                  ? 'Valorisation au CMP · ${((actual - expected) * (row['unit_cost_cdf'] as num)).toStringAsFixed(2)} CDF'
+                  : 'Valorisation au CMP indisponible',
+            ),
           if (!widget.review && actual != null && actual != expected)
             const Text('Responsable du comptage · votre compte'),
         ],
@@ -412,3 +490,12 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
 }
 
 Future<Uint8List> buildStockZ(Map report) => buildDailyZ(report, cash: false);
+
+String? _stockApprovalSummary(Map? row) {
+  if (row == null) return null;
+  String money(String key) => row[key] is num
+      ? CashCountGrid.money(row[key] as num, 'CDF')
+      : 'CMP indisponible';
+  return "${row['product_count']} produit(s) · Théorique ${money('theoretical_cdf')}\n"
+      "Compté ${money('counted_cdf')} · Écart ${money('variance_cdf')}";
+}

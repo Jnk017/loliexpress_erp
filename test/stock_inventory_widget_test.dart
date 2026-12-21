@@ -34,6 +34,9 @@ void main() {
               {'id': 'a', 'name': 'ISPT KIN', 'is_active': true},
             ],
           '/rest/v1/rpc/is_daily_stock_open' => true,
+          '/rest/v1/rpc/list_stock_count_responsibles' => [
+              {'id': 'keeper', 'full_name': 'Magasinier test'},
+            ],
           '/rest/v1/inventory_stock' => [
               {
                 'warehouse_id': 'a',
@@ -130,10 +133,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Casse').last);
     await tester.pumpAndSettle();
+    final responsible =
+        find.widgetWithText(DropdownButtonFormField<String>, 'Responsable');
+    await tester.ensureVisible(responsible);
+    await tester.tap(responsible);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Magasinier test').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Enregistrer'));
     await tester.pumpAndSettle();
     expect(physicalCount, containsPair('p_counted_quantity', 3996));
     expect(physicalCount, containsPair('p_reason', 'Casse'));
+    expect(physicalCount, containsPair('p_responsible', 'keeper'));
     expect(tester.takeException(), isNull);
   });
 }

@@ -28,18 +28,17 @@ Future<Uint8List> buildDailyZ(Map report, {required bool cash}) async {
       : [
           ('Produit', 'product_name'),
           ('Unité', 'unit'),
-          ('Théorique ouverture', 'opening_theoretical'),
-          ('Compté ouverture', 'opening_quantity'),
-          ('Écart ouverture', 'opening_variance'),
-          if (valuesVisible)
-            ('Écart ouverture CDF', 'opening_variance_value_cdf'),
+          ('Théorique ouv.', 'opening_theoretical'),
+          ('Compté ouv.', 'opening_quantity'),
+          ('Écart ouv.', 'opening_variance'),
+          if (valuesVisible) ('Écart ouv. CDF', 'opening_variance_value_cdf'),
           ('Entrées', 'stock_in'),
           ('Sorties', 'stock_out'),
           ('Ajust.', 'adjustments'),
-          ('Théorique clôture', 'closing_theoretical'),
-          ('Compté clôture', 'closing_quantity'),
-          ('Écart clôture', 'variance'),
-          if (valuesVisible) ('Écart clôture CDF', 'variance_value_cdf'),
+          ('Théorique clôt.', 'closing_theoretical'),
+          ('Compté clôt.', 'closing_quantity'),
+          ('Écart clôt.', 'variance'),
+          if (valuesVisible) ('Écart clôt. CDF', 'variance_value_cdf'),
         ];
   final doc = pdf.Document(
       theme: pdf.ThemeData.withFont(
@@ -75,13 +74,25 @@ Future<Uint8List> buildDailyZ(Map report, {required bool cash}) async {
         'Document généré par LoliExpress ERP · ${context.pageNumber}/${context.pagesCount}'),
     build: (_) => [
       pdf.SizedBox(height: 12),
-      pdf.TableHelper.fromTextArray(
-        headers: columns.map((column) => column.$1).toList(),
-        data: [
-          for (final row in lines)
-            [for (final column in columns) row[column.$2]?.toString() ?? '—'],
-        ],
-      ),
+      if (lines.isEmpty)
+        pdf.Text('Aucune ligne enregistrée dans cette session.'),
+      if (lines.isNotEmpty)
+        pdf.TableHelper.fromTextArray(
+          headers: columns.map((column) => column.$1).toList(),
+          headerStyle:
+              pdf.TextStyle(fontSize: 8, fontWeight: pdf.FontWeight.bold),
+          cellStyle: const pdf.TextStyle(fontSize: 8),
+          cellPadding:
+              const pdf.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          columnWidths: {
+            for (var i = 0; i < columns.length; i++)
+              i: pdf.FlexColumnWidth(i == 0 ? 2.2 : 1),
+          },
+          data: [
+            for (final row in lines)
+              [for (final column in columns) row[column.$2]?.toString() ?? '—'],
+          ],
+        ),
     ],
   ));
   return doc.save();

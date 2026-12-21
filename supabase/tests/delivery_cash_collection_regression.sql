@@ -13,7 +13,7 @@ DECLARE
  result jsonb;
  caissier uuid:=gen_random_uuid(); keeper uuid:=gen_random_uuid(); comptable uuid:=gen_random_uuid();
  register_id uuid; stock_session uuid:=gen_random_uuid(); site_session uuid:=gen_random_uuid(); cod_session uuid;
- usd_drawer uuid; usd_site uuid; disputed_session uuid;
+ usd_drawer uuid; usd_site uuid; disputed_session uuid; usd_site_session uuid:=gen_random_uuid();
  billets jsonb:='[{"denomination":100,"quantity":1}]';
 
 BEGIN
@@ -45,10 +45,12 @@ BEGIN
  PERFORM public.submit_daily_control_opening(stock_session,'stock',site,'{}');
  PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',caissier)::text,true);
  PERFORM public.submit_daily_control_opening(site_session,'cash',site,
-   jsonb_build_object(register_id,'[]'::jsonb,usd_site,'[]'::jsonb));
+   jsonb_build_object(register_id,'[]'::jsonb));
+ PERFORM public.submit_daily_control_opening(usd_site_session,'cash',site,jsonb_build_object(usd_site,'[]'::jsonb));
  PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',comptable)::text,true);
  PERFORM public.review_daily_control_opening(stock_session,true);
  PERFORM public.review_daily_control_opening(site_session,true);
+ PERFORM public.review_daily_control_opening(usd_site_session,true);
  PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',admin_id)::text,true);
  INSERT INTO public.stock_movements(product_id,warehouse_id,movement_type,quantity,created_by)
  VALUES(product,site,'in',2,admin_id);
@@ -98,6 +100,14 @@ BEGIN
  IF (SELECT status FROM public.cod_cash_sessions WHERE id=cod_session)<>'pending_approval' THEN
   RAISE EXCEPTION 'Clôture COD non soumise';
  END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',comptable)::text,true);
+ PERFORM public.reject_cod_cash_closing(cod_session,'Billetage à reprendre');
+ IF (SELECT status FROM public.cod_cash_sessions WHERE id=cod_session)<>'open'
+    OR NOT EXISTS(SELECT FROM public.operation_journal j WHERE j.source_id=cod_session
+      AND j.event LIKE 'closing_rejected_%' AND j.metadata->>'motif'='Billetage à reprendre')
+ THEN RAISE EXCEPTION 'Rejet COD ou motif absent du journal'; END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',driver_id)::text,true);
+ PERFORM public.submit_cod_cash_closing(cod_session,billets);
  PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',comptable)::text,true);
  PERFORM public.approve_cod_cash_closing(cod_session);
  IF (SELECT status FROM public.cod_cash_sessions WHERE id=cod_session)<>'awaiting_handoff'

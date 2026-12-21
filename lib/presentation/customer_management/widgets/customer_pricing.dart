@@ -263,7 +263,14 @@ String _lineLabel(Map<String, dynamic> row) {
   final priceLabel = amount == null
       ? 'Suppression du tarif $currency'
       : "${NumberFormat.decimalPattern('fr').format(amount)} $currency";
-  return '${row['product_name']} · ${row['sale_unit']} · $priceLabel';
+  final previous = row['current_negotiated_price'];
+  final old = previous is num
+      ? "${NumberFormat.decimalPattern('fr').format(previous)} $currency"
+      : 'Tarif catalogue';
+  final comparison = row.containsKey('current_negotiated_price')
+      ? '$old → $priceLabel'
+      : priceLabel;
+  return '${row['product_name']} · ${row['sale_unit']} · $comparison';
 }
 
 class PricingReviewQueue extends StatefulWidget {
@@ -382,7 +389,13 @@ class _ProposalTileState extends State<_ProposalTile> {
       title: Text(row['company_name'] as String? ?? status),
       subtitle: Text(row['company_name'] == null
           ? row['reason'] as String
-          : '$status · ${row['reason']}'),
+          : [
+              '$status · ${row['reason']}',
+              if (row['requester_name'] case final String name)
+                'Demandeur · $name',
+              if (row['created_at'] case final String date)
+                'Soumise le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}',
+            ].join('\n')),
       children: [
         for (final line
             in List<Map<String, dynamic>>.from(row['proposed_lines'] as List))
@@ -553,6 +566,7 @@ class _PriceDialogState extends State<_PriceDialog> {
               ),
             if (_product != null) ...[
               Text(_product!['name'] as String),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: ValueKey(_product!['id']),
                 initialValue: _unit,

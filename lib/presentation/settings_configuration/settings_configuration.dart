@@ -1,3 +1,4 @@
+import '../notifications_center/notifications_center.dart';
 import 'widgets/invoice_payment_settings_dialog.dart';
 import 'widgets/mariel_settings_dialog.dart';
 import 'package:flutter/material.dart';
@@ -19,7 +20,8 @@ import './widgets/settings_section_widget.dart';
 import './widgets/user_profile_header_widget.dart';
 
 class SettingsConfigurationScreen extends StatefulWidget {
-  const SettingsConfigurationScreen({super.key});
+  const SettingsConfigurationScreen({super.key, this.personalOnly = false});
+  final bool personalOnly;
 
   @override
   State<SettingsConfigurationScreen> createState() =>
@@ -41,7 +43,7 @@ class _SettingsConfigurationScreenState
   void initState() {
     super.initState();
     _loadUserProfile();
-    _loadCompanySettings();
+    if (!widget.personalOnly) _loadCompanySettings();
   }
 
   Future<void> _loadUserProfile() async {
@@ -61,7 +63,8 @@ class _SettingsConfigurationScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: const CustomAppBar(title: 'Paramètres'),
+      appBar: CustomAppBar(
+          title: widget.personalOnly ? 'Réglages personnels' : 'Paramètres'),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
             3.w, 3.w, 3.w, 24 + MediaQuery.paddingOf(context).bottom),
@@ -99,106 +102,120 @@ class _SettingsConfigurationScreenState
             ],
           ),
           SizedBox(height: 2.h),
-          SettingsSectionWidget(
-            title: 'Configuration de l’entreprise',
-            children: [
-              SettingsItemWidget(
-                icon: Icons.business,
-                title: 'Profil société',
-                subtitle: 'Raison sociale, adresse et téléphone',
-                onTap: () => _editCompanySettings('Profil société', const {
-                  'company_name': 'Raison sociale',
-                  'company_address': 'Adresse',
-                  'company_phone': 'Téléphone',
-                  'company_email': 'E-mail société',
-                  'company_website': 'Site web',
-                  'company_slogan': 'Slogan',
-                }),
-              ),
-              SettingsItemWidget(
-                icon: Icons.receipt,
-                title: 'Fiscalité',
-                subtitle: 'TVA à 0 % et prix TTC',
-                onTap: () =>
-                    _editCompanySettings('TVA à 0 % · Prix TTC', const {
-                  'tax_identifier': 'NIF',
-                  'rccm': 'RCCM',
-                  'id_nat': 'Id Nat',
-                }),
-              ),
-              SettingsItemWidget(
-                icon: Icons.currency_exchange,
-                title: 'Devise par défaut',
-                subtitle: _selectedCurrency,
-                onTap: () => _showCurrencyDialog(),
-                trailing: Icon(Icons.arrow_forward_ios, size: 16.sp),
-              ),
-              if (RoleService.instance.hasPermission('users.manage_roles'))
+          if (!widget.personalOnly)
+            SettingsSectionWidget(
+              title: 'Configuration de l’entreprise',
+              children: [
                 SettingsItemWidget(
-                  icon: Icons.auto_awesome_outlined,
-                  title: 'Mariel',
-                  subtitle: 'Fournisseur et clé API',
-                  onTap: () async {
-                    final saved = await showDialog<bool>(
-                        context: context,
-                        builder: (_) => const MarielSettingsDialog());
-                    if (mounted && saved == true) {
-                      _showSettingsMessage('Configuration enregistrée.');
-                    }
-                  },
+                  icon: Icons.business,
+                  title: 'Profil société',
+                  subtitle: 'Raison sociale, adresse et téléphone',
+                  onTap: () => _editCompanySettings('Profil société', const {
+                    'company_name': 'Raison sociale',
+                    'company_address': 'Adresse',
+                    'company_phone': 'Téléphone',
+                    'company_email': 'E-mail société',
+                    'company_website': 'Site web',
+                    'company_slogan': 'Slogan',
+                  }),
                 ),
-              SettingsItemWidget(
-                icon: Icons.event_available_outlined,
-                title: 'Conditions de paiement',
-                subtitle: 'Modes, délais et conditions générales',
-                onTap: () => editInvoicePaymentSettings(context),
-              ),
-              SettingsItemWidget(
-                icon: Icons.picture_as_pdf,
-                title: 'Modèle PDF',
-                subtitle:
-                    _companySettings?['pdf_title']?.toString() ?? 'Factures',
-                onTap: () => _editCompanySettings('Modèle PDF', const {
-                  'pdf_title': 'Titre du document',
-                  'pdf_footer': 'Pied de page',
-                  'payment_instructions': 'Coordonnées Banque / Mobile Money',
-                }),
-              ),
-              SettingsItemWidget(
-                icon: Icons.mail_outline,
-                title: 'Expéditeur e-mail',
-                subtitle: _companySettings?['sender_email']?.toString() ??
-                    'Adresse d’expédition',
-                onTap: () => _editCompanySettings('Expéditeur e-mail', const {
-                  'sender_name': 'Nom affiché',
-                  'sender_email': 'Adresse e-mail',
-                }),
-              ),
-              if (RoleService.instance.hasPermission('treasury.accounts.open'))
                 SettingsItemWidget(
-                  icon: Icons.account_balance_wallet_outlined,
-                  title: 'Compte de trésorerie',
+                  icon: Icons.receipt,
+                  title: 'Fiscalité',
+                  subtitle: 'TVA à 0 % et prix TTC',
+                  onTap: () =>
+                      _editCompanySettings('TVA à 0 % · Prix TTC', const {
+                    'tax_identifier': 'NIF',
+                    'rccm': 'RCCM',
+                    'id_nat': 'Id Nat',
+                  }),
+                ),
+                SettingsItemWidget(
+                  icon: Icons.currency_exchange,
+                  title: 'Devise par défaut',
+                  subtitle: _selectedCurrency,
+                  onTap: () => _showCurrencyDialog(),
+                  trailing: Icon(Icons.arrow_forward_ios, size: 16.sp),
+                ),
+                if (RoleService.instance.hasPermission('users.manage_roles'))
+                  SettingsItemWidget(
+                    icon: Icons.auto_awesome_outlined,
+                    title: 'Mariel',
+                    subtitle: 'Fournisseur et clé API',
+                    onTap: () async {
+                      final saved = await showDialog<bool>(
+                          context: context,
+                          builder: (_) => const MarielSettingsDialog());
+                      if (mounted && saved == true) {
+                        _showSettingsMessage('Configuration enregistrée.');
+                      }
+                    },
+                  ),
+                SettingsItemWidget(
+                  icon: Icons.event_available_outlined,
+                  title: 'Conditions de paiement',
+                  subtitle: 'Modes, délais et conditions générales',
+                  onTap: () => editInvoicePaymentSettings(context),
+                ),
+                SettingsItemWidget(
+                  icon: Icons.picture_as_pdf,
+                  title: 'Modèle PDF',
                   subtitle:
-                      'Ouvrir une caisse, une banque ou un portefeuille Mobile Money',
-                  onTap: () async {
-                    final created = await showTreasuryAccountForm(context);
-                    if (created && mounted) {
-                      _showSettingsMessage('Compte créé.');
-                    }
-                  },
+                      _companySettings?['pdf_title']?.toString() ?? 'Factures',
+                  onTap: () => _editCompanySettings('Modèle PDF', const {
+                    'pdf_title': 'Titre du document',
+                    'pdf_footer': 'Pied de page',
+                    'payment_instructions': 'Coordonnées Banque / Mobile Money',
+                  }),
                 ),
-              SettingsItemWidget(
-                icon: Icons.warehouse,
-                title: 'Entrepôts',
-                subtitle: 'Consulter les entrepôts enregistrés',
-                onTap: () => _showWarehouseDialog(),
-              ),
-            ],
-          ),
+                SettingsItemWidget(
+                  icon: Icons.mail_outline,
+                  title: 'Expéditeur e-mail',
+                  subtitle: _companySettings?['sender_email']?.toString() ??
+                      'Adresse d’expédition',
+                  onTap: () => _editCompanySettings('Expéditeur e-mail', const {
+                    'sender_name': 'Nom affiché',
+                    'sender_email': 'Adresse e-mail',
+                  }),
+                ),
+                if (RoleService.instance
+                    .hasPermission('treasury.accounts.open'))
+                  SettingsItemWidget(
+                    icon: Icons.account_balance_wallet_outlined,
+                    title: 'Compte de trésorerie',
+                    subtitle:
+                        'Ouvrir une caisse, une banque ou un portefeuille Mobile Money',
+                    onTap: () async {
+                      final created = await showTreasuryAccountForm(context);
+                      if (created && mounted) {
+                        _showSettingsMessage('Compte créé.');
+                      }
+                    },
+                  ),
+                SettingsItemWidget(
+                  icon: Icons.warehouse,
+                  title: 'Entrepôts',
+                  subtitle: 'Consulter les entrepôts enregistrés',
+                  onTap: () => _showWarehouseDialog(),
+                ),
+              ],
+            ),
           SizedBox(height: 2.h),
           SettingsSectionWidget(
             title: 'Préférences de l’application',
             children: [
+              SettingsItemWidget(
+                icon: Icons.language,
+                title: 'Langue',
+                subtitle: 'Français · langue disponible',
+              ),
+              SettingsItemWidget(
+                icon: Icons.notifications_outlined,
+                title: 'Notifications',
+                subtitle: 'Centre de notifications et préférences',
+                onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(
+                    builder: (_) => const NotificationsCenter())),
+              ),
               SettingsItemWidget(
                 icon: Icons.dark_mode,
                 title: 'Mode sombre',

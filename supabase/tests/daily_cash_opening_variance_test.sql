@@ -2,7 +2,7 @@ BEGIN;
 CREATE TEMP TABLE expected_opening(result text);
 DO $$
 DECLARE aid uuid; acct uuid; keeper uuid:=gen_random_uuid(); ca uuid:=gen_random_uuid();
- sa uuid; cdf uuid; usd uuid; st uuid:=gen_random_uuid(); cs uuid:=gen_random_uuid(); rejected uuid:=gen_random_uuid();
+ sa uuid; cdf uuid; usd uuid; st uuid:=gen_random_uuid(); cs uuid:=gen_random_uuid(); rejected uuid:=gen_random_uuid(); usd_session uuid:=gen_random_uuid();
 BEGIN
  SELECT user_id INTO STRICT aid FROM public.user_roles WHERE role_code='admin' LIMIT 1;
  SELECT user_id INTO STRICT acct FROM public.user_roles WHERE role_code='comptable' LIMIT 1;
@@ -26,10 +26,10 @@ BEGIN
  BEGIN
   PERFORM public.submit_daily_control_opening(cs,'cash',sa,jsonb_build_object(
        cdf,'[{"denomination":50,"quantity":1}]'::jsonb,usd,'[{"denomination":20,"quantity":1}]'::jsonb));
-  RAISE EXCEPTION 'Écart sans motif accepté';
+  RAISE EXCEPTION 'Comptage groupé accepté';
  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  PERFORM public.submit_daily_control_opening(rejected,'cash',sa,jsonb_build_object(cdf,
-    '[{"denomination":50,"quantity":1}]'::jsonb,usd,'[{"denomination":20,"quantity":1}]'::jsonb),'erreur_saisie');
+    '[{"denomination":50,"quantity":1}]'::jsonb));
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',acct,'role','authenticated')::text,true);
  PERFORM public.review_daily_control_opening(rejected,false,'Comptage à reprendre');
  IF EXISTS(SELECT FROM public.expenses WHERE requested_by=ca) THEN RAISE EXCEPTION 'Le rejet a comptabilisé une perte'; END IF;
@@ -39,13 +39,16 @@ BEGIN
  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',ca,'role','authenticated')::text,true);
  PERFORM public.submit_daily_control_opening(cs,'cash',sa,jsonb_build_object(cdf,
-   '[{"denomination":50,"quantity":1}]'::jsonb,usd,'[{"denomination":20,"quantity":1}]'::jsonb),'erreur_saisie');
+   '[{"denomination":50,"quantity":1}]'::jsonb));
+ PERFORM public.submit_daily_control_opening(usd_session,'cash',sa,jsonb_build_object(usd,
+   '[{"denomination":20,"quantity":1}]'::jsonb));
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',acct,'role','authenticated')::text,true);
- PERFORM public.review_daily_control_opening(cs,true);
+ PERFORM public.review_cash_register_opening(cs,true,NULL,'erreur_saisie',ca);
+ PERFORM public.review_cash_register_opening(usd_session,true,NULL,'erreur_saisie',ca);
  IF NOT EXISTS(SELECT FROM public.expenses WHERE requested_by=ca AND amount=50 AND status='executed' AND currency='CDF')
   OR (SELECT current_balance FROM public.cash_registers WHERE id=cdf)<>50
   OR (SELECT current_balance FROM public.cash_registers WHERE id=usd)<>20
-  OR NOT EXISTS(SELECT FROM public.operation_journal WHERE reference_document=cs::text AND operation_type='ajustement_caisse')
+  OR NOT EXISTS(SELECT FROM public.operation_journal WHERE reference_document=usd_session::text AND operation_type='ajustement_caisse')
  THEN RAISE EXCEPTION 'Écarts d’ouverture non rapprochés'; END IF;
 
  -- Simulate an opened session before midnight without relying on the real wall clock.
@@ -54,17 +57,17 @@ BEGIN
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',ca,'role','authenticated')::text,true);
  BEGIN
    PERFORM public.submit_daily_control_opening(gen_random_uuid(),'cash',sa,jsonb_build_object(cdf,
-     '[{"denomination":50,"quantity":1}]'::jsonb,usd,'[{"denomination":20,"quantity":1}]'::jsonb));
+     '[{"denomination":50,"quantity":1}]'::jsonb));
    RAISE EXCEPTION 'Une session non clôturée autorise J+1';
  EXCEPTION WHEN unique_violation THEN NULL; END;
- PERFORM public.submit_daily_control_closing(cs,jsonb_build_object(cdf,
-    '[{"denomination":50,"quantity":1}]'::jsonb,usd,'[{"denomination":20,"quantity":1}]'::jsonb));
+ PERFORM public.submit_cash_register_closing(cs,jsonb_build_object(cdf,
+    '[{"denomination":50,"quantity":1}]'::jsonb));
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',acct,'role','authenticated')::text,true);
  PERFORM public.review_daily_control_closing(cs,true);
  IF NOT EXISTS(SELECT FROM public.daily_control_sessions WHERE id=cs AND status='closed'
       AND session_date=public.daily_control_day()-1)
  THEN RAISE EXCEPTION 'La date J a changé à la clôture'; END IF;
- INSERT INTO expected_opening VALUES ('Déficit et surplus simultanés, motif, refus Comptable et blocage avant approbation'),
+ INSERT INTO expected_opening VALUES ('Déficit et surplus par caisse, motif Comptable, rejet et verrou avant approbation'),
  ('Clôture simulée après minuit sur J et refus d’ouverture J+1 tant que J reste ouvert'),
  ('Création d’une caisse sans site refusée');
 END $$;

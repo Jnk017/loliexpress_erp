@@ -295,10 +295,11 @@ class _CustomerManagementState extends State<CustomerManagement> {
             ),
           ),
           if (_hasPricingStatuses)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+            Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
                 children: [
                   for (final filter in [
                     'Tous',
@@ -306,16 +307,13 @@ class _CustomerManagementState extends State<CustomerManagement> {
                     'Négocié',
                     'En attente'
                   ])
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 8),
-                      child: ChoiceChip(
-                        label: Text(filter),
-                        selected: _pricingFilter == filter,
-                        onSelected: (_) => setState(() {
-                          _pricingFilter = filter;
-                          _applyLocalFilters();
-                        }),
-                      ),
+                    ChoiceChip(
+                      label: Text(filter),
+                      selected: _pricingFilter == filter,
+                      onSelected: (_) => setState(() {
+                        _pricingFilter = filter;
+                        _applyLocalFilters();
+                      }),
                     ),
                 ],
               ),

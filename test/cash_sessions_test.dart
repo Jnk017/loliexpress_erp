@@ -30,6 +30,7 @@ void main() {
           'warehouse_id': 'site-1',
           'session_date': today,
           'status': status,
+          'cash_register_id': 'cdf',
         };
         final endpoint = request.url.pathSegments.last;
         final Object? body;
@@ -42,12 +43,21 @@ void main() {
                         status != 'open')
                 ? []
                 : [row];
-          case 'list_operational_site_cash':
+          case 'list_site_cash_register_sessions':
             body = [
               if (!noRegisters) ...[
-                {'id': 'cdf', 'name': 'Caisse principale', 'currency': 'CDF'},
+                {
+                  'id': 'cdf',
+                  'name': 'Caisse principale',
+                  'currency': 'CDF',
+                  'theoretical': 150
+                },
                 {'id': 'usd', 'name': 'Caisse devises', 'currency': 'USD'},
               ],
+            ];
+          case 'list_cash_variance_responsibles':
+            body = [
+              {'id': 'cashier-1', 'full_name': 'Caissier UAT'}
             ];
           case 'daily_control_cash_lines':
             body = [
@@ -64,7 +74,7 @@ void main() {
             writes.add(jsonDecode(request.body) as Map<String, dynamic>);
             status = 'pending_opening_approval';
             body = 'session-1';
-          case 'submit_daily_control_closing':
+          case 'submit_cash_register_closing':
             writes.add(jsonDecode(request.body) as Map<String, dynamic>);
             status = 'pending_closing_approval';
             body = null;
@@ -72,7 +82,7 @@ void main() {
             writes.add(jsonDecode(request.body) as Map<String, dynamic>);
             status = 'open';
             body = null;
-          case 'review_daily_control_opening':
+          case 'review_cash_register_opening':
             writes.add(jsonDecode(request.body) as Map<String, dynamic>);
             status = 'open';
             body = null;
@@ -108,28 +118,36 @@ void main() {
     expect(find.textContaining('dans Trésorerie'), findsOneWidget);
   });
 
-  testWidgets('requires both currency counts before submitting for approval',
+  testWidgets('selects one register with blank notes and no opening motive',
       (tester) async {
     status = '';
     writes.clear();
-    await tester.binding.setSurfaceSize(const Size(480, 2200));
+    await tester.binding.setSurfaceSize(const Size(480, 1800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const MaterialApp(home: CashSessions()));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ouvrir la caisse'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Caisse principale'));
+    await tester.pumpAndSettle();
 
-    final confirmation = find.byType(CheckboxListTile);
+    expect(find.text('Caisse devises'), findsNothing);
+    expect(find.text('Motif de l’écart'), findsNothing);
+    expect(find.byType(TextFormField), findsNWidgets(8));
+    for (final field
+        in tester.widgetList<TextFormField>(find.byType(TextFormField))) {
+      expect(field.initialValue, isEmpty);
+    }
     final submit = find.widgetWithText(FilledButton, 'Soumettre au Comptable');
     expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-    await tester.tap(confirmation.at(0));
+    await tester.tap(find.text('Caisse vide'));
     await tester.pumpAndSettle();
-    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-    await tester.tap(confirmation.at(1));
+    await tester.tap(find.text('Comptage vérifié'));
     await tester.pumpAndSettle();
     await tester.tap(submit);
     await tester.pumpAndSettle();
-    expect(writes.single['p_counts'], {'cdf': [], 'usd': []});
+    expect(writes.single['p_counts'], {'cdf': []});
+    expect(writes.single.containsKey('p_reason'), isFalse);
     expect(writes.single['p_site'], 'site-1');
     expect(find.text('Ouverture à approuver'), findsOneWidget);
   });
@@ -146,9 +164,23 @@ void main() {
     expect(find.textContaining('Écart'), findsOneWidget);
     await tester.tap(find.text('Approuver'));
     await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Confirmer'))
+            .onPressed,
+        isNull);
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Erreur de saisie').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Caissier UAT').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Confirmer'));
     await tester.pumpAndSettle();
-    expect(writes.single, {'p_id': 'session-1', 'p_approve': true});
+    expect(writes.single['p_responsible'], 'cashier-1');
   });
 
   testWidgets('submits closing for the existing session registers and reason',
@@ -162,18 +194,28 @@ void main() {
     await tester.tap(find.text('Clôturer la caisse'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Caisse devises'), findsNothing);
-    await tester.tap(find.byType(CheckboxListTile));
+    await tester.tap(find.text('Caisse vide'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.tap(find.text('Comptage vérifié'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Erreur de saisie').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Soumettre au Comptable'));
+    final submit = find.widgetWithText(FilledButton, 'Soumettre au Comptable');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Caissier UAT').last);
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(writes.single, {
       'p_id': 'session-1',
       'p_counts': {'cdf': []},
       'p_reason': 'erreur_saisie',
+      'p_responsible': 'cashier-1',
+      'p_comment': '',
     });
     expect(find.text('Clôture à approuver'), findsOneWidget);
   });

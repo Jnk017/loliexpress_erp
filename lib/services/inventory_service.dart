@@ -160,12 +160,19 @@ class InventoryService {
         });
   }
 
+  Future<List<Map<String, dynamic>>> listStockCountResponsibles(
+          String site) async =>
+      List<Map<String, dynamic>>.from(await _client
+              .rpc('list_stock_count_responsibles', params: {'p_site': site})
+          as List);
+
   Future<void> recordPhysicalCount({
     required String productId,
     required String warehouseId,
     required int expectedQuantity,
     required int countedQuantity,
     required String reason,
+    String? responsibleId,
   }) async {
     await _client.rpc('record_physical_stock_count', params: {
       'p_product_id': productId,
@@ -173,6 +180,7 @@ class InventoryService {
       'p_expected_quantity': expectedQuantity,
       'p_counted_quantity': countedQuantity,
       'p_reason': reason,
+      'p_responsible': responsibleId,
     });
   }
 

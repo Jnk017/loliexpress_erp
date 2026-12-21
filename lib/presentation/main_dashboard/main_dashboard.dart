@@ -128,11 +128,11 @@ class _MainDashboardState extends State<MainDashboard>
             'icon': 'payments',
           },
           {
-            'title': 'Solde de caisse',
+            'title': 'Solde théorique de caisse',
             'value': ReportFormat.money(
                 row['balance'] as num, row['currency'] as String),
             'subtitle':
-                'Fond de caisse · ${ReportFormat.money(row['opening'] as num, row['currency'] as String)}',
+                'Fonds de caisse configuré · ${ReportFormat.money(row['opening'] as num, row['currency'] as String)}',
             'icon': 'account_balance_wallet',
           },
         ],
@@ -550,7 +550,8 @@ class _MainDashboardState extends State<MainDashboard>
 
   List<Widget> _managementCards() => [
         const ApprovalsWorkspaceCard(),
-        const VaultAccessButton(labeled: true),
+        if (!RoleService.instance.hasPermission('finance.reports'))
+          const VaultAccessButton(labeled: true),
         if (RoleService.instance
                 .hasPermission('finance.expenses.pay_site_cash') &&
             RoleService.instance.canApproveExpenses &&
@@ -620,6 +621,7 @@ class _MainDashboardState extends State<MainDashboard>
                 'Ouvrez la caisse et attendez l’approbation du Comptable pour encaisser ou décaisser.'),
           ),
         ResponsiveCardGrid(children: [
+          const ApprovalsWorkspaceCard(),
           WorkspaceActionCard(
             label: 'Sessions de caisse',
             icon: const Icon(Icons.lock_clock_outlined),
@@ -633,7 +635,7 @@ class _MainDashboardState extends State<MainDashboard>
                 onPressed: !cashOpen &&
                         (route == '/sales-order-processing' ||
                             route == '/invoice-generation')
-                    ? null
+                    ? _openCashSessions
                     : () => Navigator.pushNamed(context, route),
               ),
           ..._forexReviewCards(),

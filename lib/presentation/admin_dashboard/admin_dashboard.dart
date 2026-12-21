@@ -2,7 +2,6 @@ import '../../widgets/approvals_hub.dart';
 import '../vault_transfers/vault_transfers.dart';
 import '../../widgets/operation_journal_action.dart';
 import 'widgets/b2b_support_inbox.dart';
-import '../../widgets/master_change_workflow.dart';
 import '../../widgets/session_account_action.dart';
 import '../reports_analytics/widgets/chart_widget.dart';
 import 'package:flutter/material.dart';
@@ -12,7 +11,6 @@ import '../../services/admin_report_service.dart';
 import '../../models/report_format.dart';
 import '../../models/report_period.dart';
 import '../../widgets/forex_action.dart';
-import '../../widgets/forex_review.dart';
 import '../../services/currency_service.dart';
 import '../../services/role_service.dart';
 import '../../widgets/custom_bottom_bar.dart';
@@ -189,8 +187,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 additionalCards: [
                   const ApprovalsWorkspaceCard(),
                   const VaultAccessButton(labeled: true),
-                  if (MasterChanges.canReview)
-                    const MasterChangeReviewTile(workspace: true),
                   if (RoleService.instance.hasPermission('documents.admin'))
                     const B2bSupportInboxAction(),
                 ],
@@ -294,40 +290,34 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         maxLines: 1,
                       )),
                 if (RoleService.instance.hasPermission('fx.rates.manage'))
-                  OutlinedButton.icon(
-                    onPressed:
-                        busy || _editingRate ? null : () => _editRate(rate),
-                    icon: const Icon(Icons.currency_exchange),
-                    label: const Text('Fixer le taux'),
-                  ),
-                if (RoleService.instance.hasPermission('fx.rates.manage'))
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      await openForexReview(context);
-                      if (mounted) await _refresh();
-                    },
-                    icon: const Icon(Icons.fact_check_outlined),
-                    label: const Text('Demandes de change'),
-                  ),
-                if (RoleService.instance.hasPermission('fx.rates.manage'))
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.loliexpressRed,
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: const Icon(Icons.swap_horiz),
-                    label: const Text('Convertir'),
-                    onPressed: busy || rate == null
-                        ? null
-                        : () async {
-                            if (await showCashExchangeDialog(context,
-                                        execute: true) ==
-                                    true &&
-                                mounted) {
-                              await _refresh();
-                            }
-                          },
-                  ),
+                  Row(children: [
+                    Expanded(
+                        child: OutlinedButton(
+                      onPressed:
+                          busy || _editingRate ? null : () => _editRate(rate),
+                      child: const Text('Fixer le taux'),
+                    )),
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.loliexpressRed,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.swap_horiz),
+                      label: const Text('Convertir'),
+                      onPressed: busy || rate == null
+                          ? null
+                          : () async {
+                              if (await showCashExchangeDialog(context,
+                                          execute: true) ==
+                                      true &&
+                                  mounted) {
+                                await _refresh();
+                              }
+                            },
+                    )),
+                  ]),
               ],
             );
           },

@@ -3,18 +3,21 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 class CashCountGrid extends StatelessWidget {
-  const CashCountGrid(
-      {super.key,
-      required this.currency,
-      required this.counts,
-      required this.onChanged,
-      this.enabled = true,
-      this.title = 'Billetage encaissé'});
+  const CashCountGrid({
+    super.key,
+    required this.currency,
+    required this.counts,
+    required this.onChanged,
+    this.enabled = true,
+    this.referenceCounts,
+    this.title = 'Billetage encaissé',
+  });
 
   final String currency;
   final Map<int, int> counts;
   final void Function(int denominationCents, int count) onChanged;
   final bool enabled;
+  final Map<int, int>? referenceCounts;
   final String title;
 
   static const denominations = {
@@ -29,6 +32,15 @@ class CashCountGrid extends StatelessWidget {
         for (final e in values.entries)
           if (e.value > 0) {'denomination': e.key / 100, 'quantity': e.value},
       ];
+
+  static String summary(Object? value) {
+    if (value is! List) return 'Indisponible';
+    if (value.isEmpty) return 'Caisse vide';
+    return value
+        .whereType<Map>()
+        .map((row) => '${row['quantity']} × ${row['denomination']}')
+        .join(' · ');
+  }
 
   static String money(num amount, String currency) =>
       '${NumberFormat.decimalPatternDigits(locale: 'fr', decimalDigits: 2).format(amount)} $currency';
@@ -70,9 +82,15 @@ class CashCountGrid extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Text(money(denomination / 100, currency),
-                                  style: theme.textTheme.labelMedium),
+                              Text(
+                                money(denomination / 100, currency),
+                                style: theme.textTheme.labelMedium,
+                              ),
                               const SizedBox(height: 4),
+                              if (referenceCounts case final reference?)
+                                Text(
+                                  'Théorique ${reference[denomination] ?? 0} · Écart ${counts.containsKey(denomination) ? (counts[denomination]! - (reference[denomination] ?? 0)).toString() : "—"}',
+                                ),
                               TextFormField(
                                 key: ValueKey((title, currency, denomination)),
                                 initialValue:
@@ -87,18 +105,23 @@ class CashCountGrid extends StatelessWidget {
                                   labelText: 'Qté',
                                   isDense: true,
                                   contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 8),
+                                    horizontal: 8,
+                                    vertical: 8,
+                                  ),
                                 ),
                                 onChanged: (value) => onChanged(
-                                    denomination, int.tryParse(value) ?? 0),
+                                  denomination,
+                                  int.tryParse(value) ?? 0,
+                                ),
                               ),
                               const SizedBox(height: 4),
                               Text(
                                 money(
-                                    denomination *
-                                        (counts[denomination] ?? 0) /
-                                        100,
-                                    currency),
+                                  denomination *
+                                      (counts[denomination] ?? 0) /
+                                      100,
+                                  currency,
+                                ),
                                 style: theme.textTheme.bodySmall,
                               ),
                             ],
@@ -115,8 +138,11 @@ class CashCountGrid extends StatelessWidget {
 }
 
 class CashChangePreview extends StatefulWidget {
-  const CashChangePreview(
-      {super.key, required this.currency, required this.due});
+  const CashChangePreview({
+    super.key,
+    required this.currency,
+    required this.due,
+  });
 
   final String currency;
   final num due;
@@ -137,20 +163,23 @@ class _CashChangePreviewState extends State<CashChangePreview> {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: ExpansionTile(
           title: const Text('Calculer la monnaie'),
-          subtitle: Text(received == 0
-              ? 'Billetage de préparation'
-              : difference >= 0
-                  ? 'Monnaie à rendre : ${CashCountGrid.money(difference / 100, widget.currency)}'
-                  : 'Reste à recevoir : ${CashCountGrid.money(-difference / 100, widget.currency)}'),
+          subtitle: Text(
+            received == 0
+                ? 'Billetage de préparation'
+                : difference >= 0
+                    ? 'Monnaie à rendre : ${CashCountGrid.money(difference / 100, widget.currency)}'
+                    : 'Reste à recevoir : ${CashCountGrid.money(-difference / 100, widget.currency)}',
+          ),
           tilePadding: EdgeInsets.zero,
           children: [
             const Text('L’encaissement se valide depuis la facture.'),
             CashCountGrid(
-                currency: widget.currency,
-                counts: _notes,
-                title: 'Billets et pièces remis',
-                onChanged: (denomination, count) =>
-                    setState(() => _notes[denomination] = count)),
+              currency: widget.currency,
+              counts: _notes,
+              title: 'Billets et pièces remis',
+              onChanged: (denomination, count) =>
+                  setState(() => _notes[denomination] = count),
+            ),
           ],
         ),
       ),

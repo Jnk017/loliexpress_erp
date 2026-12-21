@@ -21,7 +21,7 @@ class _CodCashState extends State<CodCash> {
 
   Future<List<Map<String, dynamic>>> _load() {
     var query = _db.from('cod_cash_sessions').select(
-        'id,currency,session_date,status,warehouse_id,declared_amount,received_amount,dispute_reason');
+        'id,currency,session_date,status,warehouse_id,declared_amount,received_amount,dispute_reason,closing_rejection,declared_at,declared_notes,warehouse_locations(name),driver:user_profiles!cod_cash_sessions_driver_id_fkey(full_name)');
     if (widget.mode == CodCashMode.accountant) {
       query = query.inFilter(
           'status', ['pending_approval', 'awaiting_handoff', 'disputed']);
@@ -65,6 +65,49 @@ class _CodCashState extends State<CodCash> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
               content: Text('Approbation indisponible. Actualisez la file.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _reject(Map<String, dynamic> row) async {
+    var reason = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: const Text('Rejeter la clôture COD'),
+          content: TextField(
+            maxLength: 500,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Motif obligatoire'),
+            onChanged: (value) => refresh(() => reason = value.trim()),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Annuler')),
+            FilledButton(
+                onPressed:
+                    reason.isEmpty ? null : () => Navigator.pop(dialog, true),
+                child: const Text('Rejeter')),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || confirmed != true || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await _db.rpc('reject_cod_cash_closing',
+          params: {'p_id': row['id'], 'p_reason': reason});
+      if (mounted) _reload();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Rejet indisponible. Actualisez la file.')),
         );
       }
     } finally {
@@ -122,12 +165,28 @@ class _CodCashState extends State<CodCash> {
                     child: ListTile(
                   title: Text(_label(row['status'])),
                   subtitle: Text([
+                    if ((row['driver'] as Map?)?['full_name']
+                        case final String driver)
+                      'Livreur · $driver',
+                    if ((row['warehouse_locations'] as Map?)?['name']
+                        case final String site)
+                      'Site de remise · $site',
                     row['session_date'],
                     row['currency'],
                     if (row['declared_amount'] case final num amount)
                       'Déclaré : ${CashCountGrid.money(amount, row['currency'] as String)}',
+                    if (row['received_amount'] case final num amount)
+                      'Remis · ${CashCountGrid.money(amount, row['currency'] as String)}',
+                    if (row['received_amount'] is num &&
+                        row['declared_amount'] is num)
+                      'Écart · ${CashCountGrid.money((row['received_amount'] as num) - (row['declared_amount'] as num), row['currency'] as String)}',
+                    if (row['declared_notes'] != null)
+                      'Billetage · ${CashCountGrid.summary(row['declared_notes'])}',
+                    if (row['closing_rejection'] case final String reason
+                        when row['status'] == 'open')
+                      'Clôture à reprendre · $reason',
                     row['dispute_reason'],
-                  ].whereType<String>().join(' · ')),
+                  ].whereType<String>().join('\n')),
                   trailing: switch ((widget.mode, row['status'])) {
                     (CodCashMode.driver, 'open') => TextButton(
                         onPressed: () => _count(row),
@@ -135,9 +194,18 @@ class _CodCashState extends State<CodCash> {
                     (CodCashMode.cashier, 'awaiting_handoff') => TextButton(
                         onPressed: () => _count(row),
                         child: const Text('Recevoir')),
-                    (CodCashMode.accountant, 'pending_approval') => TextButton(
-                        onPressed: _busy ? null : () => _approve(row),
-                        child: const Text('Approuver')),
+                    (CodCashMode.accountant, 'pending_approval') => Wrap(
+                        children: [
+                          IconButton(
+                              tooltip: 'Rejeter',
+                              onPressed: _busy ? null : () => _reject(row),
+                              icon: const Icon(Icons.close)),
+                          IconButton(
+                              tooltip: 'Approuver',
+                              onPressed: _busy ? null : () => _approve(row),
+                              icon: const Icon(Icons.check)),
+                        ],
+                      ),
                     _ => null,
                   },
                 )),
