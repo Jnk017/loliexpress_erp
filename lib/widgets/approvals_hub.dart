@@ -14,6 +14,16 @@ import 'forex_review.dart';
 import 'master_change_workflow.dart';
 import 'workspace_action_card.dart';
 
+String _hubTitle() {
+  final roles = RoleService.instance;
+  return roles.hasPermission('finance.expenses.pay_site_cash') &&
+          !roles.canApproveExpenses &&
+          !MasterChanges.canReview &&
+          !roles.hasPermission('finance.reports')
+      ? 'À traiter'
+      : 'Approbations';
+}
+
 class ApprovalsWorkspaceCard extends StatefulWidget {
   const ApprovalsWorkspaceCard({super.key});
 
@@ -38,7 +48,7 @@ class _ApprovalsWorkspaceCardState extends State<ApprovalsWorkspaceCard> {
           return const SizedBox.shrink();
         }
         return WorkspaceActionCard(
-          label: 'Approbations',
+          label: _hubTitle(),
           icon: const Icon(Icons.fact_check_outlined),
           onPressed: () => Navigator.of(context).push<void>(
             MaterialPageRoute(builder: (_) => const ApprovalsHub()),
@@ -72,7 +82,31 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
     final accountant = values[0];
     final manager = values[1] || values[2];
     final roles = RoleService.instance;
+    final cashier = roles.hasPermission('finance.expenses.pay_site_cash') &&
+        await VaultTransfers.hasRole('cashier');
+    final site = cashier ? await CashSessions.assignedSite() : null;
     final actions = <_Queue>[
+      if (cashier && site != null) ...[
+        (
+          label: 'Remises cash COD',
+          screen: const CodCash(mode: CodCashMode.cashier),
+          load: () => _db
+              .from('cod_cash_sessions')
+              .select('id')
+              .eq('warehouse_id', site)
+              .eq('status', 'awaiting_handoff')
+        ),
+        (
+          label: 'Transferts inter-sites · à recevoir',
+          screen: const InterSiteTransfers(),
+          load: () => _db
+              .from('daily_cash_transfers')
+              .select('id')
+              .eq('kind', 'inter_sites')
+              .eq('destination_site', site)
+              .eq('status', 'approved')
+        ),
+      ],
       if (MasterChanges.canReview)
         (
           label: 'Demandes de modification',
@@ -86,8 +120,7 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
           screen: const ExpensesScreen(queue: ExpenseQueue.approval),
           load: ExpenseService.instance.getPendingApprovals
         ),
-      if (await VaultTransfers.hasRole('cashier') &&
-          roles.hasPermission('finance.expenses.pay_site_cash'))
+      if (cashier)
         (
           label: 'Paiements du personnel · à décaisser',
           screen: const ExpensesScreen(queue: ExpenseQueue.personnelPayment),
@@ -183,7 +216,7 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Approbations')),
+        appBar: AppBar(title: Text(_hubTitle())),
         body: SafeArea(
             child: FutureBuilder<List<(_Queue, int?)>>(
           future: _items,

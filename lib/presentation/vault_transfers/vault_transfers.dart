@@ -547,9 +547,20 @@ class _VaultPicker extends StatelessWidget {
           }
           if (snapshot.hasError) return Text('$title indisponible.');
           final options = snapshot.data!;
-          if (options.isEmpty) return Text('$title : aucun compte admissible.');
+          if (options.isEmpty) {
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.info_outline),
+              title: Text('$title · aucun compte admissible'),
+              subtitle: const Text(
+                  'Vérifiez la devise et les comptes actifs dans Trésorerie.'),
+            );
+          }
           return DropdownButtonFormField<Map<String, dynamic>>(
-            decoration: InputDecoration(labelText: title),
+            decoration: InputDecoration(
+                labelText: title, border: const OutlineInputBorder()),
+            hint: Text('Choisir ${title.toLowerCase()}'),
+            menuMaxHeight: 320,
             isExpanded: true,
             items: [
               for (final row in options)

@@ -1,5 +1,4 @@
 import '../stock_sessions/stock_sessions.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/stock_packaging.dart';
 import 'package:flutter/services.dart';
 import '../../theme/app_theme.dart';
@@ -32,7 +31,6 @@ class _InventoryManagementState extends State<InventoryManagement>
   String _warehouseId = _allWarehouses;
   bool _operationPending = false;
   int _stockRevision = 0;
-  Future<bool>? _stockAvailability;
 
   Future<void> _openStockSessions() async {
     final site = _warehouseId;
@@ -45,7 +43,6 @@ class _InventoryManagementState extends State<InventoryManagement>
     ));
     if (mounted) {
       setState(() {
-        _stockAvailability = StockSessions.isOpen(site);
         _stockRevision++;
       });
     }
@@ -69,16 +66,7 @@ class _InventoryManagementState extends State<InventoryManagement>
 
   Future<void> _loadWarehouses() async {
     try {
-      var rows = await _inventory.getAccessibleWarehouses();
-      final roles = RoleService.instance;
-      if (roles.currentRole == UserRole.warehouseStaff &&
-          !roles.hasPermission('warehouses.manage')) {
-        final assigned =
-            await Supabase.instance.client.rpc('assigned_warehouse');
-        if (assigned is String) {
-          rows = rows.where((row) => row['id'] == assigned).toList();
-        }
-      }
+      final rows = await _inventory.getAccessibleWarehouses();
 
       if (!mounted) return;
       setState(() {
@@ -90,8 +78,6 @@ class _InventoryManagementState extends State<InventoryManagement>
           _warehouseId =
               rows.length == 1 ? rows.single['id'] as String : _allWarehouses;
         }
-        _stockAvailability =
-            _warehouseId.isEmpty ? null : StockSessions.isOpen(_warehouseId);
       });
     } catch (_) {
       if (!mounted) return;
@@ -144,6 +130,8 @@ class _InventoryManagementState extends State<InventoryManagement>
       var quantityText = '';
       var reasonText = '';
       String? countReason;
+      String? responsibleId;
+      final peopleBySite = <String, Future<List<Map<String, dynamic>>>>{};
       String? error;
       final confirmed = await showDialog<bool>(
         context: context,
@@ -182,6 +170,7 @@ class _InventoryManagementState extends State<InventoryManagement>
                             ? null
                             : (value) => updateDialog(() {
                                   source = value;
+                                  responsibleId = null;
                                   selected = null;
                                   unit = null;
                                   quantityText = '';
@@ -289,7 +278,9 @@ class _InventoryManagementState extends State<InventoryManagement>
                               ? 'Équivalent : ${packaging.formatBase(baseQuantity)}'
                               : 'Écart : ${baseQuantity > stock ? '+' : ''}${packaging.formatBase(baseQuantity - stock)}'),
                       ],
-                      if (!transfer)
+                      if (!transfer &&
+                          baseQuantity != null &&
+                          baseQuantity != stock)
                         DropdownButtonFormField<String>(
                           initialValue: countReason,
                           isExpanded: true,
@@ -306,6 +297,48 @@ class _InventoryManagementState extends State<InventoryManagement>
                               .toList(),
                           onChanged: (value) =>
                               updateDialog(() => countReason = value),
+                        ),
+                      if (!transfer &&
+                          source != null &&
+                          baseQuantity != null &&
+                          baseQuantity != stock)
+                        FutureBuilder<List<Map<String, dynamic>>>(
+                          future: peopleBySite.putIfAbsent(
+                              source!,
+                              () => _inventory
+                                  .listStockCountResponsibles(source!)),
+                          builder: (context, snapshot) {
+                            if (snapshot.hasError) {
+                              return const Text(
+                                  'Responsables du site indisponibles.');
+                            }
+                            if (!snapshot.hasData) {
+                              return const LinearProgressIndicator();
+                            }
+                            final people = snapshot.data!;
+                            if (people.isEmpty) {
+                              return const Text(
+                                  'Aucun responsable actif rattaché à cet entrepôt.');
+                            }
+                            return DropdownButtonFormField<String>(
+                              key: ValueKey(('responsible', source)),
+                              initialValue:
+                                  people.any((p) => p['id'] == responsibleId)
+                                      ? responsibleId
+                                      : null,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                  labelText: 'Responsable'),
+                              items: [
+                                for (final p in people)
+                                  DropdownMenuItem(
+                                      value: p['id'] as String,
+                                      child: Text(p['full_name'] as String)),
+                              ],
+                              onChanged: (value) =>
+                                  updateDialog(() => responsibleId = value),
+                            );
+                          },
                         ),
                       if (transfer || countReason == 'Autre')
                         TextField(
@@ -341,7 +374,9 @@ class _InventoryManagementState extends State<InventoryManagement>
                                 baseQuantity > stock)) ||
                         (transfer && reasonText.trim().isEmpty) ||
                         (!transfer &&
-                            (countReason == null ||
+                            baseQuantity != stock &&
+                            (responsibleId == null ||
+                                countReason == null ||
                                 (countReason == 'Autre' &&
                                     reasonText.trim().isEmpty)))) {
                       updateDialog(() => error =
@@ -371,7 +406,7 @@ class _InventoryManagementState extends State<InventoryManagement>
           ? reasonText.trim()
           : countReason == 'Autre'
               ? 'Autre : ${reasonText.trim()}'
-              : countReason!;
+              : countReason ?? 'Comptage conforme';
       if (transfer) {
         await _inventory.transferStock(
           productId: stock['product_id'] as String,
@@ -389,6 +424,7 @@ class _InventoryManagementState extends State<InventoryManagement>
           countedQuantity: StockPackaging.fromProduct(stock['products'] as Map?)
               .toBase(quantity, unit)!,
           reason: reason,
+          responsibleId: responsibleId,
         );
       }
       if (!mounted) return;
@@ -458,7 +494,10 @@ class _InventoryManagementState extends State<InventoryManagement>
     }
   }
 
-  void _showQuickActions() {
+  Future<void> _showQuickActions() async {
+    final site = _warehouseId;
+    final canOperate = site.isNotEmpty && await StockSessions.isOpen(site);
+    if (!mounted || site != _warehouseId) return;
     final theme = Theme.of(context);
     showModalBottomSheet(
       context: context,
@@ -489,29 +528,32 @@ class _InventoryManagementState extends State<InventoryManagement>
                   'Actions Rapides',
                   style: theme.textTheme.titleLarge,
                 ),
-                if (_stockAvailability != null &&
-                    RoleService.instance.hasPermission('stock.manage'))
-                  FutureBuilder<bool>(
-                    future: _stockAvailability,
-                    builder: (context, snapshot) => snapshot.data == false
-                        ? ListTile(
-                            title: const Text(
-                                'Stock fermé ou en attente d’approbation'),
-                            trailing: TextButton(
-                                onPressed: _openStockSessions,
-                                child: const Text('Voir la session')),
-                          )
-                        : const SizedBox.shrink(),
+                if (!canOperate)
+                  ListTile(
+                    title: Text(site.isEmpty
+                        ? 'Sélectionnez un entrepôt pour continuer.'
+                        : 'Stock fermé ou en attente d’approbation'),
+                    trailing: site.isEmpty
+                        ? null
+                        : TextButton(
+                            onPressed: () async {
+                              Navigator.pop(context);
+                              await _openStockSessions();
+                            },
+                            child: const Text('Voir la session'),
+                          ),
                   ),
                 SizedBox(height: 3.h),
                 if (RoleService.instance.hasPermission('purchases.receive'))
                   _buildQuickActionItem(
                     icon: 'inventory',
                     label: 'Recevoir des marchandises',
-                    onTap: () {
-                      Navigator.pop(context);
-                      _openReceipts();
-                    },
+                    onTap: !canOperate
+                        ? null
+                        : () {
+                            Navigator.pop(context);
+                            _openReceipts();
+                          },
                   ),
                 if (RoleService.instance.currentRole == UserRole.admin)
                   _buildQuickActionItem(
@@ -535,19 +577,23 @@ class _InventoryManagementState extends State<InventoryManagement>
                   _buildQuickActionItem(
                     icon: 'swap_horiz',
                     label: 'Transfert de Stock',
-                    onTap: () {
-                      Navigator.pop(context);
-                      _showStockOperation(transfer: true);
-                    },
+                    onTap: !canOperate
+                        ? null
+                        : () {
+                            Navigator.pop(context);
+                            _showStockOperation(transfer: true);
+                          },
                   ),
                 if (RoleService.instance.hasPermission('stock.manage'))
                   _buildQuickActionItem(
                     icon: 'fact_check',
                     label: 'Inventaire Physique',
-                    onTap: () {
-                      Navigator.pop(context);
-                      _showStockOperation(transfer: false);
-                    },
+                    onTap: !canOperate
+                        ? null
+                        : () {
+                            Navigator.pop(context);
+                            _showStockOperation(transfer: false);
+                          },
                   ),
                 SizedBox(height: 2.h),
               ],
@@ -646,11 +692,17 @@ class _InventoryManagementState extends State<InventoryManagement>
             onLocationChanged: (location) {
               setState(() {
                 _warehouseId = location;
-                _stockAvailability =
-                    location.isEmpty ? null : StockSessions.isOpen(location);
               });
             },
           ),
+
+          if (RoleService.instance.currentRole == UserRole.warehouseStaff)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Text(
+                  'Dépôts et cuisines selon vos affectations. Si une cuisine manque, demandez son rattachement à un administrateur.',
+                  style: theme.textTheme.bodySmall),
+            ),
 
           // Segmented Control (Tab Bar)
           Container(

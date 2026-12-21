@@ -566,6 +566,7 @@ class _PriceDialogState extends State<_PriceDialog> {
               ),
             if (_product != null) ...[
               Text(_product!['name'] as String),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: ValueKey(_product!['id']),
                 initialValue: _unit,

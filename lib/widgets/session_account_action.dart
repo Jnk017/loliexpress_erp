@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/auth_service.dart';
+import '../presentation/settings_configuration/settings_configuration.dart';
 import '../services/role_service.dart';
 
 class SessionAccountAction extends StatelessWidget {
@@ -90,6 +91,11 @@ class SessionAccountAction extends StatelessWidget {
                   icon: const Icon(Icons.history_outlined),
                   label: const Text('Journal des opérations'),
                 ),
+              TextButton.icon(
+                onPressed: () => Navigator.of(sheet).pop('personal-settings'),
+                icon: const Icon(Icons.settings_outlined),
+                label: const Text('Réglages personnels'),
+              ),
               OutlinedButton.icon(
                 onPressed: () => Navigator.of(sheet).pop('logout'),
                 icon: const Icon(Icons.logout),
@@ -99,6 +105,14 @@ class SessionAccountAction extends StatelessWidget {
       ))),
     );
     if (action == null || !context.mounted) return;
+    if (action == 'personal-settings') {
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute(
+            builder: (_) =>
+                const SettingsConfigurationScreen(personalOnly: true)),
+      );
+      return;
+    }
     if (action != 'logout') {
       Navigator.of(context, rootNavigator: true).pushNamed(action);
       return;

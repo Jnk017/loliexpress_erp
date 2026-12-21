@@ -28,6 +28,8 @@ void main() {
         if (endpoint == 'daily_control_has_role') {
           final parameters = jsonDecode(request.body) as Map;
           data = (parameters['p_roles'] as List).any(activeRoles.contains);
+        } else if (endpoint == 'assigned_warehouse') {
+          data = 'site-test';
         } else if (endpoint == 'expenses') {
           data = [
             {'id': 'expense-1', 'category': 'personnel'},
@@ -79,7 +81,11 @@ void main() {
     ),
     'cashier': (
       permissions: {'finance.expenses.pay_site_cash'},
-      queues: {'Paiements du personnel · à décaisser'}
+      queues: {
+        'Paiements du personnel · à décaisser',
+        'Remises cash COD',
+        'Transferts inter-sites · à recevoir'
+      }
     ),
   };
 
@@ -95,8 +101,9 @@ void main() {
         home: Scaffold(body: ApprovalsWorkspaceCard()),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('Approbations'), findsOneWidget);
-      await tester.tap(find.text('Approbations'));
+      final title = entry.key == 'cashier' ? 'À traiter' : 'Approbations';
+      expect(find.text(title), findsOneWidget);
+      await tester.tap(find.text(title));
       await tester.pumpAndSettle();
 
       final titles = tester
@@ -106,7 +113,7 @@ void main() {
       expect(titles, entry.value.queues);
       expect(find.byType(Chip), findsNWidgets(entry.value.queues.length));
       if (entry.key == 'cashier') {
-        expect(find.widgetWithText(Chip, '1'), findsOneWidget);
+        expect(find.widgetWithText(Chip, '1'), findsNWidgets(3));
       }
     });
   }
