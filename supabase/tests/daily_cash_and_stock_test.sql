@@ -176,6 +176,7 @@ BEGIN
  IF (SELECT quantity FROM public.inventory_stock WHERE product_id=product AND warehouse_id=site_a)<>8
    OR (SELECT count(*) FROM public.expenses WHERE requested_by=keeper AND amount=200)<>1
    OR (public.get_daily_control_z(st)->'lines'->0->>'closing_quantity')::integer<>8
+   OR (public.get_daily_control_z(st)->'lines'->0->>'opening_variance_value_cdf')::numeric IS DISTINCT FROM 0::numeric
    OR (public.get_daily_control_z(st)->'lines'->0->>'variance_value_cdf')::numeric IS DISTINCT FROM -200::numeric
  THEN RAISE EXCEPTION 'Clôture du stock ou résultat Z incohérent'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',keeper,'role','authenticated')::text,true);

@@ -105,7 +105,10 @@ void main() {
         {
           'product_name': 'Eau',
           'unit': 'pièce',
+          'opening_theoretical': 11,
           'opening_quantity': 10,
+          'opening_variance': -1,
+          'opening_variance_value_cdf': -100,
           'stock_in': 3,
           'stock_out': 2,
           'adjustments': 0,

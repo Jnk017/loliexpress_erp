@@ -96,11 +96,15 @@ BEGIN
      SELECT coalesce(jsonb_agg(to_jsonb(l)-'closing_unit_cost_cdf'-'opening_unit_cost_cdf'||jsonb_build_object(
        'product_name',p.name,'unit',p.unit_of_measure,'stock_in',coalesce(x.quantity_in,0),
        'stock_out',coalesce(x.quantity_out,0),'adjustments',coalesce(x.adjustment,0),
-       'missing_quantity',greatest(-l.variance,0))
+       'missing_quantity',greatest(-l.variance,0),
+       'opening_variance',l.opening_quantity-l.opening_theoretical)
        || CASE WHEN public.daily_control_has_role('admin','manager','comptable')
            OR (public.daily_control_has_role('warehouse_staff') AND s.initiated_by=auth.uid()
                AND public.can_access_warehouse(s.warehouse_id)) THEN
-         jsonb_build_object('variance_value_cdf',
+         jsonb_build_object('opening_variance_value_cdf',
+           CASE WHEN l.opening_quantity=l.opening_theoretical THEN 0
+             ELSE round((l.opening_quantity-l.opening_theoretical)*l.opening_unit_cost_cdf,2) END,
+           'variance_value_cdf',
            CASE WHEN l.variance=0 THEN 0 ELSE round(l.variance*l.closing_unit_cost_cdf,2) END)
          ELSE '{}'::jsonb END
       ORDER BY p.name,p.id),'[]')

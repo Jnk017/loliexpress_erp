@@ -28,14 +28,18 @@ Future<Uint8List> buildDailyZ(Map report, {required bool cash}) async {
       : [
           ('Produit', 'product_name'),
           ('Unité', 'unit'),
-          ('Ouverture', 'opening_quantity'),
+          ('Théorique ouverture', 'opening_theoretical'),
+          ('Compté ouverture', 'opening_quantity'),
+          ('Écart ouverture', 'opening_variance'),
+          if (valuesVisible)
+            ('Écart ouverture CDF', 'opening_variance_value_cdf'),
           ('Entrées', 'stock_in'),
           ('Sorties', 'stock_out'),
           ('Ajust.', 'adjustments'),
-          ('Théorique', 'closing_theoretical'),
-          ('Compté', 'closing_quantity'),
-          ('Écart', 'variance'),
-          if (valuesVisible) ('Écart CDF', 'variance_value_cdf'),
+          ('Théorique clôture', 'closing_theoretical'),
+          ('Compté clôture', 'closing_quantity'),
+          ('Écart clôture', 'variance'),
+          if (valuesVisible) ('Écart clôture CDF', 'variance_value_cdf'),
         ];
   final doc = pdf.Document(
       theme: pdf.ThemeData.withFont(
