@@ -5,28 +5,44 @@ import '../presentation/cash_sessions/cash_sessions.dart';
 import '../presentation/cod_cash/cod_cash.dart';
 import '../presentation/customer_management/widgets/customer_pricing.dart';
 import '../presentation/stock_sessions/stock_sessions.dart';
+import '../presentation/expenses/expenses_screen.dart';
+import '../services/expense_service.dart';
 import '../presentation/vault_transfers/inter_site_transfers.dart';
 import '../presentation/vault_transfers/vault_transfers.dart';
 import '../services/role_service.dart';
 import 'forex_review.dart';
 import 'workspace_action_card.dart';
 
-class ApprovalsWorkspaceCard extends StatelessWidget {
+class ApprovalsWorkspaceCard extends StatefulWidget {
   const ApprovalsWorkspaceCard({super.key});
+
+  @override
+  State<ApprovalsWorkspaceCard> createState() => _ApprovalsWorkspaceCardState();
+}
+
+class _ApprovalsWorkspaceCardState extends State<ApprovalsWorkspaceCard> {
+  late final _decisionRoles = Future.wait(
+      ['comptable', 'manager', 'admin'].map(VaultTransfers.hasRole));
 
   @override
   Widget build(BuildContext context) {
     final roles = RoleService.instance;
-    if (!roles.hasPermission('finance.reports') &&
-        !roles.hasPermission('security.admin')) {
-      return const SizedBox.shrink();
-    }
-    return WorkspaceActionCard(
-      label: 'Approbations',
-      icon: const Icon(Icons.fact_check_outlined),
-      onPressed: () => Navigator.of(context).push<void>(
-        MaterialPageRoute(builder: (_) => const ApprovalsHub()),
-      ),
+    return FutureBuilder<List<bool>>(
+      future: _decisionRoles,
+      builder: (context, snapshot) {
+        if (!roles.canApproveExpenses &&
+            !roles.hasPermission('finance.expenses.pay_site_cash') &&
+            snapshot.data?.any((matches) => matches) != true) {
+          return const SizedBox.shrink();
+        }
+        return WorkspaceActionCard(
+          label: 'Approbations',
+          icon: const Icon(Icons.fact_check_outlined),
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => const ApprovalsHub()),
+          ),
+        );
+      },
     );
   }
 }
@@ -53,7 +69,25 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
         ['comptable', 'manager', 'admin'].map(VaultTransfers.hasRole));
     final accountant = values[0];
     final manager = values[1] || values[2];
+    final roles = RoleService.instance;
     final actions = <_Queue>[
+      if (roles.canApproveExpenses)
+        (
+          label: 'Demandes de dépense',
+          screen: const ExpensesScreen(queue: ExpenseQueue.approval),
+          load: ExpenseService.instance.getPendingApprovals
+        ),
+      if (await VaultTransfers.hasRole('cashier') &&
+          roles.hasPermission('finance.expenses.pay_site_cash'))
+        (
+          label: 'Paiements du personnel · à décaisser',
+          screen: const ExpensesScreen(queue: ExpenseQueue.personnelPayment),
+          load: () async => (await ExpenseService.instance.getPendingPayments())
+              .where((expense) =>
+                  expense['category']?.toString().trim().toLowerCase() ==
+                  'personnel')
+              .toList()
+        ),
       if (accountant) ...[
         (
           label: 'Caisse · ouverture et clôture',

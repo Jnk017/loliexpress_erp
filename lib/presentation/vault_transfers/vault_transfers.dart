@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/workspace_action_card.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/request_id.dart';
@@ -54,7 +55,11 @@ class _VaultTransfersState extends State<VaultTransfers> {
   }
 
   Future<List<Map<String, dynamic>>> _pending(String table) async {
-    var query = _db.from(table).select().eq('status', 'pending_approval');
+    final relations = table == 'daily_cash_transfers'
+        ? 'drawer:cash_registers!daily_cash_transfers_source_id_fkey(name),bank:bank_accounts(name),requester:user_profiles!daily_cash_transfers_initiated_by_fkey(full_name)'
+        : 'drawer:cash_registers(name),bank:bank_accounts(name),requester:user_profiles!central_vault_outflows_initiated_by_fkey(full_name)';
+    var query =
+        _db.from(table).select('*,$relations').eq('status', 'pending_approval');
     if (table == 'daily_cash_transfers') {
       query = query.inFilter('kind', ['coffre', 'banque']);
     }
@@ -254,12 +259,26 @@ class _VaultQueueState extends State<_VaultQueue> {
                   title: Text(CashCountGrid.money(
                       row['amount'] as num, row['currency'] as String)),
                   subtitle: Text([
-                    row['destination_type'] ?? row['kind'],
-                    row['deposit_reference'],
+                    if (widget.outgoing)
+                      'Du coffre central'
+                    else
+                      'De ${(row['drawer'] as Map?)?['name'] ?? 'la caisse du site'}',
+                    if (widget.outgoing)
+                      'Vers ${(row['drawer'] as Map?)?['name'] ?? (row['bank'] as Map?)?['name'] ?? row['destination_type']}'
+                    else
+                      'Vers ${(row['bank'] as Map?)?['name'] ?? row['kind']}',
+                    if (row['deposit_reference'] case final String reference)
+                      'Bordereau · $reference',
+                    'Billetage · ${CashCountGrid.summary(row['cash_notes'])}',
+                    if ((row['requester'] as Map?)?['full_name']
+                        case final String name)
+                      'Demandeur · $name',
+                    if (row['created_at'] case final String date)
+                      'Soumis le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}',
                     row['motive'],
                     if (row['approval_requires_admin'] == true)
                       'Validation Super Admin requise',
-                  ].whereType<String>().join(' · ')),
+                  ].whereType<String>().join('\n')),
                   trailing: _canDecide(row)
                       ? Wrap(children: [
                           IconButton(
@@ -576,10 +595,10 @@ class _VaultAccessButtonState extends State<VaultAccessButton> {
         builder: (context, snapshot) {
           if (snapshot.data != true) return const SizedBox.shrink();
           return widget.labeled
-              ? OutlinedButton.icon(
+              ? WorkspaceActionCard(
                   onPressed: _open,
                   icon: const Icon(Icons.account_balance_outlined),
-                  label: const Text('Transferts coffre et banque'),
+                  label: 'Transferts coffre et banque',
                 )
               : IconButton(
                   tooltip: 'Coffre et banque',

@@ -54,7 +54,8 @@ class _CashSessionsState extends State<CashSessions> {
     final site = widget.review ? null : await CashSessions.assignedSite();
     if (!widget.review && site == null) return (null, <Map<String, dynamic>>[]);
     var query = _db.from('daily_control_sessions').select(
-        'id,warehouse_id,session_date,status,rejection_reason,opening_variance_reason,variance_reason');
+          'id,cash_register_id,warehouse_id,session_date,status,rejection_reason,opening_variance_reason,variance_reason,initiated_by,created_at,opened_at,warehouse_locations(name),cash_registers(name,currency),user_profiles!daily_control_sessions_initiated_by_fkey(full_name)',
+        );
     query = query.eq('kind', 'cash');
     if (widget.review) {
       query = query.inFilter('status', [
@@ -74,11 +75,17 @@ class _CashSessionsState extends State<CashSessions> {
     });
   }
 
-  Future<void> _count(String site, [String? sessionId]) async {
+  Future<void> _count(
+    String site, [
+    String? sessionId,
+    bool individual = false,
+  ]) async {
     setState(() => _busy = true);
     try {
-      final rows =
-          await _db.rpc('list_operational_site_cash', params: {'p_site': site});
+      final rows = await _db.rpc(
+        'list_site_cash_register_sessions',
+        params: {'p_site': site},
+      );
       final registers = List<Map<String, dynamic>>.from(rows as List);
       if (sessionId != null) {
         final lines = await _db
@@ -91,30 +98,65 @@ class _CashSessionsState extends State<CashSessions> {
           throw StateError('Une caisse de cette session est indisponible.');
         }
       }
+      if (sessionId == null) {
+        registers.removeWhere((register) => register['session_status'] != null);
+      }
       if (!mounted) return;
       if (registers.isEmpty) {
         await showDialog<void>(
           context: context,
           builder: (dialog) => AlertDialog(
-            title: const Text('Aucune caisse configurée pour ce site'),
-            content: const Text(
-                'Demandez à l’Admin de créer une caisse CDF ou USD dans Trésorerie et de la rattacher à votre site. Actualisez ensuite les sessions.'),
+            title: Text(
+              rows.isEmpty
+                  ? 'Aucune caisse configurée pour ce site'
+                  : 'Aucune caisse disponible à l’ouverture',
+            ),
+            content: Text(
+              rows.isEmpty
+                  ? 'Demandez à l’Admin de créer une caisse CDF ou USD dans Trésorerie et de la rattacher à votre site.'
+                  : 'Consultez l’état des caisses dans l’historique des sessions.',
+            ),
             actions: [
               FilledButton(
-                  onPressed: () => Navigator.pop(dialog),
-                  child: const Text('Compris')),
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('Compris'),
+              ),
             ],
           ),
         );
         return;
       }
-      final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder: (_) => _CashCount(
-          site: site,
-          sessionId: sessionId,
-          registers: registers,
+      final selected = sessionId != null
+          ? null
+          : await showModalBottomSheet<Map<String, dynamic>>(
+              context: context,
+              useSafeArea: true,
+              builder: (sheet) => ListView(
+                shrinkWrap: true,
+                children: [
+                  const ListTile(title: Text('Choisir une caisse du site')),
+                  for (final row in registers)
+                    ListTile(
+                      leading: const Icon(Icons.point_of_sale_outlined),
+                      title: Text(row['name'] as String),
+                      subtitle: Text(row['currency'] as String),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.pop(sheet, row),
+                    ),
+                ],
+              ),
+            );
+      if (!mounted || (sessionId == null && selected == null)) return;
+      final saved = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => _CashCount(
+            site: site,
+            sessionId: sessionId,
+            registers: selected == null ? registers : [selected],
+            individual: sessionId == null || individual,
+          ),
         ),
-      ));
+      );
       if (mounted && saved == true) _refresh();
     } catch (_) {
       if (mounted) _message('Impossible de charger les caisses du site.');
@@ -124,9 +166,9 @@ class _CashSessionsState extends State<CashSessions> {
   }
 
   Future<void> _review(Map<String, dynamic> session) async {
-    final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => _CashReview(session: session),
-    ));
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => _CashReview(session: session)),
+    );
     if (mounted && changed == true) _refresh();
   }
 
@@ -149,8 +191,9 @@ class _CashSessionsState extends State<CashSessions> {
     }
   }
 
-  void _message(String message) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(message)));
+  void _message(String message) => ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
 
   String _status(String status) => switch (status) {
         'pending_opening_approval' => 'Ouverture à approuver',
@@ -183,18 +226,13 @@ class _CashSessionsState extends State<CashSessions> {
               }
               if (snapshot.hasError) {
                 return Center(
-                    child: TextButton(
-                  onPressed: _refresh,
-                  child: const Text('Sessions indisponibles. Réessayer'),
-                ));
+                  child: TextButton(
+                    onPressed: _refresh,
+                    child: const Text('Sessions indisponibles. Réessayer'),
+                  ),
+                );
               }
               final (site, rows) = snapshot.data!;
-              final today = CashSessions.kinshasaDay(DateTime.now());
-              final canOpen = site != null &&
-                  !rows.any((row) =>
-                      row['status'] != 'rejected' &&
-                      (row['status'] != 'closed' ||
-                          row['session_date'] == today));
               return ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
@@ -204,24 +242,27 @@ class _CashSessionsState extends State<CashSessions> {
                     OutlinedButton(
                       onPressed: () => Navigator.of(context).push<void>(
                         MaterialPageRoute(
-                            builder: (_) => const InterSiteTransfers()),
+                          builder: (_) => const InterSiteTransfers(),
+                        ),
                       ),
                       child: const Text('Transferts inter-sites'),
                     ),
                   OutlinedButton(
-                    onPressed: () =>
-                        Navigator.of(context).push<void>(MaterialPageRoute(
-                      builder: (_) => CodCash(
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => CodCash(
                           mode: widget.review
                               ? CodCashMode.accountant
-                              : CodCashMode.cashier),
-                    )),
-                    child: Text(widget.review
-                        ? 'Approbations COD'
-                        : 'Remises cash COD'),
+                              : CodCashMode.cashier,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      widget.review ? 'Approbations COD' : 'Remises cash COD',
+                    ),
                   ),
                   const VaultAccessButton(labeled: true),
-                  if (canOpen)
+                  if (site != null)
                     FilledButton.icon(
                       onPressed: _busy ? null : () => _count(site),
                       icon: const Icon(Icons.lock_open_outlined),
@@ -233,19 +274,24 @@ class _CashSessionsState extends State<CashSessions> {
                     Card(
                       child: ListTile(
                         title: Text(_status(row['status'] as String)),
-                        subtitle: Text([
-                          row['session_date'],
-                          if (row['rejection_reason'] != null)
-                            row['rejection_reason'],
-                        ].join(' · ')),
+                        subtitle: Text(
+                          [
+                            row['session_date'],
+                            if (row['rejection_reason'] != null)
+                              row['rejection_reason'],
+                          ].whereType<String>().join(' · '),
+                        ),
                         trailing: widget.review
                             ? const Icon(Icons.chevron_right)
                             : row['status'] == 'open' && site != null
                                 ? TextButton(
                                     onPressed: _busy
                                         ? null
-                                        : () =>
-                                            _count(site, row['id'] as String),
+                                        : () => _count(
+                                              site,
+                                              row['id'] as String,
+                                              row['cash_register_id'] != null,
+                                            ),
                                     child: const Text('Clôturer la caisse'),
                                   )
                                 : row['status'] == 'closed'
@@ -271,11 +317,16 @@ class _CashSessionsState extends State<CashSessions> {
 }
 
 class _CashCount extends StatefulWidget {
-  const _CashCount(
-      {required this.site, required this.registers, this.sessionId});
+  const _CashCount({
+    required this.site,
+    required this.registers,
+    required this.individual,
+    this.sessionId,
+  });
   final String site;
   final List<Map<String, dynamic>> registers;
   final String? sessionId;
+  final bool individual;
 
   @override
   State<_CashCount> createState() => _CashCountState();
@@ -288,6 +339,23 @@ class _CashCountState extends State<_CashCount> {
       register['id'] as String: <int, int>{},
   };
   final _confirmed = <String>{};
+  final _empty = <String>{};
+  final _comment = TextEditingController();
+  String? _responsible;
+  bool get _opening => widget.sessionId == null;
+  bool get _hasDifference => widget.registers.any(
+        (row) =>
+            CashCountGrid.total(_counts[row['id']]!) !=
+            ((row['theoretical'] as num? ?? 0) * 100).round(),
+      );
+  late final _responsibles = _siteCashResponsibles(widget.site);
+
+  @override
+  void dispose() {
+    _comment.dispose();
+    super.dispose();
+  }
+
   String? _reason;
   String? _error;
   bool _busy = false;
@@ -302,13 +370,20 @@ class _CashCountState extends State<_CashCount> {
       await Supabase.instance.client.rpc(
         opening
             ? 'submit_daily_control_opening'
-            : 'submit_daily_control_closing',
+            : widget.individual
+                ? 'submit_cash_register_closing'
+                : 'submit_daily_control_closing',
         params: {
           'p_id': _requestId,
           if (opening) ...{'p_kind': 'cash', 'p_site': widget.site},
-          'p_counts': _counts
-              .map((id, notes) => MapEntry(id, CashCountGrid.payload(notes))),
-          'p_reason': _reason,
+          'p_counts': _counts.map(
+            (id, notes) => MapEntry(id, CashCountGrid.payload(notes)),
+          ),
+          if (!opening && _hasDifference) 'p_reason': _reason,
+          if (!opening && widget.individual && _hasDifference) ...{
+            'p_responsible': _responsible,
+            'p_comment': _comment.text,
+          },
         },
       );
       if (mounted) Navigator.pop(context, true);
@@ -347,24 +422,55 @@ class _CashCountState extends State<_CashCount> {
           padding: const EdgeInsets.all(16),
           children: [
             for (final row in widget.registers) ...[
-              Text(row['name'] as String,
-                  style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                row['name'] as String,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
               CashCountGrid(
                 key: ValueKey(row['id']),
                 title: row['name'] as String,
                 currency: row['currency'] as String,
                 counts: _counts[row['id']]!,
-                enabled: !_busy,
+                enabled: !_busy && !_empty.contains(row['id']),
+                referenceCounts: _referenceNotes(row['reference_notes']),
                 onChanged: (note, count) => setState(() {
                   _counts[row['id']]![note] = count;
                   _confirmed.remove(row['id']);
                 }),
               ),
+              Text(
+                'Théorique · ${CashCountGrid.money(row['theoretical'] as num? ?? 0, row['currency'] as String)}',
+              ),
+              Text(
+                'Réel · ${CashCountGrid.money(CashCountGrid.total(_counts[row['id']]!) / 100, row['currency'] as String)}',
+              ),
+              Text(
+                'Écart · ${CashCountGrid.money(CashCountGrid.total(_counts[row['id']]!) / 100 - (row['theoretical'] as num? ?? 0), row['currency'] as String)}',
+              ),
               CheckboxListTile(
-                title: const Text(
-                    'Comptage vérifié, y compris si la caisse est vide'),
+                title: const Text('Caisse vide'),
+                value: _empty.contains(row['id']),
+                onChanged:
+                    _busy || CashCountGrid.total(_counts[row['id']]!) != 0
+                        ? null
+                        : (checked) => setState(() {
+                              final id = row['id'] as String;
+                              _confirmed.remove(id);
+                              if (checked == true) {
+                                _empty.add(id);
+                              } else {
+                                _empty.remove(id);
+                              }
+                            }),
+              ),
+              CheckboxListTile(
+                title: const Text('Comptage vérifié'),
                 value: _confirmed.contains(row['id']),
-                onChanged: _busy
+                onChanged: _busy ||
+                        !_empty.contains(row['id']) &&
+                            !(CashCountGrid.denominations[row['currency']] ??
+                                    const <int>[])
+                                .every(_counts[row['id']]!.containsKey)
                     ? null
                     : (checked) => setState(() {
                           final id = row['id'] as String;
@@ -377,30 +483,36 @@ class _CashCountState extends State<_CashCount> {
               ),
               const Divider(),
             ],
-            DropdownButtonFormField<String>(
-              decoration:
-                  const InputDecoration(labelText: 'Motif en cas d’écart'),
-              initialValue: _reason,
-              items: const [
-                DropdownMenuItem(value: 'casse', child: Text('Casse')),
-                DropdownMenuItem(
-                    value: 'erreur_saisie', child: Text('Erreur de saisie')),
-                DropdownMenuItem(value: 'vol', child: Text('Vol')),
-                DropdownMenuItem(value: 'autre', child: Text('Autre')),
+            if (!_opening && _hasDifference) ...[
+              _cashMotive(_reason, (value) => setState(() => _reason = value)),
+              if (widget.individual) ...[
+                _responsibleField(
+                  _responsibles,
+                  _responsible,
+                  (value) => setState(() => _responsible = value),
+                ),
+                TextField(
+                  controller: _comment,
+                  decoration: const InputDecoration(labelText: 'Commentaire'),
+                ),
               ],
-              onChanged:
-                  _busy ? null : (value) => setState(() => _reason = value),
-            ),
+            ],
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(_error!,
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error)),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: !_busy && _confirmed.length == _counts.length
+              onPressed: !_busy &&
+                      _confirmed.length == _counts.length &&
+                      (_opening ||
+                          !_hasDifference ||
+                          (_reason != null &&
+                              (!widget.individual || _responsible != null)))
                   ? _submit
                   : null,
               child: Text(_busy ? 'Envoi…' : 'Soumettre au Comptable'),
@@ -411,6 +523,67 @@ class _CashCountState extends State<_CashCount> {
     );
   }
 }
+
+Map<int, int>? _referenceNotes(Object? input) {
+  if (input is! List) return null;
+  return {
+    for (final row in input.whereType<Map>())
+      ((row['denomination'] as num) * 100).round():
+          (row['quantity'] as num).toInt(),
+  };
+}
+
+Future<List<Map<String, dynamic>>> _siteCashResponsibles(String site) async =>
+    List<Map<String, dynamic>>.from(
+      await Supabase.instance.client.rpc(
+        'list_cash_variance_responsibles',
+        params: {'p_site': site},
+      ) as List,
+    );
+
+Widget _responsibleField(
+  Future<List<Map<String, dynamic>>> people,
+  String? selected,
+  ValueChanged<String?> onChanged,
+) =>
+    FutureBuilder<List<Map<String, dynamic>>>(
+      future: people,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Text('Utilisateurs du site indisponibles.');
+        }
+        if (!snapshot.hasData) return const LinearProgressIndicator();
+        return DropdownButtonFormField<String>(
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Responsable du site'),
+          initialValue: selected,
+          items: [
+            for (final person in snapshot.data!)
+              DropdownMenuItem(
+                value: person['id'] as String,
+                child: Text(person['full_name'] as String),
+              ),
+          ],
+          onChanged: onChanged,
+        );
+      },
+    );
+
+Widget _cashMotive(String? selected, ValueChanged<String?> onChanged) =>
+    DropdownButtonFormField<String>(
+      decoration: const InputDecoration(labelText: 'Motif de l’écart'),
+      initialValue: selected,
+      items: const [
+        DropdownMenuItem(value: 'casse', child: Text('Casse')),
+        DropdownMenuItem(
+          value: 'erreur_saisie',
+          child: Text('Erreur de saisie'),
+        ),
+        DropdownMenuItem(value: 'vol', child: Text('Vol')),
+        DropdownMenuItem(value: 'autre', child: Text('Autre')),
+      ],
+      onChanged: onChanged,
+    );
 
 class _CashReview extends StatefulWidget {
   const _CashReview({required this.session});
@@ -424,34 +597,74 @@ class _CashReviewState extends State<_CashReview> {
   late final _lines = Supabase.instance.client
       .from('daily_control_cash_lines')
       .select(
-          'currency,opening_amount,opening_theoretical,theoretical_amount,closing_amount,variance')
+        'currency,opening_amount,opening_theoretical,opening_notes,theoretical_amount,closing_amount,closing_notes,variance,cash_registers(name)',
+      )
       .eq('session_id', widget.session['id'] as String);
   bool _busy = false;
   bool get _opening => widget.session['status'] == 'pending_opening_approval';
 
-  Future<void> _decide(bool approve) async {
+  Future<void> _decide(bool approve, {bool difference = false}) async {
+    String? motive;
+    String? responsible;
+    String comment = '';
+    final requiresDetails = approve &&
+        _opening &&
+        difference &&
+        widget.session['cash_register_id'] != null;
+    final people = requiresDetails
+        ? _siteCashResponsibles(widget.session['warehouse_id'] as String)
+        : null;
     String reason = '';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text(
-              approve ? 'Confirmer l’approbation ?' : 'Rejeter la demande'),
-          content: approve
-              ? const Text('Les écarts déclarés seront comptabilisés.')
-              : TextField(
-                  autofocus: true,
-                  decoration:
-                      const InputDecoration(labelText: 'Motif obligatoire'),
-                  onChanged: (value) =>
-                      setDialogState(() => reason = value.trim()),
-                ),
+            approve ? 'Confirmer l’approbation ?' : 'Rejeter la demande',
+          ),
+          content: requiresDetails
+              ? SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _cashMotive(
+                        motive,
+                        (value) => setDialogState(() => motive = value),
+                      ),
+                      _responsibleField(
+                        people!,
+                        responsible,
+                        (value) => setDialogState(() => responsible = value),
+                      ),
+                      TextField(
+                        decoration: const InputDecoration(
+                          labelText: 'Commentaire',
+                        ),
+                        onChanged: (value) => comment = value,
+                      ),
+                    ],
+                  ),
+                )
+              : approve
+                  ? const Text('Les écarts déclarés seront comptabilisés.')
+                  : TextField(
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Motif obligatoire',
+                      ),
+                      onChanged: (value) =>
+                          setDialogState(() => reason = value.trim()),
+                    ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(dialog, false),
-                child: const Text('Annuler')),
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Annuler'),
+            ),
             FilledButton(
-              onPressed: approve || reason.isNotEmpty
+              onPressed: (approve &&
+                          (!requiresDetails ||
+                              motive != null && responsible != null)) ||
+                      (!approve && reason.isNotEmpty)
                   ? () => Navigator.pop(dialog, true)
                   : null,
               child: const Text('Confirmer'),
@@ -465,12 +678,17 @@ class _CashReviewState extends State<_CashReview> {
     try {
       await Supabase.instance.client.rpc(
         _opening
-            ? 'review_daily_control_opening'
+            ? 'review_cash_register_opening'
             : 'review_daily_control_closing',
         params: {
           'p_id': widget.session['id'],
           'p_approve': approve,
           if (!approve) (_opening ? 'p_rejection' : 'p_reason'): reason,
+          if (requiresDetails) ...{
+            'p_motive': motive,
+            'p_responsible': responsible,
+            'p_comment': comment,
+          },
         },
       );
       if (mounted) Navigator.pop(context, true);
@@ -479,8 +697,10 @@ class _CashReviewState extends State<_CashReview> {
         setState(() => _busy = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text(
-                  'Décision impossible. Vérifiez vos droits ou actualisez la file.')),
+            content: Text(
+              'Décision impossible. Vérifiez vos droits ou actualisez la file.',
+            ),
+          ),
         );
       }
     }
@@ -489,8 +709,9 @@ class _CashReviewState extends State<_CashReview> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-            title: Text(
-                _opening ? 'Approuver l’ouverture' : 'Approuver la clôture')),
+          title:
+              Text(_opening ? 'Approuver l’ouverture' : 'Approuver la clôture'),
+        ),
         body: SafeArea(
           child: FutureBuilder<List<Map<String, dynamic>>>(
             future: _lines,
@@ -505,7 +726,14 @@ class _CashReviewState extends State<_CashReview> {
                 padding: const EdgeInsets.all(16),
                 children: [
                   Text('Session du ${widget.session['session_date']}'),
-                  Text('Site · ${widget.session['warehouse_id']}'),
+                  Text(
+                      'Site · ${(widget.session['warehouse_locations'] as Map?)?['name'] ?? 'Site de la session'}'),
+                  if ((widget.session['user_profiles'] as Map?)?['full_name']
+                      case final String author)
+                    Text('Demandeur · $author'),
+                  if (widget.session['created_at'] case final String date)
+                    Text(
+                        'Soumise le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}'),
                   if (widget.session[_opening
                           ? 'opening_variance_reason'
                           : 'variance_reason']
@@ -521,19 +749,37 @@ class _CashReviewState extends State<_CashReview> {
                           case final num actual)
                         ListTile(
                           title: Text(
-                              'Compté · ${CashCountGrid.money(actual, row['currency'] as String)}'),
+                            '${(row['cash_registers'] as Map?)?['name'] ?? 'Caisse'} · ${row['currency']}',
+                          ),
                           subtitle: Text(
-                              'Théorique · ${CashCountGrid.money(expected, row['currency'] as String)}\n'
-                              'Écart · ${CashCountGrid.money(actual - expected, row['currency'] as String)}'),
+                            'Théorique · ${CashCountGrid.money(expected, row['currency'] as String)}\n'
+                            'Compté · ${CashCountGrid.money(actual, row['currency'] as String)}\n'
+                            'Écart · ${CashCountGrid.money(actual - expected, row['currency'] as String)}\n'
+                            'Billetage · ${CashCountGrid.summary(row[_opening ? 'opening_notes' : 'closing_notes'])}',
+                          ),
                         ),
-                  Wrap(spacing: 12, children: [
-                    OutlinedButton(
+                  Wrap(
+                    spacing: 12,
+                    children: [
+                      OutlinedButton(
                         onPressed: _busy ? null : () => _decide(false),
-                        child: const Text('Rejeter')),
-                    FilledButton(
-                        onPressed: _busy ? null : () => _decide(true),
-                        child: const Text('Approuver')),
-                  ]),
+                        child: const Text('Rejeter'),
+                      ),
+                      FilledButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _decide(
+                                  true,
+                                  difference: snapshot.data!.any(
+                                    (row) =>
+                                        row['opening_theoretical'] !=
+                                        row['opening_amount'],
+                                  ),
+                                ),
+                        child: const Text('Approuver'),
+                      ),
+                    ],
+                  ),
                 ],
               );
             },

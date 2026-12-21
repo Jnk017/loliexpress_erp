@@ -11,8 +11,12 @@ import '../../services/personnel_service.dart';
 import '../personnel/personnel_screen.dart';
 import '../../services/currency_service.dart';
 
+enum ExpenseQueue { approval, personnelPayment }
+
 class ExpensesScreen extends StatefulWidget {
-  const ExpensesScreen({super.key});
+  const ExpensesScreen({super.key, this.queue});
+
+  final ExpenseQueue? queue;
 
   @override
   State<ExpensesScreen> createState() => _ExpensesScreenState();
@@ -35,7 +39,14 @@ class _ExpensesScreenState extends State<ExpensesScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _getTabCount(), vsync: this);
+    final initialIndex = switch (widget.queue) {
+      ExpenseQueue.approval when _roleService.canApproveExpenses => 1,
+      ExpenseQueue.personnelPayment when _roleService.canPayExpenses =>
+        _roleService.canApproveExpenses ? 2 : 1,
+      _ => 0,
+    };
+    _tabController = TabController(
+        length: _getTabCount(), initialIndex: initialIndex, vsync: this);
     _loadData();
   }
 
@@ -75,6 +86,9 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       }
       if (_roleService.canPayExpenses) {
         _pendingPayments = await _expenseService.getPendingPayments();
+        if (widget.queue == ExpenseQueue.personnelPayment) {
+          _pendingPayments = _pendingPayments.where(_requiresCashier).toList();
+        }
       }
       _history = await _expenseService.getExpenses(terminal: true);
       final personnel = {
