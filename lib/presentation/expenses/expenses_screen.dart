@@ -46,7 +46,10 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       _ => 0,
     };
     _tabController = TabController(
-        length: _getTabCount(), initialIndex: initialIndex, vsync: this);
+      length: _getTabCount(),
+      initialIndex: initialIndex,
+      vsync: this,
+    );
     _loadData();
   }
 
@@ -96,13 +99,14 @@ class _ExpensesScreenState extends State<ExpensesScreen>
           ..._myExpenses,
           ..._pendingApprovals,
           ..._pendingPayments,
-          ..._history
+          ..._history,
         ])
           if (_requiresCashier(expense)) expense['id'] as String,
       }.toList();
       try {
-        _beneficiaries =
-            await _expenseService.personnelBeneficiaries(personnel);
+        _beneficiaries = await _expenseService.personnelBeneficiaries(
+          personnel,
+        );
       } catch (_) {
         _beneficiaries = {};
       }
@@ -110,9 +114,11 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content:
-                  const Text('Impossible de terminer l’opération. Réessayez.'),
-              backgroundColor: Colors.red),
+            content: const Text(
+              'Impossible de terminer l’opération. Réessayez.',
+            ),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -131,8 +137,10 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       appBar: AppBar(
         title: const Text('Dépenses'),
         actions: [
-          if (const [UserRole.admin, UserRole.comptable]
-              .contains(_roleService.currentRole))
+          if (const [
+            UserRole.admin,
+            UserRole.comptable,
+          ].contains(_roleService.currentRole))
             IconButton(
               tooltip: 'Personnel',
               icon: const Icon(Icons.badge_outlined),
@@ -152,19 +160,16 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : TabBarView(
-              controller: _tabController,
-              children: _getTabViews(),
-            ),
+          : TabBarView(controller: _tabController, children: _getTabViews()),
       bottomNavigationBar: const CustomBottomBar(currentIndex: -1),
       floatingActionButton:
           !_roleService.hasPermission('finance.expenses.request')
-              ? null
-              : FloatingActionButton.extended(
-                  onPressed: _showCreateExpenseDialog,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Nouvelle dépense'),
-                ),
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _showCreateExpenseDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('Nouvelle dépense'),
+            ),
     );
   }
 
@@ -201,7 +206,11 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       onRefresh: _loadData,
       child: ListView.builder(
         padding: EdgeInsets.fromLTRB(
-            2.w, 2.w, 2.w, 88 + MediaQuery.paddingOf(context).bottom),
+          2.w,
+          2.w,
+          2.w,
+          88 + MediaQuery.paddingOf(context).bottom,
+        ),
         itemCount: expenses.length,
         itemBuilder: (context, index) =>
             _buildExpenseCard(expenses[index], type),
@@ -217,7 +226,8 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       if (detail == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('Aucune fiche RH liée à cette dépense.')),
+            content: Text('Aucune fiche RH liée à cette dépense.'),
+          ),
         );
         return;
       }
@@ -244,16 +254,18 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       );
       if (openProof != true) return;
       final url = await service.proofUrl(detail['proof_path'] as String);
-      if (!await launchUrl(Uri.parse(url),
-          mode: LaunchMode.externalApplication)) {
+      if (!await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      )) {
         throw StateError('Justificatif indisponible');
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content:
-                  Text('Le détail RH ou son justificatif est indisponible.')),
+            content: Text('Le détail RH ou son justificatif est indisponible.'),
+          ),
         );
       }
     }
@@ -302,13 +314,17 @@ class _ExpensesScreenState extends State<ExpensesScreen>
               children: [
                 Icon(Icons.category, size: 12.sp, color: Colors.grey[600]),
                 SizedBox(width: 1.w),
-                Text(category,
-                    style: TextStyle(fontSize: 10.sp, color: Colors.grey[600])),
+                Text(
+                  category,
+                  style: TextStyle(fontSize: 10.sp, color: Colors.grey[600]),
+                ),
               ],
             ),
             if (category == 'Personnel' &&
-                const [UserRole.admin, UserRole.comptable]
-                    .contains(_roleService.currentRole))
+                const [
+                  UserRole.admin,
+                  UserRole.comptable,
+                ].contains(_roleService.currentRole))
               TextButton.icon(
                 onPressed: () => _openPersonnelDetails(expense['id'] as String),
                 icon: const Icon(Icons.badge_outlined),
@@ -348,16 +364,19 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                   TextButton.icon(
                     onPressed: () => _showRejectDialog(expense['id']),
                     icon: const Icon(Icons.close, color: Colors.red),
-                    label: const Text('Rejeter',
-                        style: TextStyle(color: Colors.red)),
+                    label: const Text(
+                      'Rejeter',
+                      style: TextStyle(color: Colors.red),
+                    ),
                   ),
                   SizedBox(width: 2.w),
                   ElevatedButton.icon(
                     onPressed: () => _approveExpense(expense['id']),
                     icon: const Icon(Icons.check),
                     label: const Text('Approuver'),
-                    style:
-                        ElevatedButton.styleFrom(backgroundColor: Colors.green),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green,
+                    ),
                   ),
                 ],
               ),
@@ -374,7 +393,8 @@ class _ExpensesScreenState extends State<ExpensesScreen>
               SizedBox(height: 1.h),
               if (_isCashier && !_siteCashOpen)
                 const Text(
-                    'Décaissement disponible après ouverture de caisse approuvée.'),
+                  'Décaissement disponible après ouverture de caisse approuvée.',
+                ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
@@ -383,11 +403,13 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                         ? null
                         : () => _markAsPaid(expense),
                     icon: const Icon(Icons.payment_outlined),
-                    label: Text(_requiresCashier(expense)
-                        ? (_isCashier
-                            ? 'Confirmer le décaissement'
-                            : 'Transmettre en caisse')
-                        : 'Marquer payé'),
+                    label: Text(
+                      _requiresCashier(expense)
+                          ? (_isCashier
+                                ? 'Confirmer le décaissement'
+                                : 'Transmettre en caisse')
+                          : 'Marquer payé',
+                    ),
                   ),
                 ],
               ),
@@ -469,8 +491,9 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('Dépense approuvée'),
-              backgroundColor: Colors.green),
+            content: Text('Dépense approuvée'),
+            backgroundColor: Colors.green,
+          ),
         );
       }
       _loadData();
@@ -478,9 +501,11 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content:
-                  const Text('Impossible de terminer l’opération. Réessayez.'),
-              backgroundColor: Colors.red),
+            content: const Text(
+              'Impossible de terminer l’opération. Réessayez.',
+            ),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -497,17 +522,25 @@ class _ExpensesScreenState extends State<ExpensesScreen>
     if (personnel && !_isCashier) {
       final messenger = ScaffoldMessenger.of(context);
       try {
-        await _expenseService
-            .authorizePersonnelCashPayment(expense['id'] as String);
+        await _expenseService.authorizePersonnelCashPayment(
+          expense['id'] as String,
+        );
         if (!mounted) return;
-        messenger.showSnackBar(const SnackBar(
-            content: Text('Demande transmise à la caisse du site.')));
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Demande transmise à la caisse du site.'),
+          ),
+        );
         await _loadData();
       } catch (_) {
         if (mounted) {
-          messenger.showSnackBar(const SnackBar(
+          messenger.showSnackBar(
+            const SnackBar(
               content: Text(
-                  'Transmission impossible. Vérifiez l’approbation et le site de l’employé.')));
+                'Transmission impossible. Vérifiez l’approbation et le site de l’employé.',
+              ),
+            ),
+          );
         }
       }
       return;
@@ -516,10 +549,13 @@ class _ExpensesScreenState extends State<ExpensesScreen>
     if (_isCashier && !await CashSessions.canOperate()) {
       if (mounted) {
         setState(() => _siteCashOpen = false);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'Une ouverture de caisse approuvée est nécessaire pour décaisser.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Une ouverture de caisse approuvée est nécessaire pour décaisser.',
+            ),
+          ),
+        );
       }
       return;
     }
@@ -576,15 +612,19 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                         'executed' => 'Dépense exécutée',
                         _ => row['action'].toString(),
                       }),
-                      subtitle: Text([
-                        row['actor_name'] ?? 'Utilisateur non renseigné',
-                        if (DateTime.tryParse(
-                                row['created_at']?.toString() ?? '')
-                            case final timestamp?)
-                          DateFormat('dd/MM/yyyy HH:mm')
-                              .format(timestamp.toLocal()),
-                        if (row['comment'] case final String comment) comment,
-                      ].join(' · ')),
+                      subtitle: Text(
+                        [
+                          row['actor_name'] ?? 'Utilisateur non renseigné',
+                          if (DateTime.tryParse(
+                                row['created_at']?.toString() ?? '',
+                              )
+                              case final timestamp?)
+                            DateFormat(
+                              'dd/MM/yyyy HH:mm',
+                            ).format(timestamp.toLocal()),
+                          if (row['comment'] case final String comment) comment,
+                        ].join(' · '),
+                      ),
                     ),
                 ],
               );
@@ -593,8 +633,9 @@ class _ExpensesScreenState extends State<ExpensesScreen>
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('Fermer')),
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Fermer'),
+          ),
         ],
       ),
     );
@@ -624,13 +665,16 @@ class _ExpensesScreenState extends State<ExpensesScreen>
               if (reasonController.text.isEmpty) return;
               Navigator.pop(ctx);
               try {
-                await _expenseService.rejectExpense(id,
-                    reason: reasonController.text);
+                await _expenseService.rejectExpense(
+                  id,
+                  reason: reasonController.text,
+                );
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                        content: Text('Dépense rejetée'),
-                        backgroundColor: Colors.orange),
+                      content: Text('Dépense rejetée'),
+                      backgroundColor: Colors.orange,
+                    ),
                   );
                 }
                 _loadData();
@@ -638,9 +682,11 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                        content: const Text(
-                            'Impossible de terminer l’opération. Réessayez.'),
-                        backgroundColor: Colors.red),
+                      content: const Text(
+                        'Impossible de terminer l’opération. Réessayez.',
+                      ),
+                      backgroundColor: Colors.red,
+                    ),
                   );
                 }
               }
@@ -687,7 +733,8 @@ class _ExpensesScreenState extends State<ExpensesScreen>
             left: 4.w,
             right: 4.w,
             top: 3.h,
-            bottom: MediaQuery.viewInsetsOf(context).bottom +
+            bottom:
+                MediaQuery.viewInsetsOf(context).bottom +
                 MediaQuery.viewPaddingOf(context).bottom +
                 16,
           ),
@@ -700,28 +747,43 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text('Nouvelle demande de dépense',
-                          style: Theme.of(context).textTheme.titleLarge),
+                      Text(
+                        'Nouvelle demande de dépense',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
                       SizedBox(height: 2.h),
+                      if (categories.isEmpty)
+                        const ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.info_outline),
+                          title: Text('Aucune catégorie de dépense disponible'),
+                          subtitle: Text(
+                            'Demandez à un responsable de créer une catégorie avant de soumettre la demande.',
+                          ),
+                        ),
                       DropdownButtonFormField<String>(
                         key: ValueKey(categoryId),
                         initialValue: categoryId,
                         isExpanded: true,
-                        decoration:
-                            const InputDecoration(labelText: 'Catégorie'),
+                        decoration: const InputDecoration(
+                          labelText: 'Catégorie',
+                        ),
                         items: categories
-                            .map((category) => DropdownMenuItem(
-                                  value: category['id'] as String,
-                                  child: Text(category['label'] as String),
-                                ))
+                            .map(
+                              (category) => DropdownMenuItem(
+                                value: category['id'] as String,
+                                child: Text(category['label'] as String),
+                              ),
+                            )
                             .toList(),
                         onChanged: submitting
                             ? null
                             : (value) =>
-                                setModalState(() => categoryId = value),
+                                  setModalState(() => categoryId = value),
                       ),
-                      if (RoleService.instance
-                          .hasPermission('categories.create'))
+                      if (RoleService.instance.hasPermission(
+                        'categories.create',
+                      ))
                         Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: TextButton.icon(
@@ -736,22 +798,25 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                                       builder: (dialog) => AlertDialog(
                                         title: const Text('Nouvelle catégorie'),
                                         content: TextField(
-                                            maxLength: 100,
-                                            decoration: const InputDecoration(
-                                              labelText: 'Nom de la catégorie',
-                                              counterText: '',
-                                            ),
-                                            onChanged: (input) =>
-                                                label = input.trim()),
+                                          maxLength: 100,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Nom de la catégorie',
+                                            counterText: '',
+                                          ),
+                                          onChanged: (input) =>
+                                              label = input.trim(),
+                                        ),
                                         actions: [
                                           TextButton(
-                                              onPressed: () =>
-                                                  Navigator.pop(dialog),
-                                              child: const Text('Annuler')),
+                                            onPressed: () =>
+                                                Navigator.pop(dialog),
+                                            child: const Text('Annuler'),
+                                          ),
                                           FilledButton(
-                                              onPressed: () =>
-                                                  Navigator.pop(dialog, label),
-                                              child: const Text('Créer')),
+                                            onPressed: () =>
+                                                Navigator.pop(dialog, label),
+                                            child: const Text('Créer'),
+                                          ),
                                         ],
                                       ),
                                     );
@@ -764,8 +829,8 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                                     try {
                                       final id = await _expenseService
                                           .createCategory(value);
-                                      final updated =
-                                          await _expenseService.getCategories();
+                                      final updated = await _expenseService
+                                          .getCategories();
                                       if (context.mounted) {
                                         setModalState(() {
                                           categories
@@ -778,11 +843,15 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                                     } catch (_) {
                                       if (context.mounted) {
                                         setModalState(() => submitting = false);
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(const SnackBar(
-                                          content: Text(
-                                              'Création de la catégorie impossible.'),
-                                        ));
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Création de la catégorie impossible.',
+                                            ),
+                                          ),
+                                        );
                                       }
                                     }
                                   },
@@ -807,11 +876,11 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                               onChanged: (value) => amountInput = value,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
-                                      decimal: true),
+                                    decimal: true,
+                                  ),
                               decoration: const InputDecoration(
                                 labelText: 'Montant',
                                 border: OutlineInputBorder(),
-                                prefixIcon: Icon(Icons.attach_money),
                               ),
                             ),
                           ),
@@ -821,14 +890,19 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                               initialValue: currency,
                               decoration: const InputDecoration(
                                 border: OutlineInputBorder(),
-                                contentPadding:
-                                    EdgeInsets.symmetric(horizontal: 12),
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
                               ),
                               items: const [
                                 DropdownMenuItem(
-                                    value: 'CDF', child: Text('CDF')),
+                                  value: 'CDF',
+                                  child: Text('CDF'),
+                                ),
                                 DropdownMenuItem(
-                                    value: 'USD', child: Text('USD')),
+                                  value: 'USD',
+                                  child: Text('USD'),
+                                ),
                               ],
                               onChanged: (v) =>
                                   setModalState(() => currency = v ?? 'CDF'),
@@ -856,10 +930,14 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                         items: const [
                           DropdownMenuItem(value: 'low', child: Text('Basse')),
                           DropdownMenuItem(
-                              value: 'normal', child: Text('Normale')),
+                            value: 'normal',
+                            child: Text('Normale'),
+                          ),
                           DropdownMenuItem(value: 'high', child: Text('Haute')),
                           DropdownMenuItem(
-                              value: 'urgent', child: Text('Urgente')),
+                            value: 'urgent',
+                            child: Text('Urgente'),
+                          ),
                         ],
                         onChanged: (v) =>
                             setModalState(() => urgency = v ?? 'normal'),
@@ -875,17 +953,20 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                     ? null
                     : () async {
                         final amount = double.tryParse(
-                            amountInput.trim().replaceAll(',', '.'));
+                          amountInput.trim().replaceAll(',', '.'),
+                        );
                         if (categoryId == null ||
                             descriptionInput.trim().isEmpty ||
                             amount == null ||
                             !amount.isFinite ||
                             amount <= 0) {
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(const SnackBar(
-                            content: Text(
-                                'Choisissez une catégorie et saisissez une description et un montant positif.'),
-                          ));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Choisissez une catégorie et saisissez une description et un montant positif.',
+                              ),
+                            ),
+                          );
                           return;
                         }
                         final messenger = ScaffoldMessenger.of(context);
@@ -901,16 +982,24 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                           );
                           if (!context.mounted) return;
                           Navigator.pop(ctx);
-                          messenger.showSnackBar(const SnackBar(
-                              content:
-                                  Text('Demande soumise pour approbation.')));
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Demande soumise pour approbation.',
+                              ),
+                            ),
+                          );
                           _loadData();
                         } catch (_) {
                           if (context.mounted) {
                             setModalState(() => submitting = false);
-                            messenger.showSnackBar(const SnackBar(
+                            messenger.showSnackBar(
+                              const SnackBar(
                                 content: Text(
-                                    'Envoi impossible. Vérifiez les données et réessayez.')));
+                                  'Envoi impossible. Vérifiez les données et réessayez.',
+                                ),
+                              ),
+                            );
                           }
                         }
                       },
