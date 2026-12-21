@@ -8,6 +8,9 @@ VALUES ('admin','fx.requests.review'), ('manager','fx.requests.review'),
        ('comptable','fx.requests.review'), ('comptable','finance.expenses.settle')
 ON CONFLICT DO NOTHING;
 
+DELETE FROM public.role_permissions
+WHERE role_code='comptable' AND permission_code='fx.rates.set';
+
 CREATE OR REPLACE FUNCTION public.can_review_forex_request(p_site uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = ''
 AS $$

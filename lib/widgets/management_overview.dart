@@ -113,7 +113,6 @@ class _ManagementOverviewState extends State<ManagementOverview> {
   @override
   Widget build(BuildContext context) {
     final managesRates = _roles.hasPermission('fx.rates.manage');
-    final setsRates = managesRates || _roles.hasPermission('fx.rates.set');
     return Column(children: [
       Card(
         child: Padding(
@@ -135,7 +134,7 @@ class _ManagementOverviewState extends State<ManagementOverview> {
                           onPressed: _refreshQuote,
                           child: const Text('Taux indisponible · Réessayer')),
                     Wrap(spacing: 8, children: [
-                      if (setsRates)
+                      if (managesRates)
                         TextButton(
                             onPressed:
                                 quote == null ? null : () => _edit(quote),
