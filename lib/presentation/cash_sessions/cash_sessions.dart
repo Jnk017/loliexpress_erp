@@ -390,6 +390,19 @@ class _CashCountState extends State<_CashCount> {
   };
   final _confirmed = <String>{};
   final _empty = <String>{};
+  final _gridVersions = <String, int>{};
+
+  List<int> _missingNotes(Map<String, dynamic> row) =>
+      (CashCountGrid.denominations[row['currency']] ?? const <int>[])
+          .where((note) => !_counts[row['id']]!.containsKey(note))
+          .toList();
+
+  bool _requiresNonzeroCount(Map<String, dynamic> row) =>
+      _opening && (row['theoretical'] as num? ?? 0) > 0;
+
+  bool _invalidEmptyCount(Map<String, dynamic> row) =>
+      _requiresNonzeroCount(row) &&
+      CashCountGrid.total(_counts[row['id']]!) == 0;
   final _comment = TextEditingController();
   String? _responsible;
   bool get _opening => widget.sessionId == null;
@@ -478,12 +491,16 @@ class _CashCountState extends State<_CashCount> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               CashCountGrid(
-                key: ValueKey(row['id']),
+                key: ValueKey((row['id'], _gridVersions[row['id']])),
                 title: row['name'] as String,
                 currency: row['currency'] as String,
                 counts: _counts[row['id']]!,
                 enabled: !_busy && !_empty.contains(row['id']),
                 referenceCounts: _referenceNotes(row['reference_notes']),
+                onCleared: (note) => setState(() {
+                  _counts[row['id']]!.remove(note);
+                  _confirmed.remove(row['id']);
+                }),
                 onChanged: (note, count) => setState(() {
                   _counts[row['id']]![note] = count;
                   _confirmed.remove(row['id']);
@@ -498,11 +515,38 @@ class _CashCountState extends State<_CashCount> {
               Text(
                 'Écart · ${CashCountGrid.money(CashCountGrid.total(_counts[row['id']]!) / 100 - (row['theoretical'] as num? ?? 0), row['currency'] as String)}',
               ),
+              if (!_empty.contains(row['id']) && _missingNotes(row).isNotEmpty)
+                OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                          final id = row['id'] as String;
+                          for (final note in _missingNotes(row)) {
+                            _counts[id]![note] = 0;
+                          }
+                          _gridVersions.update(
+                            id,
+                            (revision) => revision + 1,
+                            ifAbsent: () => 1,
+                          );
+                          _confirmed.remove(id);
+                        }),
+                  child: Text(
+                    'Confirmer les coupures restantes à zéro (${_missingNotes(row).length})',
+                  ),
+                ),
               CheckboxListTile(
                 title: const Text('Caisse vide'),
+                subtitle: _requiresNonzeroCount(row)
+                    ? const Text(
+                        'Une ouverture à zéro est interdite lorsque le solde théorique est positif.',
+                      )
+                    : null,
                 value: _empty.contains(row['id']),
                 onChanged:
-                    _busy || CashCountGrid.total(_counts[row['id']]!) != 0
+                    _busy ||
+                        _requiresNonzeroCount(row) ||
+                        CashCountGrid.total(_counts[row['id']]!) != 0
                     ? null
                     : (checked) => setState(() {
                         final id = row['id'] as String;
@@ -516,13 +560,14 @@ class _CashCountState extends State<_CashCount> {
               ),
               CheckboxListTile(
                 title: const Text('Comptage vérifié'),
+                subtitle: const Text(
+                  'Cochez après avoir renseigné ou confirmé toutes les coupures.',
+                ),
                 value: _confirmed.contains(row['id']),
                 onChanged:
                     _busy ||
                         !_empty.contains(row['id']) &&
-                            !(CashCountGrid.denominations[row['currency']] ??
-                                    const <int>[])
-                                .every(_counts[row['id']]!.containsKey)
+                            _missingNotes(row).isNotEmpty
                     ? null
                     : (checked) => setState(() {
                         final id = row['id'] as String;
@@ -535,6 +580,10 @@ class _CashCountState extends State<_CashCount> {
               ),
               const Divider(),
             ],
+            if (_opening && _hasDifference)
+              const Text(
+                'Le motif et le responsable de l’écart seront renseignés par le Comptable lors de l’approbation.',
+              ),
             if (!_opening && _hasDifference) ...[
               _cashMotive(_reason, (value) => setState(() => _reason = value)),
               if (widget.individual) ...[
@@ -562,6 +611,7 @@ class _CashCountState extends State<_CashCount> {
               onPressed:
                   !_busy &&
                       _confirmed.length == _counts.length &&
+                      !widget.registers.any(_invalidEmptyCount) &&
                       (_opening ||
                           !_hasDifference ||
                           (_reason != null &&

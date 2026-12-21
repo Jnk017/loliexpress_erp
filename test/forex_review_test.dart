@@ -112,7 +112,7 @@ void main() {
     await tester.ensureVisible(usdPicker);
     await tester.tap(usdPicker);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Guichet USD · ISPT').last);
+    await tester.tap(find.text('ISPT · Guichet USD').last);
     await tester.pumpAndSettle();
     final cdfPicker = find.ancestor(
         of: find.text('Caisse CDF du même site'),
@@ -120,7 +120,7 @@ void main() {
     await tester.ensureVisible(cdfPicker);
     await tester.tap(cdfPicker);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Guichet CDF · ISPT').last);
+    await tester.tap(find.text('ISPT · Guichet CDF').last);
     await tester.pumpAndSettle();
     if (output != null) {
       await tester.runAsync(() async {

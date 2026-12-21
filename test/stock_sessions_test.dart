@@ -46,7 +46,11 @@ void main() {
                 'products': {'name': 'Eau', 'unit_of_measure': 'pièce'},
               },
             ];
-          case 'submit_daily_control_opening':
+          case 'list_stock_count_responsibles':
+            result = [
+              {'id': 'keeper', 'full_name': 'Magasinier du site'}
+            ];
+          case 'submit_stock_session_count':
             calls.add(jsonDecode(request.body) as Map<String, dynamic>);
             pending = true;
             result = 'session';
@@ -82,15 +86,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Écart · -2 pièce'), findsOneWidget);
     expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.tap(find.widgetWithText(
+        DropdownButtonFormField<String>, 'Motif de l’écart'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Casse').last);
     await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    final responsible = find.widgetWithText(
+      DropdownButtonFormField<String>,
+      'Responsable du site',
+    );
+    await tester.ensureVisible(responsible);
+    await tester.tap(responsible);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Magasinier du site').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(submit);
     await tester.tap(submit);
     await tester.pumpAndSettle();
-    expect(calls.single, containsPair('p_kind', 'stock'));
+    expect(calls.single, containsPair('p_opening', true));
     expect(calls.single, containsPair('p_counts', {'product': 8}));
     expect(calls.single, containsPair('p_reason', 'casse'));
+    expect(calls.single, containsPair('p_responsible', 'keeper'));
     expect(find.text('Ouverture à approuver'), findsOneWidget);
   });
 

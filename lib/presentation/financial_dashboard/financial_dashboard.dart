@@ -1,11 +1,9 @@
 import '../vault_transfers/vault_transfers.dart';
-import '../stock_sessions/stock_sessions.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../cash_sessions/cash_sessions.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/report_format.dart';
@@ -158,34 +156,21 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
       appBar: AppBar(
         title: const Text('Tableau financier'),
         actions: [
-          const VaultAccessButton(),
           FutureBuilder<bool>(
             future: _canReviewCash,
-            builder: (context, snapshot) => snapshot.data == true
-                ? Row(mainAxisSize: MainAxisSize.min, children: [
-                    IconButton(
-                      tooltip: 'Approbations stock',
-                      icon: const Icon(Icons.inventory_2_outlined),
-                      onPressed: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                            builder: (_) => const StockSessions(review: true)),
+            builder: (context, snapshot) => snapshot.data == false
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const VaultAccessButton(),
+                      IconButton(
+                        tooltip: 'Actualiser',
+                        onPressed: _loading ? null : () => _refresh(),
+                        icon: const Icon(Icons.refresh),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'Approbations caisse',
-                      icon: const Icon(Icons.fact_check_outlined),
-                      onPressed: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                            builder: (_) => const CashSessions(review: true)),
-                      ),
-                    ),
-                  ])
+                    ],
+                  )
                 : const SizedBox.shrink(),
-          ),
-          IconButton(
-            tooltip: 'Actualiser',
-            onPressed: _loading ? null : () => _refresh(),
-            icon: const Icon(Icons.refresh),
           ),
           if (RoleService.instance.canManageUsers)
             PopupMenuButton<String>(

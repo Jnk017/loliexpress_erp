@@ -141,6 +141,21 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
             if (reason.isNotEmpty) 'p_reason': reason,
           });
       if (mounted) _reload();
+    } on PostgrestException catch (error) {
+      if (mounted) {
+        final message = switch (error.code) {
+          '55000' => error.message,
+          '22023'
+              when error.message ==
+                  'Cash register unavailable or insufficient balance' =>
+            'Le solde disponible de la caisse source est insuffisant ou la caisse est inactive.',
+          _ =>
+            'Décision non enregistrée. Actualisez le transfert et réessayez.',
+        };
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -208,7 +223,12 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
                       'Demandeur · $author',
                     if (row['created_at'] case final String date)
                       'Soumis le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}',
-                    row['desired_date'],
+                    if (row['desired_date'] case final String desiredDate
+                        when !(row['created_at']
+                                ?.toString()
+                                .startsWith(desiredDate) ??
+                            false))
+                      'Date souhaitée · $desiredDate',
                     row['motive'],
                     row['reason'],
                   ].whereType<String>().join(' · ')),

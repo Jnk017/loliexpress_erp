@@ -171,7 +171,7 @@ BEGIN
  IF public.is_daily_stock_open(site_a) IS DISTINCT FROM true
    OR public.is_daily_stock_open(site_b) IS DISTINCT FROM false
  THEN RAISE EXCEPTION 'État du stock incorrect pour le Magasinier'; END IF;
- PERFORM public.submit_daily_control_closing(st,jsonb_build_object(product,8),'casse');
+ PERFORM public.submit_stock_session_count(st,site_a,false,jsonb_build_object(product,8),'casse',keeper);
  IF public.is_daily_stock_open(site_a) IS DISTINCT FROM false
  THEN RAISE EXCEPTION 'Stock encore ouvert pendant la clôture'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant_id,'role','authenticated')::text,true);

@@ -240,6 +240,10 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
   late final Future<List<Map<String, dynamic>>> _items = _load();
   final _counts = <String, int>{};
   String? _reason;
+  String? _responsible;
+  late final Future<List<Map<String, dynamic>>> _responsibles = _db.rpc(
+      'list_stock_count_responsibles',
+      params: {'p_site': widget.site}).select();
   String? _error;
   bool _busy = false;
 
@@ -299,8 +303,7 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
     final rpc = switch ((widget.review, _opening)) {
       (true, true) => 'review_daily_control_opening',
       (true, false) => 'review_daily_control_closing',
-      (false, true) => 'submit_daily_control_opening',
-      (false, false) => 'submit_daily_control_closing',
+      (false, _) => 'submit_stock_session_count',
     };
     try {
       await _db.rpc(
@@ -312,9 +315,11 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
             if (approve == false)
               (_opening ? 'p_rejection' : 'p_reason'): rejection,
           } else ...{
-            if (_opening) ...{'p_kind': 'stock', 'p_site': widget.site},
+            'p_site': widget.site,
+            'p_opening': _opening,
             'p_counts': _counts,
             'p_reason': _reason,
+            'p_responsible': _responsible,
           },
         },
       );
@@ -378,7 +383,7 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
                   ],
                   if (items.isEmpty) const Text('Aucun produit à compter.'),
                   for (final row in items) _product(row),
-                  if (!widget.review)
+                  if (variance) ...[
                     DropdownButtonFormField<String>(
                       initialValue: _reason,
                       decoration: const InputDecoration(
@@ -397,6 +402,41 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
                           ? null
                           : (value) => setState(() => _reason = value),
                     ),
+                    FutureBuilder<List<Map<String, dynamic>>>(
+                      future: _responsibles,
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return const Text(
+                              'Responsables du site indisponibles.');
+                        }
+                        if (!snapshot.hasData) {
+                          return const LinearProgressIndicator();
+                        }
+                        final people = snapshot.data!;
+                        if (people.isEmpty) {
+                          return const Text(
+                              'Aucun responsable actif sur ce site.');
+                        }
+                        return DropdownButtonFormField<String>(
+                          initialValue: _responsible,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Responsable du site',
+                          ),
+                          items: [
+                            for (final person in people)
+                              DropdownMenuItem(
+                                value: person['id'] as String,
+                                child: Text(person['full_name'] as String),
+                              ),
+                          ],
+                          onChanged: _busy
+                              ? null
+                              : (value) => setState(() => _responsible = value),
+                        );
+                      },
+                    ),
+                  ],
                   if (_error != null)
                     Text(
                       _error!,
@@ -422,7 +462,8 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
                     FilledButton(
                       onPressed: _busy ||
                               _counts.length != items.length ||
-                              variance && _reason == null
+                              variance &&
+                                  (_reason == null || _responsible == null)
                           ? null
                           : _act,
                       child: const Text('Soumettre au Comptable'),

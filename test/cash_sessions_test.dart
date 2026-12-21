@@ -140,13 +140,37 @@ void main() {
     }
     final submit = find.widgetWithText(FilledButton, 'Soumettre au Comptable');
     expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-    await tester.tap(find.text('Caisse vide'));
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.widgetWithText(CheckboxListTile, 'Caisse vide'),
+          )
+          .onChanged,
+      isNull,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey(('Caisse principale', 'CDF', 10000))),
+      '1',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey(('Caisse principale', 'CDF', 5000))),
+      '1',
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.tap(find.text('Confirmer les coupures restantes à zéro (6)'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Comptage vérifié'));
     await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
     await tester.tap(submit);
     await tester.pumpAndSettle();
-    expect(writes.single['p_counts'], {'cdf': []});
+    expect(writes.single['p_counts'], {
+      'cdf': [
+        {'denomination': 100, 'quantity': 1},
+        {'denomination': 50, 'quantity': 1},
+      ],
+    });
     expect(writes.single.containsKey('p_reason'), isFalse);
     expect(writes.single['p_site'], 'site-1');
     expect(find.text('Ouverture à approuver'), findsOneWidget);
