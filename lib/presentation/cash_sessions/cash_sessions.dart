@@ -238,30 +238,36 @@ class _CashSessionsState extends State<CashSessions> {
                 children: [
                   if (site == null && !widget.review)
                     const Text('Aucun site de caisse affecté.'),
-                  if (!widget.review)
-                    OutlinedButton(
-                      onPressed: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => const InterSiteTransfers(),
-                        ),
+                  if (!widget.review) ...[
+                    for (final (label, icon, screen) in [
+                      (
+                        'Transferts inter-sites',
+                        Icons.swap_horiz,
+                        const InterSiteTransfers()
                       ),
-                      child: const Text('Transferts inter-sites'),
-                    ),
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => CodCash(
-                          mode: widget.review
-                              ? CodCashMode.accountant
-                              : CodCashMode.cashier,
-                        ),
+                      (
+                        'Remises cash COD',
+                        Icons.local_shipping_outlined,
+                        const CodCash(mode: CodCashMode.cashier)
                       ),
-                    ),
-                    child: Text(
-                      widget.review ? 'Approbations COD' : 'Remises cash COD',
-                    ),
-                  ),
-                  const VaultAccessButton(labeled: true),
+                    ])
+                      Card(
+                          child: ListTile(
+                        leading: Icon(icon),
+                        title: Text(label),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(builder: (_) => screen),
+                        ),
+                      )),
+                    const VaultAccessButton(labeled: true),
+                    if (!rows.any((row) => row['status'] == 'open') &&
+                        site != null)
+                      const ListTile(
+                          leading: Icon(Icons.lock_outline),
+                          title:
+                              Text('Aucune caisse ouverte dans vos sessions')),
+                  ],
                   if (site != null)
                     FilledButton.icon(
                       onPressed: _busy ? null : () => _count(site),
@@ -270,6 +276,9 @@ class _CashSessionsState extends State<CashSessions> {
                     ),
                   if (rows.isEmpty && widget.review)
                     const Text('Aucune demande de caisse en attente.'),
+                  if (!widget.review && rows.isNotEmpty)
+                    Text('Historique des sessions',
+                        style: Theme.of(context).textTheme.titleMedium),
                   for (final row in rows)
                     Card(
                       child: ListTile(

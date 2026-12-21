@@ -21,7 +21,7 @@ class _CodCashState extends State<CodCash> {
 
   Future<List<Map<String, dynamic>>> _load() {
     var query = _db.from('cod_cash_sessions').select(
-        'id,currency,session_date,status,warehouse_id,declared_amount,received_amount,dispute_reason');
+        'id,currency,session_date,status,warehouse_id,declared_amount,received_amount,dispute_reason,declared_at,declared_notes,warehouse_locations(name),driver:user_profiles!cod_cash_sessions_driver_id_fkey(full_name)');
     if (widget.mode == CodCashMode.accountant) {
       query = query.inFilter(
           'status', ['pending_approval', 'awaiting_handoff', 'disputed']);
@@ -122,12 +122,25 @@ class _CodCashState extends State<CodCash> {
                     child: ListTile(
                   title: Text(_label(row['status'])),
                   subtitle: Text([
+                    if ((row['driver'] as Map?)?['full_name']
+                        case final String driver)
+                      'Livreur · $driver',
+                    if ((row['warehouse_locations'] as Map?)?['name']
+                        case final String site)
+                      'Site de remise · $site',
                     row['session_date'],
                     row['currency'],
                     if (row['declared_amount'] case final num amount)
                       'Déclaré : ${CashCountGrid.money(amount, row['currency'] as String)}',
+                    if (row['received_amount'] case final num amount)
+                      'Remis · ${CashCountGrid.money(amount, row['currency'] as String)}',
+                    if (row['received_amount'] is num &&
+                        row['declared_amount'] is num)
+                      'Écart · ${CashCountGrid.money((row['received_amount'] as num) - (row['declared_amount'] as num), row['currency'] as String)}',
+                    if (row['declared_notes'] != null)
+                      'Billetage · ${CashCountGrid.summary(row['declared_notes'])}',
                     row['dispute_reason'],
-                  ].whereType<String>().join(' · ')),
+                  ].whereType<String>().join('\n')),
                   trailing: switch ((widget.mode, row['status'])) {
                     (CodCashMode.driver, 'open') => TextButton(
                         onPressed: () => _count(row),

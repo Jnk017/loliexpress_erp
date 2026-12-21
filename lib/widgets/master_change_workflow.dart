@@ -175,8 +175,8 @@ class MasterChangeReviewTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!MasterChanges.canReview) return const SizedBox.shrink();
-    void open() => Navigator.of(context)
-        .push<void>(MaterialPageRoute(builder: (_) => const _ReviewPage()));
+    void open() => Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const MasterChangeReviewPage()));
     if (workspace) {
       return WorkspaceActionCard(
         label: 'Demandes de modification',
@@ -195,14 +195,14 @@ class MasterChangeReviewTile extends StatelessWidget {
   }
 }
 
-class _ReviewPage extends StatefulWidget {
-  const _ReviewPage();
+class MasterChangeReviewPage extends StatefulWidget {
+  const MasterChangeReviewPage({super.key});
 
   @override
-  State<_ReviewPage> createState() => _ReviewPageState();
+  State<MasterChangeReviewPage> createState() => _ReviewPageState();
 }
 
-class _ReviewPageState extends State<_ReviewPage> {
+class _ReviewPageState extends State<MasterChangeReviewPage> {
   final _client = Supabase.instance.client;
   late Future<dynamic> _requests = _client.rpc('list_master_record_changes');
   bool _busy = false;

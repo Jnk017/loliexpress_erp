@@ -56,8 +56,8 @@ class _VaultTransfersState extends State<VaultTransfers> {
 
   Future<List<Map<String, dynamic>>> _pending(String table) async {
     final relations = table == 'daily_cash_transfers'
-        ? 'drawer:cash_registers!daily_cash_transfers_source_id_fkey(name),bank:bank_accounts(name),requester:user_profiles!daily_cash_transfers_initiated_by_fkey(full_name)'
-        : 'drawer:cash_registers(name),bank:bank_accounts(name),requester:user_profiles!central_vault_outflows_initiated_by_fkey(full_name)';
+        ? 'drawer:cash_registers!daily_cash_transfers_source_id_fkey(name),bank:bank_accounts(account_name),requester:user_profiles!daily_cash_transfers_initiated_by_fkey(full_name)'
+        : 'drawer:cash_registers(name),bank:bank_accounts(account_name),requester:user_profiles!central_vault_outflows_initiated_by_fkey(full_name)';
     var query =
         _db.from(table).select('*,$relations').eq('status', 'pending_approval');
     if (table == 'daily_cash_transfers') {
@@ -181,13 +181,16 @@ class _VaultTransfersState extends State<VaultTransfers> {
                       child: Text(label),
                     ),
                 if (outgoing)
-                  TextButton(
-                    onPressed: () =>
+                  Card(
+                      child: ListTile(
+                    onTap: () =>
                         Navigator.of(context).push<void>(MaterialPageRoute(
                       builder: (_) => const InterSiteTransfers(),
                     )),
-                    child: const Text('Transferts inter-sites'),
-                  ),
+                    leading: const Icon(Icons.swap_horiz),
+                    title: const Text('Transferts inter-sites'),
+                    trailing: const Icon(Icons.chevron_right),
+                  )),
                 if (roles.contains('comptable'))
                   _queue(out: false, roles: roles),
                 if (outgoing) _queue(out: true, roles: roles),
@@ -264,9 +267,9 @@ class _VaultQueueState extends State<_VaultQueue> {
                     else
                       'De ${(row['drawer'] as Map?)?['name'] ?? 'la caisse du site'}',
                     if (widget.outgoing)
-                      'Vers ${(row['drawer'] as Map?)?['name'] ?? (row['bank'] as Map?)?['name'] ?? row['destination_type']}'
+                      'Vers ${(row['drawer'] as Map?)?['name'] ?? (row['bank'] as Map?)?['account_name'] ?? row['destination_type']}'
                     else
-                      'Vers ${(row['bank'] as Map?)?['name'] ?? row['kind']}',
+                      'Vers ${(row['bank'] as Map?)?['account_name'] ?? row['kind']}',
                     if (row['deposit_reference'] case final String reference)
                       'Bordereau · $reference',
                     'Billetage · ${CashCountGrid.summary(row['cash_notes'])}',
@@ -277,7 +280,7 @@ class _VaultQueueState extends State<_VaultQueue> {
                       'Soumis le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}',
                     row['motive'],
                     if (row['approval_requires_admin'] == true)
-                      'Validation Super Admin requise',
+                      'Validation Super Admin requise · auto-approbation interdite',
                   ].whereType<String>().join('\n')),
                   trailing: _canDecide(row)
                       ? Wrap(children: [

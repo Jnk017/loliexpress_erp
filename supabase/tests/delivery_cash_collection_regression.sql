@@ -13,7 +13,7 @@ DECLARE
  result jsonb;
  caissier uuid:=gen_random_uuid(); keeper uuid:=gen_random_uuid(); comptable uuid:=gen_random_uuid();
  register_id uuid; stock_session uuid:=gen_random_uuid(); site_session uuid:=gen_random_uuid(); cod_session uuid;
- usd_drawer uuid; usd_site uuid; disputed_session uuid;
+ usd_drawer uuid; usd_site uuid; disputed_session uuid; usd_site_session uuid:=gen_random_uuid();
  billets jsonb:='[{"denomination":100,"quantity":1}]';
 
 BEGIN
@@ -45,10 +45,12 @@ BEGIN
  PERFORM public.submit_daily_control_opening(stock_session,'stock',site,'{}');
  PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',caissier)::text,true);
  PERFORM public.submit_daily_control_opening(site_session,'cash',site,
-   jsonb_build_object(register_id,'[]'::jsonb,usd_site,'[]'::jsonb));
+   jsonb_build_object(register_id,'[]'::jsonb));
+ PERFORM public.submit_daily_control_opening(usd_site_session,'cash',site,jsonb_build_object(usd_site,'[]'::jsonb));
  PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',comptable)::text,true);
  PERFORM public.review_daily_control_opening(stock_session,true);
  PERFORM public.review_daily_control_opening(site_session,true);
+ PERFORM public.review_daily_control_opening(usd_site_session,true);
  PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',admin_id)::text,true);
  INSERT INTO public.stock_movements(product_id,warehouse_id,movement_type,quantity,created_by)
  VALUES(product,site,'in',2,admin_id);

@@ -11,6 +11,7 @@ import '../presentation/vault_transfers/inter_site_transfers.dart';
 import '../presentation/vault_transfers/vault_transfers.dart';
 import '../services/role_service.dart';
 import 'forex_review.dart';
+import 'master_change_workflow.dart';
 import 'workspace_action_card.dart';
 
 class ApprovalsWorkspaceCard extends StatefulWidget {
@@ -30,7 +31,8 @@ class _ApprovalsWorkspaceCardState extends State<ApprovalsWorkspaceCard> {
     return FutureBuilder<List<bool>>(
       future: _decisionRoles,
       builder: (context, snapshot) {
-        if (!roles.canApproveExpenses &&
+        if (!MasterChanges.canReview &&
+            !roles.canApproveExpenses &&
             !roles.hasPermission('finance.expenses.pay_site_cash') &&
             snapshot.data?.any((matches) => matches) != true) {
           return const SizedBox.shrink();
@@ -71,6 +73,13 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
     final manager = values[1] || values[2];
     final roles = RoleService.instance;
     final actions = <_Queue>[
+      if (MasterChanges.canReview)
+        (
+          label: 'Demandes de modification',
+          screen: const MasterChangeReviewPage(),
+          load: () async => List<dynamic>.from(
+              await _db.rpc('list_master_record_changes') as List)
+        ),
       if (roles.canApproveExpenses)
         (
           label: 'Demandes de dépense',
