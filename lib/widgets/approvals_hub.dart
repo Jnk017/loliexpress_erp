@@ -188,12 +188,12 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
               await _db.rpc('list_pending_customer_pricing_proposals') as List
         ),
       ],
-      if (RoleService.instance.hasPermission('fx.rates.manage') ||
+      if (RoleService.instance.hasPermission('fx.requests.review') ||
           RoleService.instance.hasPermission('finance.fx_report'))
         (
           label: 'Demandes de change',
           screen: ForexReview(
-              readOnly: !RoleService.instance.hasPermission('fx.rates.manage')),
+              readOnly: !RoleService.instance.hasPermission('fx.requests.review')),
           load: () => _db
               .from('forex_cash_requests')
               .select('id')

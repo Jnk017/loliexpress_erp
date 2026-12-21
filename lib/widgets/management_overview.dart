@@ -148,9 +148,7 @@ class _ManagementOverviewState extends State<ManagementOverview> {
                                   await showCashExchangeDialog(context,
                                       execute: managesRates);
                                 },
-                          child: Text(managesRates
-                              ? 'Convertir'
-                              : 'Demander une conversion'),
+                          child: const Text('Convertir'),
                         ),
                     ]),
                   ]);

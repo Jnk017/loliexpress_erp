@@ -154,7 +154,7 @@ BEGIN
    RAISE EXCEPTION 'Fonds litigieux dépensables';
  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_a,'role','authenticated')::text,true);
- PERFORM public.submit_cash_register_closing(sid_a,jsonb_build_object(register_a,'[{"denomination":100,"quantity":5},{"denomination":25,"quantity":3}]'::jsonb),'erreur_saisie',cashier_a);
+ PERFORM public.submit_cash_register_closing(sid_a,jsonb_build_object(register_a,'[{"denomination":100,"quantity":5},{"denomination":25,"quantity":3}]'::jsonb),'erreur_saisie',cashier_a,'Écart revérifié au comptage');
  BEGIN
    UPDATE public.cash_registers SET current_balance=649 WHERE id=register_a;
    RAISE EXCEPTION 'Mouvement autorisé pendant la clôture';

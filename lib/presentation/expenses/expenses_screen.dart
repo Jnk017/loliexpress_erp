@@ -9,7 +9,7 @@ import '../../services/expense_service.dart';
 import '../../services/role_service.dart';
 import '../../services/personnel_service.dart';
 import '../personnel/personnel_screen.dart';
-import '../../services/currency_service.dart';
+import '../../theme/app_theme.dart';
 
 enum ExpenseQueue { approval, personnelPayment }
 
@@ -35,6 +35,8 @@ class _ExpensesScreenState extends State<ExpensesScreen>
   bool _loading = true;
   bool _siteCashOpen = false;
   Map<String, String> _beneficiaries = {};
+  Map<String, String> _requesters = {};
+  Set<String> _cashHandoffs = {};
 
   @override
   void initState() {
@@ -94,6 +96,24 @@ class _ExpensesScreenState extends State<ExpensesScreen>
         }
       }
       _history = await _expenseService.getExpenses(terminal: true);
+      final routing = await _expenseService.getExpenseRouting({
+        for (final expense in [
+          ..._myExpenses,
+          ..._pendingApprovals,
+          ..._pendingPayments,
+          ..._history,
+        ])
+          expense['id'] as String,
+      }).onError((_, __) => []);
+      _requesters = {
+        for (final row in routing)
+          if (row['full_name'] is String)
+            row['expense_id'] as String: row['full_name'] as String,
+      };
+      _cashHandoffs = {
+        for (final row in routing)
+          if (row['cash_handoff'] == true) row['expense_id'] as String,
+      };
       final personnel = {
         for (final expense in [
           ..._myExpenses,
@@ -164,12 +184,12 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       bottomNavigationBar: const CustomBottomBar(currentIndex: -1),
       floatingActionButton:
           !_roleService.hasPermission('finance.expenses.request')
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: _showCreateExpenseDialog,
-              icon: const Icon(Icons.add),
-              label: const Text('Nouvelle dépense'),
-            ),
+              ? null
+              : FloatingActionButton.extended(
+                  onPressed: _showCreateExpenseDialog,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nouvelle dépense'),
+                ),
     );
   }
 
@@ -281,7 +301,9 @@ class _ExpensesScreenState extends State<ExpensesScreen>
     final requester = expense['user_profiles'] as Map<String, dynamic>?;
     final requesterName = _requiresCashier(expense)
         ? _beneficiaries[expense['id']] ?? 'Bénéficiaire RH indisponible'
-        : requester?['full_name'] as String? ?? 'Demandeur non renseigné';
+        : _requesters[expense['id']] ??
+            requester?['full_name'] as String? ??
+            'Demandeur non renseigné';
 
     return Card(
       margin: EdgeInsets.only(bottom: 1.5.h),
@@ -306,7 +328,10 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                _buildStatusBadge(status),
+                _buildStatusBadge(_cashHandoffs.contains(expense['id']) &&
+                        (status == 'pending_payment' || status == 'approved')
+                    ? 'cash_handoff'
+                    : status),
               ],
             ),
             SizedBox(height: 1.h),
@@ -335,11 +360,11 @@ class _ExpensesScreenState extends State<ExpensesScreen>
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  CurrencyService.instance.formatAmount(amount, currency),
+                  '${NumberFormat.decimalPatternDigits(locale: 'fr', decimalDigits: currency == 'USD' ? 2 : 0).format(amount)} $currency',
                   style: TextStyle(
                     fontSize: 14.sp,
                     fontWeight: FontWeight.bold,
-                    color: Theme.of(context).primaryColor,
+                    color: Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
                 Flexible(
@@ -375,7 +400,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                     icon: const Icon(Icons.check),
                     label: const Text('Approuver'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green,
+                      backgroundColor: AppTheme.loliexpressRed,
                     ),
                   ),
                 ],
@@ -389,7 +414,10 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                 label: const Text('Voir l’historique'),
               ),
             ),
-            if (type == 'payment' && expense['approved_by'] != null) ...[
+            if (type == 'payment' &&
+                expense['approved_by'] != null &&
+                (_isCashier ||
+                    _canSettle && !_cashHandoffs.contains(expense['id']))) ...[
               SizedBox(height: 1.h),
               if (_isCashier && !_siteCashOpen)
                 const Text(
@@ -404,11 +432,9 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                         : () => _markAsPaid(expense),
                     icon: const Icon(Icons.payment_outlined),
                     label: Text(
-                      _requiresCashier(expense)
-                          ? (_isCashier
-                                ? 'Confirmer le décaissement'
-                                : 'Transmettre en caisse')
-                          : 'Marquer payé',
+                      _isCashier
+                          ? 'Confirmer le décaissement'
+                          : 'Régler ou transmettre en caisse',
                     ),
                   ),
                 ],
@@ -436,6 +462,10 @@ class _ExpensesScreenState extends State<ExpensesScreen>
         color = Colors.blue;
         label = 'Approuvé';
         break;
+      case 'cash_handoff':
+        color = Colors.blue;
+        label = 'À décaisser';
+        break;
       case 'approved':
         color = Colors.blue;
         label = 'Approuvé';
@@ -450,7 +480,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
         break;
       case 'executed':
         color = Colors.green;
-        label = 'Exécuté';
+        label = 'Comptabilisé';
         break;
       default:
         color = Colors.grey;
@@ -512,38 +542,38 @@ class _ExpensesScreenState extends State<ExpensesScreen>
   }
 
   bool get _isCashier =>
-      _roleService.hasPermission('finance.expenses.pay_site_cash');
+      _roleService.hasPermission('finance.expenses.pay_site_cash') &&
+      !_roleService.hasPermission('fx.rates.manage');
 
   bool _requiresCashier(Map<String, dynamic> expense) =>
       expense['category']?.toString().trim().toLowerCase() == 'personnel';
 
+  bool get _canSettle => _roleService.hasPermission('finance.expenses.settle');
+
   Future<void> _markAsPaid(Map<String, dynamic> expense) async {
-    final personnel = _requiresCashier(expense);
-    if (personnel && !_isCashier) {
-      final messenger = ScaffoldMessenger.of(context);
-      try {
-        await _expenseService.authorizePersonnelCashPayment(
-          expense['id'] as String,
-        );
-        if (!mounted) return;
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Demande transmise à la caisse du site.'),
-          ),
-        );
-        await _loadData();
-      } catch (_) {
-        if (mounted) {
-          messenger.showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Transmission impossible. Vérifiez l’approbation et le site de l’employé.',
-              ),
+    if (!_isCashier && !_canSettle) return;
+    if (!_isCashier) {
+      final cash = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Mode de règlement'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Banque ou Mobile Money'),
             ),
-          );
-        }
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Transmettre en caisse'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || cash == null) return;
+      if (cash) {
+        await _transmitToCashier(expense);
+        return;
       }
-      return;
     }
 
     if (_isCashier && !await CashSessions.canOperate()) {
@@ -568,7 +598,8 @@ class _ExpensesScreenState extends State<ExpensesScreen>
         currency: expense['currency'] as String,
         amount: expense['amount'] as num,
         service: _expenseService,
-        requireCashCount: personnel,
+        requireCashCount: _isCashier,
+        nonCashOnly: !_isCashier,
       ),
     );
     if (!mounted || paid != true) return;
@@ -576,6 +607,30 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       const SnackBar(content: Text('Le paiement a été enregistré.')),
     );
     await _loadData();
+  }
+
+  Future<void> _transmitToCashier(Map<String, dynamic> expense) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await _expenseService.authorizePersonnelCashPayment(
+        expense['id'] as String,
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Demande transmise à la caisse du site.')),
+      );
+      await _loadData();
+    } catch (_) {
+      if (mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Transmission impossible. Vérifiez l’approbation et le site de la dépense.',
+            ),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _showActivity(String id) async {
@@ -616,8 +671,8 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                         [
                           row['actor_name'] ?? 'Utilisateur non renseigné',
                           if (DateTime.tryParse(
-                                row['created_at']?.toString() ?? '',
-                              )
+                            row['created_at']?.toString() ?? '',
+                          )
                               case final timestamp?)
                             DateFormat(
                               'dd/MM/yyyy HH:mm',
@@ -733,8 +788,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
             left: 4.w,
             right: 4.w,
             top: 3.h,
-            bottom:
-                MediaQuery.viewInsetsOf(context).bottom +
+            bottom: MediaQuery.viewInsetsOf(context).bottom +
                 MediaQuery.viewPaddingOf(context).bottom +
                 16,
           ),
@@ -779,7 +833,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                         onChanged: submitting
                             ? null
                             : (value) =>
-                                  setModalState(() => categoryId = value),
+                                setModalState(() => categoryId = value),
                       ),
                       if (RoleService.instance.hasPermission(
                         'categories.create',
@@ -829,8 +883,8 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                                     try {
                                       final id = await _expenseService
                                           .createCategory(value);
-                                      final updated = await _expenseService
-                                          .getCategories();
+                                      final updated =
+                                          await _expenseService.getCategories();
                                       if (context.mounted) {
                                         setModalState(() {
                                           categories
@@ -876,8 +930,8 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                               onChanged: (value) => amountInput = value,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
+                                decimal: true,
+                              ),
                               decoration: const InputDecoration(
                                 labelText: 'Montant',
                                 border: OutlineInputBorder(),

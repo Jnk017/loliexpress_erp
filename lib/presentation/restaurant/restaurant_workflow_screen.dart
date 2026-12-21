@@ -6,7 +6,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/request_id.dart';
 import '../../models/report_format.dart';
 import '../../services/restaurant_print_service.dart';
-import '../../widgets/operation_journal_action.dart';
 import 'restaurant_invoice_list.dart';
 import '../../widgets/screen_state_view.dart';
 import '../../widgets/session_account_action.dart';
@@ -312,7 +311,6 @@ class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
                 onPressed: () =>
                     Navigator.of(context).pushNamed('/notifications-center'),
                 icon: const Icon(Icons.notifications_outlined)),
-            const OperationJournalAction(),
             if (!widget.kitchen)
               IconButton(
                 tooltip: 'Factures restaurant',

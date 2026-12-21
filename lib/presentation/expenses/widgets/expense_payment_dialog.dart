@@ -13,6 +13,7 @@ class ExpensePaymentDialog extends StatefulWidget {
     required this.currency,
     required this.service,
     this.requireCashCount = false,
+    this.nonCashOnly = false,
   });
 
   final String expenseId;
@@ -20,6 +21,7 @@ class ExpensePaymentDialog extends StatefulWidget {
   final String currency;
   final ExpenseService service;
   final bool requireCashCount;
+  final bool nonCashOnly;
 
   @override
   State<ExpensePaymentDialog> createState() => _ExpensePaymentDialogState();
@@ -31,12 +33,19 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
   String? _error;
   bool _paying = false;
   final _notes = <int, int>{};
+  String _reference = '';
 
-  Future<List<Map<String, dynamic>>> _load() => widget.service
-      .getPaymentAccounts(widget.expenseId)
-      .then((rows) => widget.requireCashCount
-          ? rows.where((row) => row['kind'] == 'cash').toList()
-          : rows);
+  bool get _validReference =>
+      !widget.nonCashOnly || _reference.trim().isNotEmpty;
+
+  Future<List<Map<String, dynamic>>> _load() =>
+      widget.service.getPaymentAccounts(widget.expenseId).then(
+            (rows) => widget.requireCashCount
+                ? rows.where((row) => row['kind'] == 'cash').toList()
+                : widget.nonCashOnly
+                    ? rows.where((row) => row['kind'] == 'bank').toList()
+                    : rows,
+          );
 
   String _key(Map<String, dynamic> account) =>
       "${account['kind']}:${account['id']}";
@@ -62,7 +71,10 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
           ((account['payment_amount'] as num? ?? 0) * 100).round();
 
   Future<void> _pay(Map<String, dynamic> account) async {
-    if (_paying || _unavailable(account) != null || !_validCashCount(account)) {
+    if (_paying ||
+        _unavailable(account) != null ||
+        !_validCashCount(account) ||
+        !_validReference) {
       return;
     }
     setState(() {
@@ -75,6 +87,12 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
           widget.expenseId,
           account,
           CashCountGrid.payload(_notes),
+        );
+      } else if (widget.nonCashOnly) {
+        await widget.service.settleNonCashExpense(
+          widget.expenseId,
+          account,
+          _reference,
         );
       } else {
         await widget.service.markAsPaid(widget.expenseId, account);
@@ -122,9 +140,22 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text('Dépense : ${_money(widget.amount, widget.currency)}'),
+                    if (widget.nonCashOnly)
+                      TextField(
+                        enabled: !_paying,
+                        maxLength: 160,
+                        decoration: const InputDecoration(
+                          labelText: 'Référence du règlement',
+                          counterText: '',
+                        ),
+                        onChanged: (value) =>
+                            setState(() => _reference = value),
+                      ),
                     if (_error != null)
-                      Text(_error!,
-                          style: TextStyle(color: theme.colorScheme.error)),
+                      Text(
+                        _error!,
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
                     const SizedBox(height: 12),
                     if (snapshot.connectionState != ConnectionState.done)
                       const LinearProgressIndicator()
@@ -136,20 +167,24 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
                       )
                     else if (rows?.isEmpty ?? true)
                       const Text(
-                          'Aucun compte actif accessible pour cette dépense.')
+                        'Aucun compte actif accessible pour cette dépense.',
+                      )
                     else
                       DropdownButtonFormField<String>(
                         key: ValueKey(_accountKey),
                         initialValue: _accountKey,
                         isExpanded: true,
                         decoration: const InputDecoration(
-                            labelText: 'Compte à débiter'),
+                          labelText: 'Compte à débiter',
+                        ),
                         items: [
                           for (final row in rows!)
                             DropdownMenuItem(
                               value: _key(row),
-                              child: Text("${row['name']} · ${row['currency']}",
-                                  overflow: TextOverflow.ellipsis),
+                              child: Text(
+                                "${row['name']} · ${row['currency']}",
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                         ],
                         onChanged: _paying
@@ -163,15 +198,18 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
                       const SizedBox(height: 12),
                       if (account['balance'] case final num balance)
                         Text(
-                            'Solde : ${_money(balance, account['currency'] as String)}'),
+                          'Solde : ${_money(balance, account['currency'] as String)}',
+                        ),
                       if (payment != null)
                         Text(
-                            'Montant à débiter : ${_money(payment, account['currency'] as String)}',
-                            style: theme.textTheme.titleSmall),
+                          'Montant à débiter : ${_money(payment, account['currency'] as String)}',
+                          style: theme.textTheme.titleSmall,
+                        ),
                       if (rate != null)
                         Text(
-                            'Taux ${widget.currency == 'USD' ? 'vendeur' : 'acheteur'} : '
-                            '${NumberFormat.decimalPattern('fr').format(rate)} CDF/USD'),
+                          'Taux ${widget.currency == 'USD' ? 'vendeur' : 'acheteur'} : '
+                          '${NumberFormat.decimalPattern('fr').format(rate)} CDF/USD',
+                        ),
                       if (widget.requireCashCount)
                         CashCountGrid(
                           key: ValueKey(_accountKey),
@@ -183,21 +221,25 @@ class _ExpensePaymentDialogState extends State<ExpensePaymentDialog> {
                               setState(() => _notes[value] = count),
                         ),
                       if (_unavailable(account) case final String message)
-                        Text(message,
-                            style: TextStyle(color: theme.colorScheme.error)),
+                        Text(
+                          message,
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
                     ],
                   ],
                 ),
               ),
               actions: [
                 TextButton(
-                    onPressed: _paying ? null : () => Navigator.pop(context),
-                    child: const Text('Annuler')),
+                  onPressed: _paying ? null : () => Navigator.pop(context),
+                  child: const Text('Annuler'),
+                ),
                 FilledButton(
                   onPressed: _paying ||
                           account == null ||
                           _unavailable(account) != null ||
-                          !_validCashCount(account)
+                          !_validCashCount(account) ||
+                          !_validReference
                       ? null
                       : () => _pay(account),
                   child: Text(_paying ? 'Paiement…' : 'Confirmer le paiement'),

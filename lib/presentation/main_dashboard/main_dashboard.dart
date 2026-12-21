@@ -1,3 +1,4 @@
+import '../stock_sessions/stock_sessions.dart';
 import '../../widgets/approvals_hub.dart';
 import '../vault_transfers/vault_transfers.dart';
 import '../../widgets/management_overview.dart';
@@ -340,7 +341,6 @@ class _MainDashboardState extends State<MainDashboard>
         isSyncing: _isSyncing,
         lastSyncTime: _lastSyncTime,
         actions: [
-          const VaultAccessButton(),
           if (MasterChanges.canReview)
             IconButton(
                 icon: const Icon(Icons.fact_check_outlined),
@@ -501,15 +501,15 @@ class _MainDashboardState extends State<MainDashboard>
   }
 
   List<Widget> _forexReviewCards() => [
-        if (RoleService.instance.hasPermission('fx.rates.manage') ||
+        if (RoleService.instance.hasPermission('fx.requests.review') ||
             RoleService.instance.hasPermission('finance.fx_report'))
           WorkspaceActionCard(
             label: 'Demandes de change',
             icon: const Icon(Icons.fact_check_outlined),
             onPressed: () async {
               await openForexReview(context,
-                  readOnly:
-                      !RoleService.instance.hasPermission('fx.rates.manage'));
+                  readOnly: !RoleService.instance
+                      .hasPermission('fx.requests.review'));
               if (mounted) await _refreshData();
             },
           ),
@@ -550,8 +550,25 @@ class _MainDashboardState extends State<MainDashboard>
 
   List<Widget> _managementCards() => [
         const ApprovalsWorkspaceCard(),
-        if (!RoleService.instance.hasPermission('finance.reports'))
-          const VaultAccessButton(labeled: true),
+        const VaultAccessButton(labeled: true),
+        if (RoleService.instance.hasPermission('finance.reports'))
+          WorkspaceActionCard(
+            label: 'Sessions de caisse · tous les sites',
+            icon: const Icon(Icons.point_of_sale_outlined),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                  builder: (_) => const CashSessions(allSites: true)),
+            ),
+          ),
+        if (RoleService.instance.hasPermission('finance.reports'))
+          WorkspaceActionCard(
+            label: 'Sessions de stock · tous les sites',
+            icon: const Icon(Icons.inventory_2_outlined),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                  builder: (_) => const StockSessions(allSites: true)),
+            ),
+          ),
         if (RoleService.instance
                 .hasPermission('finance.expenses.pay_site_cash') &&
             RoleService.instance.canApproveExpenses &&

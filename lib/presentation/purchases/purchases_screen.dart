@@ -1,5 +1,4 @@
 import '../stock_sessions/stock_sessions.dart';
-import '../../widgets/operation_journal_action.dart';
 import '../../widgets/master_change_workflow.dart';
 import '../../widgets/session_account_action.dart';
 import 'package:file_picker/file_picker.dart';
@@ -190,10 +189,12 @@ class _PurchasesScreenState extends State<PurchasesScreen>
       final purchaseId = purchase['id'] as String;
       final detail = await service.getPurchaseById(purchaseId);
       if (!mounted || detail == null) return;
-      final lines =
-          List<Map<String, dynamic>>.from(detail['purchase_items'] as List);
-      final bills =
-          List<Map<String, dynamic>>.from(detail['supplier_bills'] as List);
+      final lines = List<Map<String, dynamic>>.from(
+        detail['purchase_items'] as List,
+      );
+      final bills = List<Map<String, dynamic>>.from(
+        detail['supplier_bills'] as List,
+      );
       final currency = detail['currency'] as String;
       final canReceive = (roles.hasPermission('purchases.receive') ||
               roles.hasPermission('purchases.manage')) &&
@@ -211,7 +212,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
           (
             'documents',
             Icons.description_outlined,
-            'Consulter les justificatifs'
+            'Consulter les justificatifs',
           ),
         if (canAttachProof)
           ('attach', Icons.attach_file, 'Joindre une facture d’achat'),
@@ -221,7 +222,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
           (
             'bill',
             Icons.receipt_long_outlined,
-            'Enregistrer une facture fournisseur'
+            'Enregistrer une facture fournisseur',
           ),
         if (canPay)
           ('pay', Icons.payments_outlined, 'Enregistrer un règlement'),
@@ -235,7 +236,8 @@ class _PurchasesScreenState extends State<PurchasesScreen>
           top: false,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.75),
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.75,
+            ),
             child: ListView(
               shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -276,15 +278,18 @@ class _PurchasesScreenState extends State<PurchasesScreen>
       } else if (operation == 'receive') {
         final line = await _choosePurchaseRow(
           'Article à réceptionner',
-          lines.where((row) =>
-              (row['quantity'] as int) >
-              (row['received_quantity'] as int? ?? 0)),
+          lines.where(
+            (row) =>
+                (row['quantity'] as int) >
+                (row['received_quantity'] as int? ?? 0),
+          ),
           (row) =>
               "${row['products']?['name'] ?? 'Article'} · ${_receiptQuantityLabel(row, (row['quantity'] as int) - (row['received_quantity'] as int? ?? 0))}",
         );
         if (!mounted || line == null) return;
-        final warehouses =
-            await service.getReceiptWarehouses(line['id'] as String);
+        final warehouses = await service.getReceiptWarehouses(
+          line['id'] as String,
+        );
         if (!mounted) return;
         final warehouse = await _choosePurchaseRow(
           'Entrepôt de réception',
@@ -296,71 +301,83 @@ class _PurchasesScreenState extends State<PurchasesScreen>
         if (!await _canReceiveAt(warehouse['id'] as String) || !mounted) return;
         final requestId = newRequestId();
         await _submitPurchaseOperation(
-            'Réception physique', [_receiptInputLabel(line)], (values) async {
-          final quantity = int.tryParse(values.single);
-          if (quantity == null || quantity <= 0) {
-            throw const FormatException('Quantité invalide');
-          }
-          await service.receivePurchaseItem(
-            purchaseItemId: line['id'] as String,
-            warehouseId: warehouse['id'] as String,
-            quantity: quantity,
-            requestId: requestId,
-          );
-        });
-      } else if (operation == 'bill') {
-        await _submitPurchaseOperation('Facture fournisseur', [
-          'Numéro de facture',
-          'Date de facture (AAAA-MM-JJ)',
-          'Échéance (AAAA-MM-JJ)',
-          'Marchandises HT hors livraison ($currency)',
-          'Livraison HT ($currency, 0 si aucune)',
-          'Total TTC ($currency)',
-        ], (values) async {
-          for (final index in [1, 2]) {
-            final date = DateTime.tryParse(values[index]);
-            if (date == null ||
-                DateFormat('yyyy-MM-dd').format(date) != values[index]) {
-              throw const FormatException(
-                  'Saisissez les dates au format AAAA-MM-JJ.');
+          'Réception physique',
+          [_receiptInputLabel(line)],
+          (values) async {
+            final quantity = int.tryParse(values.single);
+            if (quantity == null || quantity <= 0) {
+              throw const FormatException('Quantité invalide');
             }
-          }
-          final goods = double.tryParse(values[3].replaceAll(',', '.'));
-          final delivery = double.tryParse(values[4].replaceAll(',', '.'));
-          if (goods == null ||
-              delivery == null ||
-              !goods.isFinite ||
-              !delivery.isFinite ||
-              goods < 0 ||
-              delivery < 0) {
-            throw const FormatException(
-                'Indiquez les montants HT, ou 0 si aucun.');
-          }
-          await service.registerSupplierBill(
-            purchaseId: purchaseId,
-            billNumber: values[0],
-            invoiceDate: values[1],
-            dueDate: values[2],
-            merchandiseNet: goods,
-            deliveryNet: delivery,
-            amount: _readOperationAmount(values[5]),
-          );
-        });
+            await service.receivePurchaseItem(
+              purchaseItemId: line['id'] as String,
+              warehouseId: warehouse['id'] as String,
+              quantity: quantity,
+              requestId: requestId,
+            );
+          },
+        );
+      } else if (operation == 'bill') {
+        await _submitPurchaseOperation(
+          'Facture fournisseur',
+          [
+            'Numéro de facture',
+            'Date de facture (AAAA-MM-JJ)',
+            'Échéance (AAAA-MM-JJ)',
+            'Marchandises HT hors livraison ($currency)',
+            'Livraison HT ($currency, 0 si aucune)',
+            'Total TTC ($currency)',
+          ],
+          (values) async {
+            for (final index in [1, 2]) {
+              final date = DateTime.tryParse(values[index]);
+              if (date == null ||
+                  DateFormat('yyyy-MM-dd').format(date) != values[index]) {
+                throw const FormatException(
+                  'Saisissez les dates au format AAAA-MM-JJ.',
+                );
+              }
+            }
+            final goods = double.tryParse(values[3].replaceAll(',', '.'));
+            final delivery = double.tryParse(values[4].replaceAll(',', '.'));
+            if (goods == null ||
+                delivery == null ||
+                !goods.isFinite ||
+                !delivery.isFinite ||
+                goods < 0 ||
+                delivery < 0) {
+              throw const FormatException(
+                'Indiquez les montants HT, ou 0 si aucun.',
+              );
+            }
+            await service.registerSupplierBill(
+              purchaseId: purchaseId,
+              billNumber: values[0],
+              invoiceDate: values[1],
+              dueDate: values[2],
+              merchandiseNet: goods,
+              deliveryNet: delivery,
+              amount: _readOperationAmount(values[5]),
+            );
+          },
+        );
       } else {
         final bill = await _choosePurchaseRow(
           'Facture à régler',
           bills.where(
-              (row) => (row['amount'] as num) > (row['amount_paid'] as num)),
+            (row) => (row['amount'] as num) > (row['amount_paid'] as num),
+          ),
           (row) =>
               "${row['bill_number']} · ${(row['amount'] as num) - (row['amount_paid'] as num)} ${row['currency']}",
         );
         if (!mounted || bill == null) return;
         final requestId = newRequestId();
         final account = await pickTreasuryAccount(
-            context, bill['currency'] as String,
-            incoming: false,
-            includeMobileMoney: true,
-            document: (kind: 'supplier_bill', id: bill['id'] as String));
+          context,
+          bill['currency'] as String,
+          incoming: false,
+          includeMobileMoney: true,
+          document: (kind: 'supplier_bill', id: bill['id'] as String),
+        );
         if (!mounted || account == null) return;
         await _submitPurchaseOperation(
           'Règlement fournisseur',
@@ -398,8 +415,10 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     if (file == null || !mounted) return;
     final url = await service.getDocumentUrl(file['file_path'] as String);
     if (!mounted) return;
-    if (!await launchUrl(Uri.parse(url),
-        mode: LaunchMode.externalApplication)) {
+    if (!await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    )) {
       throw StateError('Application indisponible');
     }
   }
@@ -442,8 +461,11 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     );
   }
 
-  Future<void> _submitPurchaseOperation(String title, List<String> fields,
-      Future<void> Function(List<String>) submit) async {
+  Future<void> _submitPurchaseOperation(
+    String title,
+    List<String> fields,
+    Future<void> Function(List<String>) submit,
+  ) async {
     final values = List<String>.filled(fields.length, '');
     var busy = false;
     var submitted = false;
@@ -457,19 +479,24 @@ class _PurchasesScreenState extends State<PurchasesScreen>
           child: AlertDialog(
             title: Text(title),
             content: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                for (var index = 0; index < fields.length; index++)
-                  TextField(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var index = 0; index < fields.length; index++)
+                    TextField(
                       enabled: !submitted,
                       decoration: InputDecoration(labelText: fields[index]),
-                      onChanged: (value) => values[index] = value.trim()),
-                if (error != null) Text(error!),
-              ]),
+                      onChanged: (value) => values[index] = value.trim(),
+                    ),
+                  if (error != null) Text(error!),
+                ],
+              ),
             ),
             actions: [
               TextButton(
-                  onPressed: busy ? null : () => Navigator.pop(dialogContext),
-                  child: const Text('Fermer')),
+                onPressed: busy ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Fermer'),
+              ),
               FilledButton(
                 onPressed: busy
                     ? null
@@ -553,18 +580,22 @@ class _PurchasesScreenState extends State<PurchasesScreen>
   Future<bool> _canReceiveAt(String site) async {
     if (await StockSessions.isOpen(site)) return true;
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text(
-            'Une ouverture de stock approuvée est nécessaire pour réceptionner.'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Une ouverture de stock approuvée est nécessaire pour réceptionner.',
+          ),
+        ),
+      );
     }
     return false;
   }
 
   Future<void> _receiveWarehouseLine(Map<String, dynamic> line) async {
     try {
-      final warehouses = await PurchaseService.instance
-          .getReceiptWarehouses(line['purchase_item_id'] as String);
+      final warehouses = await PurchaseService.instance.getReceiptWarehouses(
+        line['purchase_item_id'] as String,
+      );
       if (!mounted) return;
       final warehouse = await _choosePurchaseRow(
         'Entrepôt de réception',
@@ -606,7 +637,6 @@ class _PurchasesScreenState extends State<PurchasesScreen>
       appBar: AppBar(
         title: const Text('Réception des marchandises'),
         actions: [
-          const OperationJournalAction(),
           const SessionAccountAction(),
           IconButton(
             tooltip: 'Actualiser',
@@ -620,7 +650,9 @@ class _PurchasesScreenState extends State<PurchasesScreen>
             ? const Center(child: CircularProgressIndicator())
             : _errorMessage != null
                 ? ScreenStateView.error(
-                    message: _errorMessage!, onAction: _loadPurchases)
+                    message: _errorMessage!,
+                    onAction: _loadPurchases,
+                  )
                 : _purchases.isEmpty
                     ? ScreenStateView(
                         icon: Icons.inventory_2_outlined,
@@ -656,16 +688,20 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     return Scaffold(
       appBar: CustomAppBar(
         title: 'Achats',
-        root: true,
+        root: !Navigator.of(context).canPop(),
+        showBackButton: Navigator.of(context).canPop(),
         actions: [
-          if (const [UserRole.admin, UserRole.comptable]
-              .contains(RoleService.instance.currentRole))
+          if (const [
+            UserRole.admin,
+            UserRole.comptable,
+          ].contains(RoleService.instance.currentRole))
             IconButton(
               tooltip: 'Ristournes fournisseurs',
               icon: const Icon(Icons.payments_outlined),
               onPressed: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(
-                    builder: (_) => const SupplierRebatesScreen()),
+                  builder: (_) => const SupplierRebatesScreen(),
+                ),
               ),
             ),
           IconButton(
@@ -731,11 +767,11 @@ class _PurchasesScreenState extends State<PurchasesScreen>
 
     return ListView.builder(
       padding: EdgeInsets.fromLTRB(
-          3.w,
-          3.w,
-          3.w,
-          (_canCreatePurchase ? 88 : 24) +
-              MediaQuery.paddingOf(context).bottom),
+        3.w,
+        3.w,
+        3.w,
+        (_canCreatePurchase ? 88 : 24) + MediaQuery.paddingOf(context).bottom,
+      ),
       itemCount: _purchases.length,
       itemBuilder: (context, index) => _buildPurchaseCard(_purchases[index]),
     );
@@ -789,8 +825,10 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                   ),
                 ),
                 Container(
-                  padding:
-                      EdgeInsets.symmetric(horizontal: 2.w, vertical: 0.5.h),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 2.w,
+                    vertical: 0.5.h,
+                  ),
                   decoration: BoxDecoration(
                     color: _getStatusColor(status).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
@@ -840,11 +878,14 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                 Icon(Icons.payment, size: 14, color: Colors.grey),
                 SizedBox(width: 1.w),
                 Container(
-                  padding:
-                      EdgeInsets.symmetric(horizontal: 1.5.w, vertical: 0.3.h),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 1.5.w,
+                    vertical: 0.3.h,
+                  ),
                   decoration: BoxDecoration(
-                    color: _getPaymentStatusColor(paymentStatus)
-                        .withValues(alpha: 0.1),
+                    color: _getPaymentStatusColor(
+                      paymentStatus,
+                    ).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -877,8 +918,13 @@ Future<PlatformFile?> _pickPurchaseProof() async {
   if (bytes == null ||
       bytes.isEmpty ||
       bytes.length > 5 * 1024 * 1024 ||
-      !const ['pdf', 'jpg', 'jpeg', 'png', 'webp']
-          .contains(file.extension?.toLowerCase())) {
+      !const [
+        'pdf',
+        'jpg',
+        'jpeg',
+        'png',
+        'webp',
+      ].contains(file.extension?.toLowerCase())) {
     throw const FormatException('Justificatif invalide');
   }
   return file;
@@ -911,18 +957,22 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
       .toList();
   bool get _canChangeSupplier =>
       _editing &&
-      _items.every((item) =>
-          item.productId == null && item.quantity == 0 && item.unitCost == 0);
+      _items.every(
+        (item) =>
+            item.productId == null && item.quantity == 0 && item.unitCost == 0,
+      );
   String? _selectedSupplierId;
   String _selectedCurrency = 'CDF';
   String _stockPurpose = 'resale';
   String? _selectedSiteId;
   List<Map<String, dynamic>> _sites = [];
 
-  List<String> get _destinations => List<String>.from(_sites
-          .where((row) => row['id'] == _selectedSiteId)
-          .firstOrNull?['destinations'] as List? ??
-      const []);
+  List<String> get _destinations => List<String>.from(
+        _sites
+                .where((row) => row['id'] == _selectedSiteId)
+                .firstOrNull?['destinations'] as List? ??
+            const [],
+      );
 
   void _selectSite(String? site) {
     _selectedSiteId = site;
@@ -967,15 +1017,18 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
         if (!_editing) return;
         if (!_sites.any((row) => row['id'] == _selectedSiteId)) {
           _selectSite(
-              _sites.length == 1 ? _sites.single['id'] as String : null);
+            _sites.length == 1 ? _sites.single['id'] as String : null,
+          );
         }
         if (!_suppliers.any((row) => row['id'] == _selectedSupplierId)) {
           _selectedSupplierId = null;
         }
         final available = {for (final product in _products) product['id']};
         final previousCount = _items.length;
-        _items.removeWhere((item) =>
-            item.productId != null && !available.contains(item.productId));
+        _items.removeWhere(
+          (item) =>
+              item.productId != null && !available.contains(item.productId),
+        );
         if (_items.length != previousCount) {
           _formError =
               'Certaines références ne sont plus disponibles chez ce fournisseur.';
@@ -1006,8 +1059,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
       if (mounted && file != null) setState(() => _proof = file);
     } catch (_) {
       if (mounted) {
-        setState(() =>
-            _formError = 'Choisissez un PDF ou une image de 5 Mo maximum.');
+        setState(
+          () => _formError = 'Choisissez un PDF ou une image de 5 Mo maximum.',
+        );
       }
     }
   }
@@ -1037,20 +1091,25 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
         _suppliers.where((row) => row['id'] == _selectedSupplierId).firstOrNull;
     if (supplier == null) return;
     Map<String, dynamic>? saved;
-    final submitted = await showMasterRecordEditor(context,
-        entity: 'supplier',
-        title: 'Modifier le fournisseur',
-        row: supplier,
-        fields: const {
-          'company_name': 'Nom',
-          'contact_person': 'Contact',
-          'address': 'Adresse',
-          'phone': 'Téléphone',
-          'email': 'E-mail'
-        }, updateRecord: (patch) async {
-      saved = await PurchaseService.instance
-          .updateSupplier(supplier['id'] as String, patch);
-    });
+    final submitted = await showMasterRecordEditor(
+      context,
+      entity: 'supplier',
+      title: 'Modifier le fournisseur',
+      row: supplier,
+      fields: const {
+        'company_name': 'Nom',
+        'contact_person': 'Contact',
+        'address': 'Adresse',
+        'phone': 'Téléphone',
+        'email': 'E-mail',
+      },
+      updateRecord: (patch) async {
+        saved = await PurchaseService.instance.updateSupplier(
+          supplier['id'] as String,
+          patch,
+        );
+      },
+    );
     if (!submitted || !mounted) return;
     if (saved case final row?) {
       setState(() {
@@ -1059,10 +1118,15 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
             .toList();
       });
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(MasterChanges.reviewer
-            ? 'Fournisseur modifié.'
-            : 'Demande envoyée pour validation.')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          MasterChanges.reviewer
+              ? 'Fournisseur modifié.'
+              : 'Demande envoyée pour validation.',
+        ),
+      ),
+    );
   }
 
   void _addItem() {
@@ -1094,20 +1158,26 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
         return;
       }
       if (_selectedSiteId == null || !_destinations.contains(_stockPurpose)) {
-        setState(() => _formError =
-            'Sélectionnez un site et une destination de stock compatibles.');
+        setState(
+          () => _formError =
+              'Sélectionnez un site et une destination de stock compatibles.',
+        );
         return;
       }
       final available = {for (final product in _products) product['id']};
       if (_items.isEmpty ||
-          _items.any((item) =>
-              !available.contains(item.productId) ||
-              item.quantity <= 0 ||
-              item.stockQuantity > 2147483647 ||
-              !item.unitCost.isFinite ||
-              item.unitCost <= 0)) {
-        setState(() => _formError =
-            'Renseignez le produit, la quantité et le coût de chaque ligne.');
+          _items.any(
+            (item) =>
+                !available.contains(item.productId) ||
+                item.quantity <= 0 ||
+                item.stockQuantity > 2147483647 ||
+                !item.unitCost.isFinite ||
+                item.unitCost <= 0,
+          )) {
+        setState(
+          () => _formError =
+              'Renseignez le produit, la quantité et le coût de chaque ligne.',
+        );
         return;
       }
     }
@@ -1138,9 +1208,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
       if (proof != null) await _uploadPurchaseProof(_savedPurchaseId!, proof);
       if (!mounted) return;
       Navigator.of(context).pop(true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Achat enregistré.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Achat enregistré.')));
     } on PostgrestException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -1189,16 +1259,15 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Nouvel achat',
-                      style: theme.textTheme.titleLarge,
-                    ),
+                    Text('Nouvel achat', style: theme.textTheme.titleLarge),
                     const SizedBox(height: AppTheme.spaceLarge),
                     if (_lookupFailed)
                       TextButton(
-                          onPressed: _editing ? _loadData : null,
-                          child: const Text(
-                              'Réessayer le chargement des références')),
+                        onPressed: _editing ? _loadData : null,
+                        child: const Text(
+                          'Réessayer le chargement des références',
+                        ),
+                      ),
                     DropdownButtonFormField<String>(
                       isExpanded: true,
                       key: ValueKey(_selectedSupplierId),
@@ -1208,10 +1277,12 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                         prefixIcon: Icon(Icons.business),
                       ),
                       items: _suppliers
-                          .map((s) => DropdownMenuItem<String>(
-                                value: s['id'] as String,
-                                child: Text(s['company_name'] ?? 'Sans nom'),
-                              ))
+                          .map(
+                            (s) => DropdownMenuItem<String>(
+                              value: s['id'] as String,
+                              child: Text(s['company_name'] ?? 'Sans nom'),
+                            ),
+                          )
                           .toList(),
                       onChanged: !_canChangeSupplier || _suppliers.isEmpty
                           ? null
@@ -1222,12 +1293,16 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                     ),
                     if (_editing && !_canChangeSupplier)
                       const Text(
-                          'Retirez les lignes saisies pour changer de fournisseur.'),
+                        'Retirez les lignes saisies pour changer de fournisseur.',
+                      ),
                     if (_suppliers.isEmpty && !_lookupFailed)
                       const Text(
-                          'Aucun fournisseur actif. Créez un fournisseur pour continuer.'),
-                    if (const [UserRole.admin, UserRole.acheteur]
-                        .contains(RoleService.instance.currentRole))
+                        'Aucun fournisseur actif. Créez un fournisseur pour continuer.',
+                      ),
+                    if (const [
+                      UserRole.admin,
+                      UserRole.acheteur,
+                    ].contains(RoleService.instance.currentRole))
                       TextButton.icon(
                         onPressed: _canChangeSupplier ? _createSupplier : null,
                         icon: const Icon(Icons.person_add_alt),
@@ -1236,9 +1311,10 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                     if (_selectedSupplierId != null &&
                         RoleService.instance.hasPermission('purchases.manage'))
                       TextButton.icon(
-                          onPressed: _editSupplier,
-                          icon: const Icon(Icons.edit_outlined),
-                          label: const Text('Modifier le fournisseur')),
+                        onPressed: _editSupplier,
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Modifier le fournisseur'),
+                      ),
                     const SizedBox(height: AppTheme.spaceLarge),
                     DropdownButtonFormField<String>(
                       key: ValueKey(_selectedCurrency),
@@ -1249,9 +1325,13 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                       ),
                       items: const [
                         DropdownMenuItem(
-                            value: 'CDF', child: Text('CDF (franc congolais)')),
+                          value: 'CDF',
+                          child: Text('CDF (franc congolais)'),
+                        ),
                         DropdownMenuItem(
-                            value: 'USD', child: Text('USD (Dollar US)')),
+                          value: 'USD',
+                          child: Text('USD (Dollar US)'),
+                        ),
                       ],
                       onChanged: !_editing
                           ? null
@@ -1265,13 +1345,15 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                       key: ValueKey(_selectedSiteId),
                       initialValue: _selectedSiteId,
                       isExpanded: true,
-                      decoration:
-                          const InputDecoration(labelText: 'Site de réception'),
+                      decoration: const InputDecoration(
+                        labelText: 'Site de réception',
+                      ),
                       items: [
                         for (final site in _sites)
                           DropdownMenuItem(
-                              value: site['id'] as String,
-                              child: Text(site['name'] as String)),
+                            value: site['id'] as String,
+                            child: Text(site['name'] as String),
+                          ),
                       ],
                       onChanged: !_editing || _sites.isEmpty
                           ? null
@@ -1286,14 +1368,17 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                           ? _stockPurpose
                           : null,
                       decoration: const InputDecoration(
-                          labelText: 'Destination du stock'),
+                        labelText: 'Destination du stock',
+                      ),
                       items: [
                         for (final purpose in _destinations)
                           DropdownMenuItem(
                             value: purpose,
-                            child: Text(purpose == 'kitchen'
-                                ? 'Stock cuisine'
-                                : 'Stock de revente'),
+                            child: Text(
+                              purpose == 'kitchen'
+                                  ? 'Stock cuisine'
+                                  : 'Stock de revente',
+                            ),
                           ),
                       ],
                       onChanged: !_editing || _destinations.isEmpty
@@ -1313,7 +1398,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                         Text(
                           'Produits',
                           style: TextStyle(
-                              fontSize: 13.sp, fontWeight: FontWeight.w600),
+                            fontSize: 13.sp,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         TextButton.icon(
                           onPressed: _editing && _products.isNotEmpty
@@ -1325,16 +1412,20 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                       ],
                     ),
                     if (_products.isEmpty && !_lookupFailed)
-                      Text(_selectedSupplierId == null
-                          ? 'Sélectionnez un fournisseur pour afficher ses produits.'
-                          : 'Aucun produit actif n’est rattaché à ce fournisseur.'),
+                      Text(
+                        _selectedSupplierId == null
+                            ? 'Sélectionnez un fournisseur pour afficher ses produits.'
+                            : 'Aucun produit actif n’est rattaché à ce fournisseur.',
+                      ),
                     if (_products.isEmpty && RoleService.instance.canEditPrices)
                       TextButton(
                         onPressed: !_editing
                             ? null
                             : () async {
                                 await Navigator.pushNamed(
-                                    context, '/product-catalog');
+                                  context,
+                                  '/product-catalog',
+                                );
                                 if (mounted) await _loadData();
                               },
                         child: const Text('Ouvrir le catalogue'),
@@ -1351,7 +1442,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                           Text(
                             'Total:',
                             style: TextStyle(
-                                fontSize: 14.sp, fontWeight: FontWeight.bold),
+                              fontSize: 14.sp,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                           Text(
                             '${_totalAmount.toStringAsFixed(2)} $_selectedCurrency',
@@ -1376,9 +1469,11 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                           ),
                           onPressed: _isSubmitting ? null : _selectProof,
                           icon: const Icon(Icons.attach_file),
-                          label: Text(_proof == null
-                              ? 'Joindre la facture d’achat'
-                              : 'Remplacer la facture'),
+                          label: Text(
+                            _proof == null
+                                ? 'Joindre la facture d’achat'
+                                : 'Remplacer la facture',
+                          ),
                         ),
                       ),
                     ),
@@ -1395,8 +1490,11 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                           ),
                           title: Tooltip(
                             message: proof.name,
-                            child: Text(proof.name,
-                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            child: Text(
+                              proof.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                           trailing: IconButton(
                             tooltip: 'Retirer la pièce jointe',
@@ -1415,8 +1513,10 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                     ],
                     const SizedBox(height: AppTheme.spaceMedium),
                     if (_formError != null)
-                      Text(_formError!,
-                          style: TextStyle(color: theme.colorScheme.error)),
+                      Text(
+                        _formError!,
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
                     const SizedBox(height: AppTheme.spaceMedium),
                     OverflowBar(
                       alignment: MainAxisAlignment.end,
@@ -1428,7 +1528,8 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                               ? null
                               : () => Navigator.pop(context),
                           child: Text(
-                              _savedPurchaseId == null ? 'Annuler' : 'Fermer'),
+                            _savedPurchaseId == null ? 'Annuler' : 'Fermer',
+                          ),
                         ),
                         FilledButton(
                           onPressed: _isSubmitting ||
@@ -1439,14 +1540,17 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                               ? const SizedBox(
                                   width: 20,
                                   height: 20,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 )
-                              : Text(_savedPurchaseId == null
-                                  ? 'Créer'
-                                  : _proof == null
-                                      ? 'Terminer'
-                                      : 'Réessayer l’envoi'),
+                              : Text(
+                                  _savedPurchaseId == null
+                                      ? 'Créer'
+                                      : _proof == null
+                                          ? 'Terminer'
+                                          : 'Réessayer l’envoi',
+                                ),
                         ),
                       ],
                     ),
@@ -1481,38 +1585,41 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
               children: [
                 Expanded(
                   child: LayoutBuilder(
-                      builder: (context, constraints) => DropdownMenu<String>(
-                            width: constraints.maxWidth,
-                            initialSelection: item.productId,
-                            enabled: _editing && _products.isNotEmpty,
-                            enableFilter: true,
-                            requestFocusOnTap: true,
-                            label: const Text('Rechercher un produit'),
-                            dropdownMenuEntries: [
-                              for (final row in _products)
-                                DropdownMenuEntry(
-                                    value: row['id'] as String,
-                                    label:
-                                        row['name'] as String? ?? 'Sans nom'),
-                            ],
-                            onSelected: (value) {
-                              final selected = _products
-                                  .where((row) => row['id'] == value)
-                                  .firstOrNull;
-                              setState(() {
-                                item.productId = value;
-                                item.purchaseUnit =
-                                    selected?['stock_unit'] as String?;
-                                item.packagingFactor = 1;
-                              });
-                            },
-                          )),
+                    builder: (context, constraints) => DropdownMenu<String>(
+                      width: constraints.maxWidth,
+                      initialSelection: item.productId,
+                      enabled: _editing && _products.isNotEmpty,
+                      enableFilter: true,
+                      requestFocusOnTap: true,
+                      label: const Text('Rechercher un produit'),
+                      dropdownMenuEntries: [
+                        for (final row in _products)
+                          DropdownMenuEntry(
+                            value: row['id'] as String,
+                            label: row['name'] as String? ?? 'Sans nom',
+                          ),
+                      ],
+                      onSelected: (value) {
+                        final selected = _products
+                            .where((row) => row['id'] == value)
+                            .firstOrNull;
+                        setState(() {
+                          item.productId = value;
+                          item.purchaseUnit =
+                              selected?['stock_unit'] as String?;
+                          item.packagingFactor = 1;
+                        });
+                      },
+                    ),
+                  ),
                 ),
                 SizedBox(width: 2.w),
                 IconButton(
                   onPressed: _editing ? () => _removeItem(index) : null,
-                  icon: Icon(Icons.delete_outline,
-                      color: Theme.of(context).colorScheme.error),
+                  icon: Icon(
+                    Icons.delete_outline,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
                   iconSize: 20,
                 ),
               ],
@@ -1559,7 +1666,8 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: Text(
-                        'Quantité à réceptionner en stock : ${item.stockQuantity} $stockUnit'),
+                      'Quantité à réceptionner en stock : ${item.stockQuantity} $stockUnit',
+                    ),
                   ),
                 ),
             ],

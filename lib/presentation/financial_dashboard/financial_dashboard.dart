@@ -1,9 +1,7 @@
-import '../vault_transfers/vault_transfers.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/report_format.dart';
@@ -29,20 +27,6 @@ class FinancialDashboard extends StatefulWidget {
 }
 
 class _FinancialDashboardState extends State<FinancialDashboard> {
-  late final Future<bool> _canReviewCash = _loadCashReviewAccess();
-
-  Future<bool> _loadCashReviewAccess() async {
-    try {
-      return await Supabase.instance.client
-              .rpc('daily_control_has_role', params: {
-            'p_roles': ['comptable']
-          }) ==
-          true;
-    } catch (_) {
-      return false;
-    }
-  }
-
   late final _service = widget.service ?? FinancialDashboardService();
   late final _today = DateUtils.dateOnly(DateTime.now());
   late var _range =
@@ -156,21 +140,10 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
       appBar: AppBar(
         title: const Text('Tableau financier'),
         actions: [
-          FutureBuilder<bool>(
-            future: _canReviewCash,
-            builder: (context, snapshot) => snapshot.data == false
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const VaultAccessButton(),
-                      IconButton(
-                        tooltip: 'Actualiser',
-                        onPressed: _loading ? null : () => _refresh(),
-                        icon: const Icon(Icons.refresh),
-                      ),
-                    ],
-                  )
-                : const SizedBox.shrink(),
+          IconButton(
+            tooltip: 'Actualiser',
+            onPressed: _loading ? null : () => _refresh(),
+            icon: const Icon(Icons.refresh),
           ),
           if (RoleService.instance.canManageUsers)
             PopupMenuButton<String>(
