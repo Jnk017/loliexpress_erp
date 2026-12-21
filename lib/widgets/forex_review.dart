@@ -111,7 +111,7 @@ class _ForexReviewState extends State<ForexReview> {
                                 '${_money.format(row['cdf_amount'])} CDF\n'
                                 'Taux · ${_money.format(row['rate'])} CDF/USD'
                                 '${_requestDetails(row)}'),
-                        trailing: const Icon(Icons.chevron_right),
+                        trailing: widget.readOnly ? null : const Icon(Icons.chevron_right),
                         onTap: widget.readOnly || _reviewing
                             ? null
                             : () => _review(row),

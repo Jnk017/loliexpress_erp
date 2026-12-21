@@ -70,7 +70,7 @@ void main() {
                 'closing_amount': 0,
               },
             ];
-          case 'submit_daily_control_opening':
+          case 'submit_cash_register_opening':
             writes.add(jsonDecode(request.body) as Map<String, dynamic>);
             status = 'pending_opening_approval';
             body = 'session-1';
@@ -171,7 +171,7 @@ void main() {
         {'denomination': 50, 'quantity': 1},
       ],
     });
-    expect(writes.single.containsKey('p_reason'), isFalse);
+    expect(writes.single['p_reason'], isNull);
     expect(writes.single['p_site'], 'site-1');
     expect(find.text('Ouverture à approuver'), findsOneWidget);
   });
@@ -232,6 +232,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Caissier UAT').last);
     await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Explications de l’écart'),
+      'Comptage physique vérifié',
+    );
+    await tester.pumpAndSettle();
     await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(writes.single, {
@@ -239,7 +245,7 @@ void main() {
       'p_counts': {'cdf': []},
       'p_reason': 'erreur_saisie',
       'p_responsible': 'cashier-1',
-      'p_comment': '',
+      'p_comment': 'Comptage physique vérifié',
     });
     expect(find.text('Clôture à approuver'), findsOneWidget);
   });

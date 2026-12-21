@@ -1,6 +1,8 @@
+import '../stock_sessions/stock_sessions.dart';
+import '../cash_sessions/cash_sessions.dart';
+import '../../widgets/workspace_action_card.dart';
 import '../../widgets/approvals_hub.dart';
 import '../vault_transfers/vault_transfers.dart';
-import '../../widgets/operation_journal_action.dart';
 import 'widgets/b2b_support_inbox.dart';
 import '../../widgets/session_account_action.dart';
 import '../reports_analytics/widgets/chart_widget.dart';
@@ -165,7 +167,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
       appBar: AppBar(
         title: const Text('Tableau de bord admin'),
         actions: [
-          const OperationJournalAction(),
           const SessionAccountAction(),
           IconButton(
             tooltip: 'Actualiser',
@@ -187,6 +188,22 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 additionalCards: [
                   const ApprovalsWorkspaceCard(),
                   const VaultAccessButton(labeled: true),
+                  WorkspaceActionCard(
+                    label: 'Sessions de caisse · tous les sites',
+                    icon: const Icon(Icons.point_of_sale_outlined),
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                          builder: (_) => const CashSessions(allSites: true)),
+                    ),
+                  ),
+                  WorkspaceActionCard(
+                    label: 'Sessions de stock · tous les sites',
+                    icon: const Icon(Icons.inventory_2_outlined),
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                          builder: (_) => const StockSessions(allSites: true)),
+                    ),
+                  ),
                   if (RoleService.instance.hasPermission('documents.admin'))
                     const B2bSupportInboxAction(),
                 ],

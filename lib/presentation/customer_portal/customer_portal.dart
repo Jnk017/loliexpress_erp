@@ -1,4 +1,3 @@
-import '../../widgets/operation_journal_action.dart';
 import '../../widgets/session_account_action.dart';
 import 'package:flutter/material.dart';
 import 'package:sizer/sizer.dart';
@@ -82,7 +81,6 @@ class _CustomerPortalState extends State<CustomerPortal>
             tooltip: 'Catalogue',
             onPressed: () => Navigator.pushNamed(context, '/product-catalog'),
           ),
-          const OperationJournalAction(),
           const SessionAccountAction(),
           IconButton(
             icon: CustomIconWidget(

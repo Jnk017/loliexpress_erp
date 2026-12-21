@@ -9,9 +9,11 @@ import '../../services/daily_z_print_service.dart';
 import '../cash_sessions/cash_sessions.dart';
 
 class StockSessions extends StatefulWidget {
-  const StockSessions({super.key, this.site, this.review = false});
+  const StockSessions(
+      {super.key, this.site, this.review = false, this.allSites = false});
   final String? site;
   final bool review;
+  final bool allSites;
 
   static Future<bool> isOpen(String site) async {
     try {
@@ -44,7 +46,7 @@ class _StockSessionsState extends State<StockSessions> {
         'pending_opening_approval',
         'pending_closing_approval',
       ]);
-    } else {
+    } else if (!widget.allSites) {
       query = query.eq('warehouse_id', widget.site!);
     }
     final rows = await query.order('session_date', ascending: false).limit(50);
@@ -145,6 +147,7 @@ class _StockSessionsState extends State<StockSessions> {
               final rows = snapshot.data!;
               final today = CashSessions.kinshasaDay(DateTime.now());
               final canOpen = !widget.review &&
+                  !widget.allSites &&
                   !rows.any(
                     (row) =>
                         row['status'] != 'rejected' &&
@@ -160,6 +163,7 @@ class _StockSessionsState extends State<StockSessions> {
                       child: const Text('Ouvrir le stock'),
                     ),
                   if (!widget.review &&
+                      !widget.allSites &&
                       !canOpen &&
                       rows.any(
                         (row) =>
@@ -193,7 +197,8 @@ class _StockSessionsState extends State<StockSessions> {
                         ),
                         onTap: widget.review ? () => _open(row) : null,
                         trailing: switch (row['status']) {
-                          'open' => TextButton(
+                          'open' when !widget.allSites && !widget.review =>
+                            TextButton(
                               onPressed: () => _open(row),
                               child: const Text('Clôturer'),
                             ),

@@ -50,7 +50,7 @@ void main() {
 
   final scenarios = <String, ({Set<String> permissions, Set<String> queues})>{
     'comptable': (
-      permissions: {'finance.fx_report'},
+      permissions: {'finance.fx_report', 'fx.requests.review'},
       queues: {
         'Caisse · ouverture et clôture',
         'Stock · ouverture et clôture',
@@ -64,7 +64,8 @@ void main() {
         permissions: {
           'finance.expenses.approve',
           'changes.review',
-          'fx.rates.manage'
+          'fx.rates.manage',
+          'fx.requests.review'
         },
         queues: {
           'Coffre et banque',

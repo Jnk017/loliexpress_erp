@@ -60,7 +60,7 @@ BEGIN
  END;
  IF NOT rejected THEN RAISE EXCEPTION 'Écart de clôture accepté sans responsable'; END IF;
  PERFORM public.submit_cash_register_closing(cdf_session,
-   jsonb_build_object(register_cdf,'[{"denomination":100,"quantity":1}]'::jsonb),'autre',cashier);
+   jsonb_build_object(register_cdf,'[{"denomination":100,"quantity":1}]'::jsonb),'autre',cashier,'Écart revérifié au comptage');
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant,'role','authenticated')::text,true);
  PERFORM public.review_daily_control_closing(cdf_session,true);
  SELECT * INTO request FROM public.daily_control_sessions WHERE id=cdf_session;

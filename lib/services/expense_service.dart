@@ -119,6 +119,30 @@ class ExpenseService {
     });
   }
 
+  Future<List<Map<String, dynamic>>> getExpenseRouting(Set<String> ids) async {
+    if (ids.isEmpty) return [];
+    final rows = await _client.rpc('list_expense_requesters', params: {
+      'p_ids': ids.toList(),
+    }) as List;
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> settleNonCashExpense(
+    String expenseId,
+    Map<String, dynamic> quote,
+    String reference,
+  ) async {
+    await _client.rpc('settle_expense_from_account', params: {
+      'p_expense_id': expenseId,
+      'p_kind': 'bank',
+      'p_account_id': quote['id'],
+      'p_payment_currency': quote['currency'],
+      'p_expected_rate': quote['rate'],
+      'p_expected_amount': quote['payment_amount'],
+      'p_reference': reference.trim(),
+    });
+  }
+
   Future<void> authorizePersonnelCashPayment(String expenseId) async {
     await _client.rpc('authorize_personnel_cash_payment', params: {
       'p_expense_id': expenseId,
