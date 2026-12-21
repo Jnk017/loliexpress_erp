@@ -14,13 +14,26 @@ BEGIN
  INSERT INTO public.cash_registers(id,name,currency,warehouse_id,opening_balance,current_balance)
  VALUES(register_cdf,'Test CDF','CDF',site,1000,1000),(register_usd,'Test USD','USD',site,0,0);
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier,'role','authenticated')::text,true);
- PERFORM public.submit_daily_control_opening(cdf_session,'cash',site,jsonb_build_object(register_cdf,'[]'::jsonb));
+ rejected:=false;
+ BEGIN
+   PERFORM public.submit_daily_control_opening(cdf_session,'cash',site,jsonb_build_object(register_cdf,'[]'::jsonb));
+ EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;
+ END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Ouverture à zéro acceptée malgré un théorique positif'; END IF;
+ PERFORM public.submit_daily_control_opening(cdf_session,'cash',site,jsonb_build_object(register_cdf,'[{"denomination":500,"quantity":1}]'::jsonb));
  PERFORM public.submit_daily_control_opening(usd_session,'cash',site,jsonb_build_object(register_usd,'[]'::jsonb));
- PERFORM public.submit_daily_control_opening(cdf_session,'cash',site,jsonb_build_object(register_cdf,'[]'::jsonb));
+ PERFORM public.submit_daily_control_opening(cdf_session,'cash',site,jsonb_build_object(register_cdf,'[{"denomination":500,"quantity":1}]'::jsonb));
  IF (SELECT count(*) FROM public.daily_control_cash_lines WHERE session_id=cdf_session)<>1
    OR (SELECT count(*) FROM public.list_site_cash_register_sessions(site))<>2
    OR (SELECT count(*) FROM public.list_cash_variance_responsibles(site))<>1
  THEN RAISE EXCEPTION 'Comptage individuel ou périmètre incorrect'; END IF;
+ rejected:=false;
+ BEGIN
+   INSERT INTO public.sales_orders(id,order_number,sales_rep_id,warehouse_id,subtotal,total_amount,currency)
+   VALUES(gen_random_uuid(),'TEST-8D-'||cdf_session,cashier,site,100,100,'CDF');
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN rejected:=true;
+ END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Vente Caissier acceptée avant approbation CDF'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant,'role','authenticated')::text,true);
  rejected:=false;
  BEGIN
@@ -37,6 +50,8 @@ BEGIN
  END;
  IF NOT rejected THEN RAISE EXCEPTION 'La caisse USD en attente est utilisable'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier,'role','authenticated')::text,true);
+ INSERT INTO public.sales_orders(id,order_number,sales_rep_id,warehouse_id,subtotal,total_amount,currency)
+ VALUES(gen_random_uuid(),'TEST-8D-'||cdf_session,cashier,site,100,100,'CDF');
  rejected:=false;
  BEGIN
    PERFORM public.submit_cash_register_closing(cdf_session,

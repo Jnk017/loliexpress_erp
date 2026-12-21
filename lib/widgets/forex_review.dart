@@ -196,6 +196,7 @@ class _ForexDecisionState extends State<_ForexDecision> {
           'Cette demande a déjà été rejetée' ||
           'Cette opération a déjà été exécutée' =>
             'Cette demande a déjà été traitée. Actualisez la liste.',
+          _ when error.code == '55000' => error.message,
           _ when error.code == '42501' =>
             'Vous ne pouvez pas traiter cette demande.',
           _ => 'Décision non enregistrée. Vérifiez les caisses et réessayez.',
@@ -264,7 +265,14 @@ class _ForexDecisionState extends State<_ForexDecision> {
                         'Une caisse USD et une caisse CDF actives sont requises.');
                   }
                   return Column(children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(buy
+                          ? 'Caisse de contrepartie · USD'
+                          : 'Caisse source · USD'),
+                    ),
                     DropdownButton<Map<String, dynamic>>(
+                      itemHeight: null,
                       isExpanded: true,
                       value: _usd,
                       hint: const Text('Caisse USD'),
@@ -272,8 +280,7 @@ class _ForexDecisionState extends State<_ForexDecision> {
                         for (final account in usd)
                           DropdownMenuItem(
                               value: account,
-                              child: Text(_accountLabel(account),
-                                  overflow: TextOverflow.ellipsis))
+                              child: Text(_accountLabel(account), maxLines: 2))
                       ],
                       onChanged: _busy
                           ? null
@@ -282,7 +289,14 @@ class _ForexDecisionState extends State<_ForexDecision> {
                                 _cdf = null;
                               }),
                     ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(!buy
+                          ? 'Caisse de contrepartie · CDF'
+                          : 'Caisse source · CDF'),
+                    ),
                     DropdownButton<String>(
+                      itemHeight: null,
                       isExpanded: true,
                       value: _cdf,
                       hint: const Text('Caisse CDF du même site'),
@@ -290,8 +304,7 @@ class _ForexDecisionState extends State<_ForexDecision> {
                         for (final account in cdf)
                           DropdownMenuItem(
                               value: account['id'] as String,
-                              child: Text(_accountLabel(account),
-                                  overflow: TextOverflow.ellipsis))
+                              child: Text(_accountLabel(account), maxLines: 2))
                       ],
                       onChanged: _busy || cdf.isEmpty
                           ? null
@@ -337,6 +350,7 @@ class _ForexDecisionState extends State<_ForexDecision> {
 
   String _accountLabel(Map<String, dynamic> account) {
     final site = (account['warehouse_locations'] as Map?)?['name'];
-    return '${account['name']}${site == null ? '' : ' · $site'}';
+    final name = account['name'] as String;
+    return site == null || site == name ? name : '$site · $name';
   }
 }

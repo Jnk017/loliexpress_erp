@@ -610,46 +610,53 @@ class _InventoryManagementState extends State<InventoryManagement>
     VoidCallback? onTap,
   }) {
     final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 64),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: AppTheme.loliexpressRed.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Center(
-                child: CustomIconWidget(
-                  iconName: icon,
-                  color: theme.brightness == Brightness.dark
-                      ? Colors.white
-                      : AppTheme.loliexpressRed,
-                  size: 24,
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      child: Opacity(
+        opacity: onTap == null ? 0.45 : 1,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 64),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: AppTheme.loliexpressRed.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Center(
+                    child: CustomIconWidget(
+                      iconName: icon,
+                      color: theme.brightness == Brightness.dark
+                          ? Colors.white
+                          : AppTheme.loliexpressRed,
+                      size: 24,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            SizedBox(width: 4.w),
-            Expanded(
-              child: Text(
-                label,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  fontWeight: FontWeight.w500,
+                SizedBox(width: 4.w),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ),
-              ),
+                CustomIconWidget(
+                  iconName: 'chevron_right',
+                  color: theme.colorScheme.onSurfaceVariant,
+                  size: 20,
+                ),
+              ],
             ),
-            CustomIconWidget(
-              iconName: 'chevron_right',
-              color: theme.colorScheme.onSurfaceVariant,
-              size: 20,
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -119,11 +119,13 @@ VALUES
  ('85000000-0000-0000-0000-000000000002','erp-documents','two/invoice.pdf','10000000-0000-0000-0000-000000000001');
 
 INSERT INTO public.cash_registers(id,name,currency,warehouse_id,opening_balance,current_balance)
-VALUES('86000000-0000-0000-0000-000000000001','RPC Settlement Cash','CDF','40000000-0000-0000-0000-000000000001',0,0);
+VALUES
+ ('86000000-0000-0000-0000-000000000001','RPC Settlement Cash','CDF','40000000-0000-0000-0000-000000000001',0,0),
+ ('86000000-0000-0000-0000-000000000002','RPC Settlement USD','USD','40000000-0000-0000-0000-000000000001',0,0);
 
 -- Start the ordinary operating day via the same RPCs used by Gate.
 DO $daily_fixture$
-DECLARE cash_session uuid:=gen_random_uuid(); stock_session uuid:=gen_random_uuid();
+DECLARE cash_session uuid:=gen_random_uuid(); usd_session uuid:=gen_random_uuid(); stock_session uuid:=gen_random_uuid();
  site constant uuid:='40000000-0000-0000-0000-000000000001';
  cashier constant uuid:='10000000-0000-0000-0000-00000000000a';
 BEGIN
@@ -133,10 +135,13 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',cashier::text,true);
  PERFORM public.submit_daily_control_opening(cash_session,'cash',site,
    '{"86000000-0000-0000-0000-000000000001":[]}'::jsonb);
+ PERFORM public.submit_daily_control_opening(usd_session,'cash',site,
+   '{"86000000-0000-0000-0000-000000000002":[]}'::jsonb);
  PERFORM set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',true);
  PERFORM public.submit_daily_control_opening(stock_session,'stock',site,'{}');
  PERFORM set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',true);
  PERFORM public.review_daily_control_opening(cash_session,true);
+ PERFORM public.review_daily_control_opening(usd_session,true);
  PERFORM public.review_daily_control_opening(stock_session,true);
 END
 $daily_fixture$;

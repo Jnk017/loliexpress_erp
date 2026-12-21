@@ -8,6 +8,7 @@ class CashCountGrid extends StatelessWidget {
     required this.currency,
     required this.counts,
     required this.onChanged,
+    this.onCleared,
     this.enabled = true,
     this.referenceCounts,
     this.title = 'Billetage encaissé',
@@ -16,6 +17,7 @@ class CashCountGrid extends StatelessWidget {
   final String currency;
   final Map<int, int> counts;
   final void Function(int denominationCents, int count) onChanged;
+  final ValueChanged<int>? onCleared;
   final bool enabled;
   final Map<int, int>? referenceCounts;
   final String title;
@@ -29,9 +31,9 @@ class CashCountGrid extends StatelessWidget {
       values.entries.fold(0, (sum, e) => sum + e.key * e.value);
 
   static List<Map<String, num>> payload(Map<int, int> values) => [
-        for (final e in values.entries)
-          if (e.value > 0) {'denomination': e.key / 100, 'quantity': e.value},
-      ];
+    for (final e in values.entries)
+      if (e.value > 0) {'denomination': e.key / 100, 'quantity': e.value},
+  ];
 
   static String summary(Object? value) {
     if (value is! List) return 'Indisponible';
@@ -47,94 +49,95 @@ class CashCountGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ExpansionTile(
-        initiallyExpanded: true,
-        tilePadding: EdgeInsets.zero,
-        title: Text('$title · $currency'),
-        subtitle: Text('Total ${money(total(counts) / 100, currency)}'),
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final textScale = MediaQuery.textScalerOf(context).scale(1);
-              final columns = constraints.maxWidth >= 480 && textScale <= 1.2
-                  ? 3
-                  : constraints.maxWidth >= 235 && textScale <= 1.5
-                      ? 2
-                      : 1;
-              const gap = 8.0;
-              final width =
-                  (constraints.maxWidth - gap * (columns - 1)) / columns;
-              final theme = Theme.of(context);
-              return Wrap(
-                spacing: gap,
-                runSpacing: gap,
-                children: [
-                  for (final denomination
-                      in denominations[currency] ?? const <int>[])
-                    SizedBox(
-                      width: width,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                money(denomination / 100, currency),
-                                style: theme.textTheme.labelMedium,
-                              ),
-                              const SizedBox(height: 4),
-                              if (referenceCounts case final reference?)
-                                Text(
-                                  'Théorique ${reference[denomination] ?? 0} · Écart ${counts.containsKey(denomination) ? (counts[denomination]! - (reference[denomination] ?? 0)).toString() : "—"}',
-                                ),
-                              TextFormField(
-                                key: ValueKey((title, currency, denomination)),
-                                initialValue:
-                                    counts[denomination]?.toString() ?? '',
-                                enabled: enabled,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                  LengthLimitingTextInputFormatter(5),
-                                ],
-                                decoration: const InputDecoration(
-                                  labelText: 'Qté',
-                                  isDense: true,
-                                  contentPadding: EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 8,
-                                  ),
-                                ),
-                                onChanged: (value) => onChanged(
-                                  denomination,
-                                  int.tryParse(value) ?? 0,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                money(
-                                  denomination *
-                                      (counts[denomination] ?? 0) /
-                                      100,
-                                  currency,
-                                ),
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            ],
+    initiallyExpanded: true,
+    tilePadding: EdgeInsets.zero,
+    title: Text('$title · $currency'),
+    subtitle: Text('Total ${money(total(counts) / 100, currency)}'),
+    children: [
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(1);
+          final columns = constraints.maxWidth >= 480 && textScale <= 1.2
+              ? 3
+              : constraints.maxWidth >= 235 && textScale <= 1.5
+              ? 2
+              : 1;
+          const gap = 8.0;
+          final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+          final theme = Theme.of(context);
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final denomination
+                  in denominations[currency] ?? const <int>[])
+                SizedBox(
+                  width: width,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            money(denomination / 100, currency),
+                            style: theme.textTheme.labelMedium,
                           ),
-                        ),
+                          const SizedBox(height: 4),
+                          if (referenceCounts case final reference?)
+                            Text(
+                              'Théorique ${reference[denomination] ?? 0} · Écart ${counts.containsKey(denomination) ? (counts[denomination]! - (reference[denomination] ?? 0)).toString() : "—"}',
+                            ),
+                          TextFormField(
+                            key: ValueKey((title, currency, denomination)),
+                            initialValue:
+                                counts[denomination]?.toString() ?? '',
+                            enabled: enabled,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(5),
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'Qté',
+                              isDense: true,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 8,
+                              ),
+                            ),
+                            onChanged: (value) {
+                              final count = int.tryParse(value);
+                              if (count == null && onCleared != null) {
+                                onCleared!(denomination);
+                              } else {
+                                onChanged(denomination, count ?? 0);
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            money(
+                              denomination * (counts[denomination] ?? 0) / 100,
+                              currency,
+                            ),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
                       ),
                     ),
-                ],
-              );
-            },
-          ),
-        ],
-      );
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ],
+  );
 }
 
 class CashChangePreview extends StatefulWidget {
@@ -167,8 +170,8 @@ class _CashChangePreviewState extends State<CashChangePreview> {
             received == 0
                 ? 'Billetage de préparation'
                 : difference >= 0
-                    ? 'Monnaie à rendre : ${CashCountGrid.money(difference / 100, widget.currency)}'
-                    : 'Reste à recevoir : ${CashCountGrid.money(-difference / 100, widget.currency)}',
+                ? 'Monnaie à rendre : ${CashCountGrid.money(difference / 100, widget.currency)}'
+                : 'Reste à recevoir : ${CashCountGrid.money(-difference / 100, widget.currency)}',
           ),
           tilePadding: EdgeInsets.zero,
           children: [
