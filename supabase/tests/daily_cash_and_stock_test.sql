@@ -175,6 +175,10 @@ BEGIN
  IF public.is_daily_stock_open(site_a) IS DISTINCT FROM false
  THEN RAISE EXCEPTION 'Stock encore ouvert pendant la clôture'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',accountant_id,'role','authenticated')::text,true);
+ IF NOT EXISTS (SELECT FROM public.list_stock_approval_totals(ARRAY[st]) t
+   WHERE t.product_count=1 AND t.theoretical_cdf=1000 AND t.counted_cdf=800 AND t.variance_cdf=-200) THEN
+   RAISE EXCEPTION 'Résumé CMP de la file Stock incohérent';
+ END IF;
  PERFORM public.review_daily_control_closing(st,true);
  IF (SELECT quantity FROM public.inventory_stock WHERE product_id=product AND warehouse_id=site_a)<>8
    OR (SELECT count(*) FROM public.expenses WHERE requested_by=keeper AND amount=200)<>1

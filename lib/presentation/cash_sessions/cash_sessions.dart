@@ -53,8 +53,11 @@ class _CashSessionsState extends State<CashSessions> {
   Future<(String?, List<Map<String, dynamic>>)> _load() async {
     final site = widget.review ? null : await CashSessions.assignedSite();
     if (!widget.review && site == null) return (null, <Map<String, dynamic>>[]);
+    final details = widget.review
+        ? ',daily_control_cash_lines(currency,opening_theoretical,opening_amount,opening_notes,theoretical_amount,closing_amount,closing_notes,cash_registers(name))'
+        : '';
     var query = _db.from('daily_control_sessions').select(
-          'id,cash_register_id,warehouse_id,session_date,status,rejection_reason,opening_variance_reason,variance_reason,initiated_by,created_at,opened_at,warehouse_locations(name),cash_registers(name,currency),user_profiles!daily_control_sessions_initiated_by_fkey(full_name)',
+          'id,cash_register_id,warehouse_id,session_date,status,rejection_reason,opening_variance_reason,variance_reason,initiated_by,created_at,opened_at,closing_requested_at,warehouse_locations(name),cash_registers(name,currency),user_profiles!daily_control_sessions_initiated_by_fkey(full_name)$details',
         );
     query = query.eq('kind', 'cash');
     if (widget.review) {
@@ -285,10 +288,40 @@ class _CashSessionsState extends State<CashSessions> {
                         title: Text(_status(row['status'] as String)),
                         subtitle: Text(
                           [
-                            row['session_date'],
+                            if ((row['cash_registers'] as Map?)?['name']
+                                case final String name)
+                              '$name · ${(row['cash_registers'] as Map?)?['currency'] ?? ''}',
+                            if ((row['warehouse_locations'] as Map?)?['name']
+                                case final String siteName)
+                              siteName,
+                            if ((row['user_profiles'] as Map?)?['full_name']
+                                case final String author)
+                              'Demandeur · $author',
+                            if (row['status'] == 'open' &&
+                                row['opened_at'] is String)
+                              'Ouverte depuis ${_formatCashDate(row['opened_at'] as String)}'
+                            else if (row['status'] ==
+                                    'pending_closing_approval' &&
+                                row['closing_requested_at'] is String)
+                              _formatCashDate(
+                                  row['closing_requested_at'] as String)
+                            else if (row['created_at'] is String)
+                              _formatCashDate(row['created_at'] as String)
+                            else
+                              row['session_date'],
+                            if (widget.review)
+                              for (final line
+                                  in (row['daily_control_cash_lines']
+                                              as List? ??
+                                          const [])
+                                      .whereType<Map>())
+                                _cashSummary(
+                                    line,
+                                    row['status'] ==
+                                        'pending_opening_approval'),
                             if (row['rejection_reason'] != null)
                               row['rejection_reason'],
-                          ].whereType<String>().join(' · '),
+                          ].whereType<String>().join('\n'),
                         ),
                         trailing: widget.review
                             ? const Icon(Icons.chevron_right)
@@ -531,6 +564,21 @@ class _CashCountState extends State<_CashCount> {
       ),
     );
   }
+}
+
+String _formatCashDate(String raw) =>
+    DateTime.tryParse(raw)?.toLocal().toString().substring(0, 16) ?? raw;
+
+String? _cashSummary(Map row, bool opening) {
+  final expected = row[opening ? 'opening_theoretical' : 'theoretical_amount'];
+  final actual = row[opening ? 'opening_amount' : 'closing_amount'];
+  if (expected is! num || actual is! num) return null;
+  final currency = row['currency'] as String;
+  final name = (row['cash_registers'] as Map?)?['name'] ?? 'Caisse';
+  return '$name · Théorique ${CashCountGrid.money(expected, currency)} · '
+      'Réel ${CashCountGrid.money(actual, currency)} · '
+      'Écart ${CashCountGrid.money(actual - expected, currency)}\n'
+      'Billetage · ${CashCountGrid.summary(row[opening ? 'opening_notes' : 'closing_notes'])}';
 }
 
 Map<int, int>? _referenceNotes(Object? input) {

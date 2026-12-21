@@ -101,6 +101,14 @@ BEGIN
   RAISE EXCEPTION 'Clôture COD non soumise';
  END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',comptable)::text,true);
+ PERFORM public.reject_cod_cash_closing(cod_session,'Billetage à reprendre');
+ IF (SELECT status FROM public.cod_cash_sessions WHERE id=cod_session)<>'open'
+    OR NOT EXISTS(SELECT FROM public.operation_journal j WHERE j.source_id=cod_session
+      AND j.event LIKE 'closing_rejected_%' AND j.metadata->>'motif'='Billetage à reprendre')
+ THEN RAISE EXCEPTION 'Rejet COD ou motif absent du journal'; END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',driver_id)::text,true);
+ PERFORM public.submit_cod_cash_closing(cod_session,billets);
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',comptable)::text,true);
  PERFORM public.approve_cod_cash_closing(cod_session);
  IF (SELECT status FROM public.cod_cash_sessions WHERE id=cod_session)<>'awaiting_handoff'
   OR (SELECT current_balance FROM public.cash_registers WHERE id=register_id)<>0 THEN

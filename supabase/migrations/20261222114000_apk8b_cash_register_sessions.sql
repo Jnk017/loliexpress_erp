@@ -366,4 +366,79 @@ GRANT EXECUTE ON FUNCTION public.review_cash_register_opening(uuid,boolean,text,
  public.submit_cash_register_closing(uuid,jsonb,text,uuid,text),public.list_site_cash_register_sessions(uuid)
  TO authenticated;
 
+CREATE FUNCTION public.list_stock_approval_totals(p_ids uuid[])
+RETURNS TABLE(session_id uuid,product_count bigint,theoretical_cdf numeric,
+ counted_cdf numeric,variance_cdf numeric)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ WITH counts AS (
+   SELECT s.id,l.product_id,
+     CASE WHEN s.status='pending_opening_approval' THEN l.opening_theoretical ELSE l.closing_theoretical END AS expected,
+     CASE WHEN s.status='pending_opening_approval' THEN l.opening_quantity ELSE l.closing_quantity END AS actual,
+     CASE WHEN s.status='pending_opening_approval' THEN l.opening_unit_cost_cdf ELSE l.closing_unit_cost_cdf END AS cmp
+   FROM public.daily_control_sessions s
+   LEFT JOIN public.daily_control_stock_lines l ON l.session_id=s.id
+   WHERE s.kind='stock' AND s.status IN ('pending_opening_approval','pending_closing_approval')
+    AND s.id=ANY(p_ids) AND public.daily_control_has_role('comptable')
+ ), totals AS (
+   SELECT id,count(product_id) AS products,
+     CASE WHEN count(*) FILTER(WHERE cmp IS NULL AND expected<>0)=0
+       THEN coalesce(sum(expected*cmp),0) END AS theoretical,
+     CASE WHEN count(*) FILTER(WHERE cmp IS NULL AND actual<>0)=0
+       THEN coalesce(sum(actual*cmp),0) END AS counted,
+     CASE WHEN count(*) FILTER(WHERE cmp IS NULL AND actual<>expected)=0
+       THEN coalesce(sum((actual-expected)*cmp),0) END AS variance
+   FROM counts GROUP BY id
+ )
+ SELECT id,products,round(theoretical,2),round(counted,2),round(variance,2) FROM totals;
+$$;
+REVOKE ALL ON FUNCTION public.list_stock_approval_totals(uuid[]) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.list_stock_approval_totals(uuid[]) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.list_pending_customer_pricing_proposals()
+RETURNS SETOF jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT to_jsonb(p)||jsonb_build_object('company_name',c.company_name,'requester_name',u.full_name,
+   'proposed_lines', (SELECT jsonb_agg(l.value||jsonb_build_object(
+     'current_negotiated_price', current_tariff.price) ORDER BY l.ordinality)
+     FROM jsonb_array_elements(p.proposed_lines) WITH ORDINALITY l
+     LEFT JOIN public.customer_packaged_prices current_tariff
+      ON current_tariff.customer_id=p.customer_id
+       AND current_tariff.product_id=(l.value->>'product_id')::uuid
+       AND current_tariff.sale_unit=lower(btrim(l.value->>'sale_unit'))
+       AND current_tariff.currency=l.value->>'currency'))
+ FROM public.customer_pricing_proposals p JOIN public.customers c ON c.id=p.customer_id
+ JOIN public.user_profiles u ON u.id=p.proposed_by
+ WHERE public.pricing_proposal_has_role('admin','manager') AND p.status='pending_approval'
+ ORDER BY p.created_at,p.id
+$$;
+
+ALTER TABLE public.cod_cash_sessions ADD COLUMN closing_rejection text;
+
+CREATE FUNCTION public.reject_cod_cash_closing(p_id uuid,p_reason text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE s public.cod_cash_sessions; reason text:=nullif(btrim(p_reason),'');
+BEGIN
+ IF NOT public.daily_control_has_role('comptable') THEN
+   RAISE EXCEPTION 'Décision réservée au Comptable' USING ERRCODE='42501';
+ END IF;
+ IF reason IS NULL OR length(reason)>500 THEN
+   RAISE EXCEPTION 'Saisissez un motif de rejet (500 caractères au maximum)' USING ERRCODE='22023';
+ END IF;
+ SELECT * INTO STRICT s FROM public.cod_cash_sessions WHERE id=p_id FOR UPDATE;
+ IF s.status='open' AND s.closing_rejection=reason THEN RETURN; END IF;
+ IF s.status<>'pending_approval' THEN
+   RAISE EXCEPTION 'Clôture COD non soumise' USING ERRCODE='55000';
+ END IF;
+ UPDATE public.cod_cash_sessions SET status='open',closing_rejection=reason
+ WHERE id=p_id;
+ INSERT INTO public.operation_journal(operation_date,operation_type,reference_document,
+   amount,currency,direction,warehouse_id,actor_user_id,actor_name,source_table,source_id,event,impact_summary,metadata)
+ VALUES(clock_timestamp(),'remise_cash_cod_caissier',s.id::text,s.declared_amount,s.currency,
+   'internal',s.warehouse_id,auth.uid(),(SELECT p.full_name FROM public.user_profiles p WHERE p.id=auth.uid()),
+   'cod_cash_sessions',s.id,'closing_rejected_'||extract(epoch FROM s.declared_at)::text,
+   'Clôture COD rejetée',jsonb_build_object('motif',reason,'livreur',s.driver_id));
+END
+$$;
+REVOKE ALL ON FUNCTION public.reject_cod_cash_closing(uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.reject_cod_cash_closing(uuid,text) TO authenticated;
+
 COMMIT;

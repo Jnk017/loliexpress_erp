@@ -44,7 +44,10 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
     final rows = await _db
         .from('daily_cash_transfers')
         .select(
-            'id,source_site,destination_site,currency,amount,status,motive,desired_date,reason,'
+            'id,source_site,destination_site,currency,amount,status,motive,desired_date,reason,created_at,'
+            'requester:user_profiles!daily_cash_transfers_initiated_by_fkey(full_name),'
+            'source_cash:cash_registers!daily_cash_transfers_source_id_fkey(name),'
+            'destination_cash:cash_registers!daily_cash_transfers_destination_cash_id_fkey(name),'
             'source:warehouse_locations!daily_cash_transfers_source_site_fkey(name),'
             'destination:warehouse_locations!daily_cash_transfers_destination_site_fkey(name)')
         .eq('kind', 'inter_sites')
@@ -194,6 +197,17 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
                         row['destination_site'] != null)
                       "${(row['source'] as Map?)?['name'] ?? row['source_site']} → "
                           "${(row['destination'] as Map?)?['name'] ?? row['destination_site']}",
+                    if ((row['source_cash'] as Map?)?['name']
+                        case final String source)
+                      'Caisse source · $source',
+                    if ((row['destination_cash'] as Map?)?['name']
+                        case final String destination)
+                      'Caisse destinataire · $destination',
+                    if ((row['requester'] as Map?)?['full_name']
+                        case final String author)
+                      'Demandeur · $author',
+                    if (row['created_at'] case final String date)
+                      'Soumis le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}',
                     row['desired_date'],
                     row['motive'],
                     row['reason'],

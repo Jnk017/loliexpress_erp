@@ -24,11 +24,24 @@ class _ForexReviewState extends State<ForexReview> {
   Future<List<Map<String, dynamic>>> _load() => _client
       .from('forex_cash_requests')
       .select(
-          'id,warehouse_id,buy_usd,rate,usd_amount,cdf_amount,requested_at,received_notes,given_notes')
+          'id,warehouse_id,buy_usd,rate,usd_amount,cdf_amount,requested_at,received_notes,given_notes,warehouse_locations(name),requester:user_profiles!forex_cash_requests_requested_by_fkey(full_name)')
       .isFilter('executed_at', null)
       .isFilter('rejected_at', null)
       .order('requested_at', ascending: true)
       .limit(100);
+
+  String _requestDetails(Map<String, dynamic> row) {
+    final site = (row['warehouse_locations'] as Map?)?['name'];
+    final author = (row['requester'] as Map?)?['full_name'];
+    final requestedAt =
+        DateTime.tryParse(row['requested_at']?.toString() ?? '')?.toLocal();
+    return [
+      if (site is String) '\nSite · $site',
+      if (author is String) '\nDemandeur · $author',
+      if (requestedAt != null)
+        '\nSoumise le ${requestedAt.toString().substring(0, 16)}',
+    ].join();
+  }
 
   void _refresh() {
     final pending = _load();
@@ -96,7 +109,8 @@ class _ForexReviewState extends State<ForexReview> {
                         subtitle:
                             Text('${_money.format(row['usd_amount'])} USD · '
                                 '${_money.format(row['cdf_amount'])} CDF\n'
-                                'Taux · ${_money.format(row['rate'])} CDF/USD'),
+                                'Taux · ${_money.format(row['rate'])} CDF/USD'
+                                '${_requestDetails(row)}'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: widget.readOnly || _reviewing
                             ? null

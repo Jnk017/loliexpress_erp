@@ -1,3 +1,4 @@
+import '../../widgets/cash_count_grid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
@@ -35,7 +36,7 @@ class _StockSessionsState extends State<StockSessions> {
 
   Future<List<Map<String, dynamic>>> _load() async {
     var query = _db.from('daily_control_sessions').select(
-        'id,warehouse_id,session_date,status,rejection_reason,opening_variance_reason,variance_reason,warehouse_locations(name)');
+        'id,warehouse_id,session_date,status,rejection_reason,opening_variance_reason,variance_reason,created_at,closing_requested_at,warehouse_locations(name),requester:user_profiles!daily_control_sessions_initiated_by_fkey(full_name)');
     query = query.eq('kind', 'stock');
     if (widget.review) {
       query = query.inFilter('status', [
@@ -45,7 +46,18 @@ class _StockSessionsState extends State<StockSessions> {
     } else {
       query = query.eq('warehouse_id', widget.site!);
     }
-    return query.order('session_date', ascending: false).limit(50);
+    final rows = await query.order('session_date', ascending: false).limit(50);
+    if (!widget.review || rows.isEmpty) return rows;
+    final summaries = await _db.rpc('list_stock_approval_totals',
+        params: {'p_ids': rows.map((row) => row['id'] as String).toList()});
+    final summariesById = {
+      for (final summary in List<Map<String, dynamic>>.from(summaries as List))
+        summary['session_id']: summary,
+    };
+    return [
+      for (final row in rows)
+        {...row, 'approval_totals': summariesById[row['id']]},
+    ];
   }
 
   Future<void> _open([Map<String, dynamic>? session]) async {
@@ -146,8 +158,12 @@ class _StockSessionsState extends State<StockSessions> {
                       subtitle: Text([
                         (row['warehouse_locations'] as Map?)?['name'],
                         row['session_date'],
+                        if ((row['requester'] as Map?)?['full_name']
+                            case final String author)
+                          'Demandeur · $author',
+                        _stockApprovalSummary(row['approval_totals'] as Map?),
                         row['rejection_reason'],
-                      ].whereType<String>().join(' · ')),
+                      ].whereType<String>().join('\n')),
                       onTap: widget.review ? () => _open(row) : null,
                       trailing: switch (row['status']) {
                         'open' => TextButton(
@@ -309,6 +325,24 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
               return ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (widget.review) ...[
+                    if ((widget.session?['warehouse_locations']
+                            as Map?)?['name']
+                        case final String site)
+                      Text(site),
+                    if ((widget.session?['requester'] as Map?)?['full_name']
+                        case final String author)
+                      Text('Demandeur · $author'),
+                    if (widget.session?[
+                            _opening ? 'created_at' : 'closing_requested_at']
+                        case final String date)
+                      Text(
+                          'Soumise le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}'),
+                    if (_stockApprovalSummary(
+                            widget.session?['approval_totals'] as Map?)
+                        case final String summary)
+                      Text(summary),
+                  ],
                   if (items.isEmpty) const Text('Aucun produit à compter.'),
                   for (final row in items) _product(row),
                   if (!widget.review)
@@ -412,3 +446,12 @@ class _StockSessionDetailsState extends State<_StockSessionDetails> {
 }
 
 Future<Uint8List> buildStockZ(Map report) => buildDailyZ(report, cash: false);
+
+String? _stockApprovalSummary(Map? row) {
+  if (row == null) return null;
+  String money(String key) => row[key] is num
+      ? CashCountGrid.money(row[key] as num, 'CDF')
+      : 'CMP indisponible';
+  return "${row['product_count']} produit(s) · Théorique ${money('theoretical_cdf')}\n"
+      "Compté ${money('counted_cdf')} · Écart ${money('variance_cdf')}";
+}
