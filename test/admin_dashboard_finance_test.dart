@@ -112,7 +112,8 @@ void main() {
         hasLength(2));
     expect(find.text('Résultat net'), findsOneWidget);
     expect(find.textContaining('340\u202f000'), findsWidgets);
-    expect(find.text('Exporter le PDF'), findsOneWidget);
+    expect(find.text('Synthèse financière'), findsOneWidget);
+    expect(find.text('Ventes et Restaurant HT'), findsOneWidget);
     final convert = find.text('Convertir');
     expect(convert, findsOneWidget);
     if (capture != null) {
@@ -129,5 +130,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Acheter des USD'), findsOneWidget);
     expect(find.text('Montant en USD'), findsOneWidget);
+    await tester.tap(find.text('Fermer'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Exporter le PDF'),
+      250,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.text('Exporter le PDF'), findsOneWidget);
   });
 }
