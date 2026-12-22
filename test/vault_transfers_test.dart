@@ -33,9 +33,14 @@ void main() {
             result = (params['p_roles'] as List).any(roles.contains);
           case 'assigned_warehouse':
             result = 'site';
-          case 'list_operational_site_cash':
+          case 'list_deposit_source_cash':
             result = [
-              {'id': 'cash', 'name': 'Caisse du site', 'currency': 'CDF'}
+              {
+                'id': 'cash',
+                'name': 'Caisse du site',
+                'currency': 'CDF',
+                'available_balance': 100000
+              }
             ];
           case 'list_cash_deposit_destinations':
             result = [
@@ -70,7 +75,20 @@ void main() {
               },
             ];
           case 'daily_cash_transfers':
-            result = [];
+            result = roles.length == 1 &&
+                    roles.any(const {'comptable', 'manager', 'admin'}.contains)
+                ? [
+                    {
+                      'id': 'deposit',
+                      'amount': 500,
+                      'currency': 'CDF',
+                      'kind': 'coffre',
+                      'initiated_by': 'other',
+                      'drawer': {'name': 'Caisse du site'},
+                      'deposit_reference': 'B-42',
+                    }
+                  ]
+                : [];
           case 'submit_daily_cash_transfer':
             writes.add(jsonDecode(request.body) as Map<String, dynamic>);
             result = 'transfer';
@@ -117,6 +135,19 @@ void main() {
     expect(reads, isNot(contains('get_central_vault_balances')));
     expect(reads, isNot(contains('bank_accounts')));
   });
+
+  for (final role in ['comptable', 'manager', 'admin']) {
+    testWidgets('$role can open the pending deposits queue', (tester) async {
+      roles = {role};
+      await tester.binding.setSurfaceSize(const Size(520, 1500));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(const MaterialApp(home: VaultTransfers()));
+      await tester.pumpAndSettle();
+      expect(find.text('Dépôts à approuver'), findsOneWidget);
+      expect(find.textContaining('B-42'), findsOneWidget);
+      expect(find.byTooltip('Approuver'), findsWidgets);
+    });
+  }
 
   testWidgets(
       'the combined manager and accountant cannot approve an admin-only request',

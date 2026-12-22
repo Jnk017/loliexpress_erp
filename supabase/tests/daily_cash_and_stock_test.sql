@@ -75,7 +75,7 @@ BEGIN
  EXECUTE 'RESET ROLE';
  IF NOT EXISTS(SELECT FROM public.list_cash_deposit_destinations('CDF') WHERE destination_type='coffre')
  THEN RAISE EXCEPTION 'Destination coffre absente'; END IF;
- PERFORM public.submit_daily_cash_transfer(bank_dep,'banque',register_a,bank,25,NULL,NULL,NULL,'BORD-TEST');
+ PERFORM public.submit_daily_cash_transfer(bank_dep,'banque',register_a,bank,25,NULL,NULL,'[{"denomination":25,"quantity":1}]','BORD-TEST');
  BEGIN
   PERFORM public.submit_daily_cash_transfer(gen_random_uuid(),'coffre',register_a,NULL,100,
       NULL,NULL,'[{"denomination":100,"quantity":1}]');
