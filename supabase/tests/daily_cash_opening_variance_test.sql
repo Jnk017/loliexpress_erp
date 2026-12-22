@@ -1,7 +1,8 @@
 BEGIN;
 CREATE TEMP TABLE expected_opening(result text);
 DO $$
-DECLARE aid uuid; acct uuid; keeper uuid:=gen_random_uuid(); ca uuid:=gen_random_uuid();
+DECLARE
+ reopened uuid:=gen_random_uuid(); aid uuid; acct uuid; keeper uuid:=gen_random_uuid(); ca uuid:=gen_random_uuid();
  sa uuid; cdf uuid; usd uuid; st uuid:=gen_random_uuid(); cs uuid:=gen_random_uuid(); rejected uuid:=gen_random_uuid(); usd_session uuid:=gen_random_uuid();
 BEGIN
  SELECT user_id INTO STRICT aid FROM public.user_roles WHERE role_code='admin' LIMIT 1;
@@ -67,8 +68,16 @@ BEGIN
  IF NOT EXISTS(SELECT FROM public.daily_control_sessions WHERE id=cs AND status='closed'
       AND session_date=public.daily_control_day()-1)
  THEN RAISE EXCEPTION 'La date J a changé à la clôture'; END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',ca,'role','authenticated')::text,true);
+ PERFORM public.submit_cash_register_opening(reopened,sa,jsonb_build_object(cdf,
+    '[{"denomination":50,"quantity":1}]'::jsonb),NULL,NULL,NULL);
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',acct,'role','authenticated')::text,true);
+ PERFORM public.review_cash_register_opening(reopened,true);
+ IF NOT EXISTS (SELECT FROM public.daily_control_sessions WHERE id=reopened
+      AND status='open' AND session_date=public.daily_control_day())
+ THEN RAISE EXCEPTION 'Nouvelle session J+1 non ouverte après clôture'; END IF;
  INSERT INTO expected_opening VALUES ('Déficit et surplus par caisse, motif Comptable, rejet et verrou avant approbation'),
- ('Clôture simulée après minuit sur J et refus d’ouverture J+1 tant que J reste ouvert'),
+ ('J+1 bloqué tant que J reste ouvert, puis autorisé après clôture'),
  ('Création d’une caisse sans site refusée');
 END $$;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
