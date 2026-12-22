@@ -1,3 +1,4 @@
+import '../stock_sessions/inter_site_stock_requests.dart';
 import '../stock_sessions/stock_sessions.dart';
 import '../../models/stock_packaging.dart';
 import 'package:flutter/services.dart';
@@ -682,6 +683,16 @@ class _InventoryManagementState extends State<InventoryManagement>
             : null,
         variant: CustomAppBarVariant.standard,
         actions: [
+          if (RoleService.instance.hasPermission('stock.manage') ||
+              RoleService.instance.hasPermission('reports.site'))
+            IconButton(
+              tooltip: 'Transferts inter-sites de stock',
+              icon: const Icon(Icons.swap_horiz),
+              onPressed: () => navigator.push<void>(
+                MaterialPageRoute(
+                    builder: (_) => const InterSiteStockRequests()),
+              ),
+            ),
           if (RoleService.instance.hasPermission('stock.manage'))
             IconButton(
               tooltip: 'Sessions de stock',

@@ -1,3 +1,4 @@
+import '../presentation/stock_sessions/inter_site_stock_requests.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -84,8 +85,7 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
     final accountant = values[0];
     final manager = values[1] || values[2];
     final roles = RoleService.instance;
-    final cashier =
-        roles.hasPermission('finance.expenses.pay_site_cash') &&
+    final cashier = roles.hasPermission('finance.expenses.pay_site_cash') &&
         await VaultTransfers.hasRole('cashier');
     final site = cashier ? await CashSessions.assignedSite() : null;
     final actions = <_Queue>[
@@ -115,8 +115,8 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
           label: 'Demandes de modification',
           screen: const MasterChangeReviewPage(),
           load: () async => List<dynamic>.from(
-            await _db.rpc('list_master_record_changes') as List,
-          ),
+                await _db.rpc('list_master_record_changes') as List,
+              ),
         ),
       if (roles.canApproveExpenses)
         (
@@ -187,6 +187,15 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
               .eq('kind', 'inter_sites')
               .eq('status', 'pending_approval'),
         ),
+      if (accountant || manager)
+        (
+          label: 'Transferts inter-sites de stock',
+          screen: const InterSiteStockRequests(),
+          load: () => _db
+              .from('inter_site_stock_requests')
+              .select('id')
+              .eq('status', 'pending')
+        ),
       if (manager)
         (
           label: 'Tarifs négociés',
@@ -227,41 +236,41 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_hubTitle())),
-    body: SafeArea(
-      child: FutureBuilder<List<(_Queue, int?)>>(
-        future: _items,
-        builder: (context, snapshot) {
-          final rows = snapshot.data;
-          if (rows == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (rows.isEmpty) {
-            return const Center(
-              child: Text('Aucune file dans votre périmètre.'),
-            );
-          }
-          return ListView(
-            children: [
-              for (final (queue, count) in rows)
-                ListTile(
-                  title: Text(queue.label),
-                  trailing: Chip(label: Text(count?.toString() ?? '—')),
-                  onTap: () async {
-                    await Navigator.of(context).push<void>(
-                      MaterialPageRoute(builder: (_) => queue.screen),
-                    );
-                    if (mounted) {
-                      setState(() {
-                        _items = _load();
-                      });
-                    }
-                  },
-                ),
-            ],
-          );
-        },
-      ),
-    ),
-  );
+        appBar: AppBar(title: Text(_hubTitle())),
+        body: SafeArea(
+          child: FutureBuilder<List<(_Queue, int?)>>(
+            future: _items,
+            builder: (context, snapshot) {
+              final rows = snapshot.data;
+              if (rows == null) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (rows.isEmpty) {
+                return const Center(
+                  child: Text('Aucune file dans votre périmètre.'),
+                );
+              }
+              return ListView(
+                children: [
+                  for (final (queue, count) in rows)
+                    ListTile(
+                      title: Text(queue.label),
+                      trailing: Chip(label: Text(count?.toString() ?? '—')),
+                      onTap: () async {
+                        await Navigator.of(context).push<void>(
+                          MaterialPageRoute(builder: (_) => queue.screen),
+                        );
+                        if (mounted) {
+                          setState(() {
+                            _items = _load();
+                          });
+                        }
+                      },
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
 }

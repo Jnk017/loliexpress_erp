@@ -57,6 +57,7 @@ void main() {
         'Déclarations et remises COD',
         'Coffre et banque',
         'Transferts inter-sites',
+        'Transferts inter-sites de stock',
         'Demandes de change',
       }
     ),
@@ -76,6 +77,7 @@ void main() {
           'Demandes de dépense',
           'Demandes de change',
           'Transferts inter-sites',
+          'Transferts inter-sites de stock',
           'Tarifs négociés',
         }
       ),

@@ -92,7 +92,10 @@ void main() {
       });
     }
     final boundaryKey = GlobalKey();
-    tester.view.physicalSize = const Size(760, 1480);
+    final width =
+        double.tryParse(Platform.environment['ADMIN_DASHBOARD_WIDTH'] ?? '') ??
+            760;
+    tester.view.physicalSize = Size(width, 1480);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);

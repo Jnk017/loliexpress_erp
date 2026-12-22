@@ -31,155 +31,179 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
   Future<Map<String, dynamic>>? _progress;
 
   List<_WorkspaceAction> get _actions => switch (_role) {
-    UserRole.salesRep => const [
-      (
-        title: 'Nouvelle commande',
-        route: '/sales-order-processing',
-        icon: Icons.shopping_cart_outlined,
-      ),
-      (
-        title: 'Clients',
-        route: '/customer-management',
-        icon: Icons.people_outline,
-      ),
-      (
-        title: 'Catalogue',
-        route: '/product-catalog',
-        icon: Icons.inventory_2_outlined,
-      ),
-    ],
-    UserRole.comptable => const [
-      (
-        title: 'Factures et encaissements',
-        route: '/invoice-generation',
-        icon: Icons.receipt_long_outlined,
-      ),
-      (title: 'Dépenses', route: '/expenses', icon: Icons.payments_outlined),
-      (
-        title: 'Rapports',
-        route: '/reports-analytics',
-        icon: Icons.bar_chart_outlined,
-      ),
-      (title: 'Achats', route: '/purchases', icon: Icons.shopping_bag_outlined),
-    ],
-    UserRole.acheteur => const [
-      (
-        title: 'Nouvel achat',
-        route: '/purchases',
-        icon: Icons.add_shopping_cart,
-      ),
-      (
-        title: 'Catalogue',
-        route: '/product-catalog',
-        icon: Icons.inventory_2_outlined,
-      ),
-      (
-        title: 'Stock',
-        route: '/inventory-management',
-        icon: Icons.warehouse_outlined,
-      ),
-    ],
-    UserRole.admin => const [
-      (
-        title: 'Ventes',
-        route: '/sales-order-processing',
-        icon: Icons.shopping_cart_outlined,
-      ),
-      (
-        title: 'Factures et encaissements',
-        route: '/invoice-generation',
-        icon: Icons.receipt_long_outlined,
-      ),
-      (title: 'Achats', route: '/purchases', icon: Icons.shopping_bag_outlined),
-      (
-        title: 'Stock',
-        route: '/inventory-management',
-        icon: Icons.inventory_2_outlined,
-      ),
-      (
-        title: 'Clients',
-        route: '/customer-management',
-        icon: Icons.people_outline,
-      ),
-      (title: 'Catalogue', route: '/product-catalog', icon: Icons.list_alt),
-      (title: 'Dépenses', route: '/expenses', icon: Icons.payments_outlined),
-      (
-        title: 'Utilisateurs',
-        route: '/user-role-management',
-        icon: Icons.manage_accounts_outlined,
-      ),
-      (title: 'Audit', route: '/audit-log', icon: Icons.history_outlined),
-      (
-        title: 'Sécurité',
-        route: '/security-dashboard',
-        icon: Icons.security_outlined,
-      ),
-      (
-        title: 'Paramètres',
-        route: '/settings-configuration',
-        icon: Icons.settings_outlined,
-      ),
-    ],
-    _ => const [],
-  };
+        UserRole.salesRep => const [
+            (
+              title: 'Nouvelle commande',
+              route: '/sales-order-processing',
+              icon: Icons.shopping_cart_outlined,
+            ),
+            (
+              title: 'Clients',
+              route: '/customer-management',
+              icon: Icons.people_outline,
+            ),
+            (
+              title: 'Catalogue',
+              route: '/product-catalog',
+              icon: Icons.inventory_2_outlined,
+            ),
+          ],
+        UserRole.comptable => const [
+            (
+              title: 'Factures et encaissements',
+              route: '/invoice-generation',
+              icon: Icons.receipt_long_outlined,
+            ),
+            (
+              title: 'Dépenses',
+              route: '/expenses',
+              icon: Icons.payments_outlined
+            ),
+            (
+              title: 'Rapports',
+              route: '/reports-analytics',
+              icon: Icons.bar_chart_outlined,
+            ),
+            (
+              title: 'Achats',
+              route: '/purchases',
+              icon: Icons.shopping_bag_outlined
+            ),
+          ],
+        UserRole.acheteur => const [
+            (
+              title: 'Nouvel achat',
+              route: '/purchases',
+              icon: Icons.add_shopping_cart,
+            ),
+            (
+              title: 'Catalogue',
+              route: '/product-catalog',
+              icon: Icons.inventory_2_outlined,
+            ),
+            (
+              title: 'Stock',
+              route: '/inventory-management',
+              icon: Icons.warehouse_outlined,
+            ),
+          ],
+        UserRole.admin => const [
+            (
+              title: 'Ventes',
+              route: '/sales-order-processing',
+              icon: Icons.shopping_cart_outlined,
+            ),
+            (
+              title: 'Factures et encaissements',
+              route: '/invoice-generation',
+              icon: Icons.receipt_long_outlined,
+            ),
+            (
+              title: 'Achats',
+              route: '/purchases',
+              icon: Icons.shopping_bag_outlined
+            ),
+            (
+              title: 'Stock',
+              route: '/inventory-management',
+              icon: Icons.inventory_2_outlined,
+            ),
+            (
+              title: 'Clients',
+              route: '/customer-management',
+              icon: Icons.people_outline,
+            ),
+            (
+              title: 'Catalogue',
+              route: '/product-catalog',
+              icon: Icons.list_alt
+            ),
+            (
+              title: 'Dépenses',
+              route: '/expenses',
+              icon: Icons.payments_outlined
+            ),
+            (
+              title: 'Utilisateurs',
+              route: '/user-role-management',
+              icon: Icons.manage_accounts_outlined,
+            ),
+            (title: 'Audit', route: '/audit-log', icon: Icons.history_outlined),
+            (
+              title: 'Sécurité',
+              route: '/security-dashboard',
+              icon: Icons.security_outlined,
+            ),
+            (
+              title: 'Paramètres',
+              route: '/settings-configuration',
+              icon: Icons.settings_outlined,
+            ),
+          ],
+        _ => const [],
+      };
 
   List<_SetupTask> get _tasks => switch (_role) {
-    UserRole.salesRep => const [
-      (
-        key: 'assigned_customer',
-        title: 'Sélectionner un client attribué',
-        route: '/sales-order-processing',
-      ),
-      (
-        key: 'first_order',
-        title: 'Créer une première commande',
-        route: '/sales-order-processing',
-      ),
-    ],
-    UserRole.comptable => const [
-      (
-        key: 'company_profile',
-        title: 'Vérifier le profil de la société',
-        route: '/settings-configuration',
-      ),
-      (
-        key: 'first_invoice',
-        title: 'Émettre une première facture',
-        route: '/invoice-generation',
-      ),
-      (
-        key: 'first_payment',
-        title: 'Enregistrer un premier encaissement',
-        route: '/invoice-generation',
-      ),
-    ],
-    UserRole.acheteur => const [
-      (key: 'first_supplier', title: 'Avoir un fournisseur actif', route: ''),
-      (
-        key: 'first_purchase',
-        title: 'Créer un premier achat',
-        route: '/purchases',
-      ),
-    ],
-    UserRole.admin => const [
-      (
-        key: 'company_profile',
-        title: 'Renseigner le profil de la société',
-        route: '/settings-configuration',
-      ),
-      (
-        key: 'first_product',
-        title: 'Ajouter un premier article',
-        route: '/product-catalog',
-      ),
-      (
-        key: 'first_invoice',
-        title: 'Émettre une première facture',
-        route: '/invoice-generation',
-      ),
-    ],
-    _ => const [],
-  };
+        UserRole.salesRep => const [
+            (
+              key: 'assigned_customer',
+              title: 'Sélectionner un client attribué',
+              route: '/sales-order-processing',
+            ),
+            (
+              key: 'first_order',
+              title: 'Créer une première commande',
+              route: '/sales-order-processing',
+            ),
+          ],
+        UserRole.comptable => const [
+            (
+              key: 'company_profile',
+              title: 'Vérifier le profil de la société',
+              route: '/settings-configuration',
+            ),
+            (
+              key: 'first_invoice',
+              title: 'Émettre une première facture',
+              route: '/invoice-generation',
+            ),
+            (
+              key: 'first_payment',
+              title: 'Enregistrer un premier encaissement',
+              route: '/invoice-generation',
+            ),
+          ],
+        UserRole.acheteur => const [
+            (
+              key: 'first_supplier',
+              title: 'Avoir un fournisseur actif',
+              route: ''
+            ),
+            (
+              key: 'first_purchase',
+              title: 'Créer un premier achat',
+              route: '/purchases',
+            ),
+          ],
+        UserRole.admin => const [
+            (
+              key: 'company_profile',
+              title: 'Renseigner le profil de la société',
+              route: '/settings-configuration',
+            ),
+            (
+              key: 'first_product',
+              title: 'Ajouter un premier article',
+              route: '/product-catalog',
+            ),
+            (
+              key: 'first_invoice',
+              title: 'Émettre une première facture',
+              route: '/invoice-generation',
+            ),
+          ],
+        _ => const [],
+      };
 
   @override
   void initState() {
@@ -222,29 +246,32 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
   }
 
   String _domain(String route) => switch (route) {
-    '/financial-dashboard' ||
-    '/reports-analytics' ||
-    '/expenses' ||
-    '/invoice-generation' ||
-    '/supplier-rebates' => 'Finance et trésorerie',
-    '/sales-order-processing' ||
-    '/purchases' ||
-    '/inventory-management' ||
-    '/restaurant-management' ||
-    '/restaurant-kds' ||
-    '/delivery-management' => 'Opérations',
-    '/customer-management' ||
-    '/product-catalog' ||
-    '/supplier-management' => 'Référentiels',
-    '/personnel' => 'RH',
-    _ => 'Administration',
-  };
+        '/financial-dashboard' ||
+        '/reports-analytics' ||
+        '/expenses' ||
+        '/invoice-generation' ||
+        '/supplier-rebates' =>
+          'Finance et trésorerie',
+        '/sales-order-processing' ||
+        '/purchases' ||
+        '/inventory-management' ||
+        '/restaurant-management' ||
+        '/restaurant-kds' ||
+        '/delivery-management' =>
+          'Opérations',
+        '/customer-management' ||
+        '/product-catalog' ||
+        '/supplier-management' =>
+          'Référentiels',
+        '/personnel' => 'RH',
+        _ => 'Administration',
+      };
 
   Widget _card(_WorkspaceAction action) => WorkspaceActionCard(
-    icon: Icon(action.icon),
-    label: action.title,
-    onPressed: () => _open(action.route),
-  );
+        icon: Icon(action.icon),
+        label: action.title,
+        onPressed: () => _open(action.route),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -361,7 +388,7 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
               ],
             ),
             const SizedBox(height: AppTheme.spaceMedium),
-            if (widget.grouped)
+            if (widget.grouped) ...[
               for (final domain in const [
                 'Finance et trésorerie',
                 'Opérations',
@@ -387,28 +414,28 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
                         ],
                       ),
                     ],
-                  )
-                else
-                  ResponsiveCardGrid(
-                    children: [
-                      for (final action in actions.values)
-                        WorkspaceActionCard(
-                          icon: Icon(action.icon),
-                          accent: switch (action.route) {
-                            '/sales-order-processing' => const Color(
-                              0xff319267,
-                            ),
-                            '/inventory-management' => const Color(0xff4176ba),
-                            '/expenses' => const Color(0xffc17528),
-                            '/purchases' => const Color(0xff8c67b5),
-                            _ => null,
-                          },
-                          label: action.title,
-                          onPressed: () => _open(action.route),
-                        ),
-                      ...widget.additionalCards,
-                    ],
                   ),
+            ] else
+              ResponsiveCardGrid(
+                children: [
+                  for (final action in actions.values)
+                    WorkspaceActionCard(
+                      icon: Icon(action.icon),
+                      accent: switch (action.route) {
+                        '/sales-order-processing' => const Color(
+                            0xff319267,
+                          ),
+                        '/inventory-management' => const Color(0xff4176ba),
+                        '/expenses' => const Color(0xffc17528),
+                        '/purchases' => const Color(0xff8c67b5),
+                        _ => null,
+                      },
+                      label: action.title,
+                      onPressed: () => _open(action.route),
+                    ),
+                  ...widget.additionalCards,
+                ],
+              ),
             const SizedBox(height: AppTheme.spaceMedium),
             if (_tasks.isNotEmpty)
               FutureBuilder<Map<String, dynamic>>(
@@ -426,9 +453,8 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
                   if (!snapshot.hasData) return const LinearProgressIndicator();
                   final progress = snapshot.data!;
                   final tasks = _tasks;
-                  final done = tasks
-                      .where((task) => progress[task.key] == true)
-                      .length;
+                  final done =
+                      tasks.where((task) => progress[task.key] == true).length;
                   if (widget.grouped && done == tasks.length) {
                     return const SizedBox.shrink();
                   }
@@ -450,8 +476,7 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
                                 : colors.outline,
                           ),
                           title: Text(task.title),
-                          subtitle:
-                              task.key == 'assigned_customer' &&
+                          subtitle: task.key == 'assigned_customer' &&
                                   progress[task.key] != true
                               ? Align(
                                   alignment: AlignmentDirectional.centerStart,
@@ -468,8 +493,7 @@ class _RoleWorkspacePanelState extends State<RoleWorkspacePanel> {
                                   ),
                                 )
                               : null,
-                          onTap:
-                              task.route.isNotEmpty &&
+                          onTap: task.route.isNotEmpty &&
                                   RoleService.instance.canAccess(task.route)
                               ? () => _open(task.route)
                               : null,
