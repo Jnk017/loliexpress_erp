@@ -9,7 +9,7 @@ enum UserRole {
   comptable,
   acheteur,
   deliveryAgent,
-  unknown
+  unknown,
 }
 
 class RoleService {
@@ -29,7 +29,7 @@ class RoleService {
       'sales.pos',
       'sales.backoffice',
       'orders.assigned',
-      'finance.reports'
+      'finance.reports',
     ],
     '/audit-log': ['audit.read'],
     '/security-dashboard': ['security.admin'],
@@ -38,20 +38,20 @@ class RoleService {
       'customers.accounting',
       'customers.full',
       'customers.assigned',
-      'customers.manage'
+      'customers.manage',
     ],
     '/customer-portal': ['customer.portal'],
     '/sales-order-processing': [
       'sales.pos',
       'orders.assigned',
       'sales.backoffice',
-      'customer.portal'
+      'customer.portal',
     ],
     '/product-catalog': [
       'catalog.read',
       'sales.pos',
       'stock.manage',
-      'customer.portal'
+      'customer.portal',
     ],
     '/inventory-management': ['stock.read'],
     '/purchases': ['purchases.manage', 'purchases.receive', 'purchases.settle'],
@@ -63,7 +63,7 @@ class RoleService {
       'finance.expenses.request',
       'finance.expenses.approve',
       'finance.expenses.pay',
-      'finance.expenses.pay_site_cash'
+      'finance.expenses.pay_site_cash',
     ],
     '/reports-analytics': ['finance.reports', 'reports.site'],
     '/financial-dashboard': ['finance.reports', 'reports.site'],
@@ -73,7 +73,7 @@ class RoleService {
     '/invoice-generation': [
       'invoices.manage',
       'invoices.issue_order',
-      'invoices.accounting.read'
+      'invoices.accounting.read',
     ],
   };
 
@@ -121,7 +121,7 @@ class RoleService {
         '/ai-assistant',
         '/operation-journal',
         '/notifications-screen',
-        '/notifications-center'
+        '/notifications-center',
       ].contains(route)) {
         return true;
       }
@@ -280,6 +280,10 @@ class RoleService {
     '/settings-configuration',
   };
 
+  bool get canUseCashWorkspace =>
+      hasPermission('sales.pos') &&
+      hasPermission('finance.expenses.pay_site_cash');
+
   bool get usesCashierDashboard =>
       hasPermission('sales.pos') &&
       !hasPermission('finance.reports') &&
@@ -289,22 +293,26 @@ class RoleService {
     if (usesCashierDashboard) {
       return [
         const BottomNavItem(
-            icon: Icons.point_of_sale,
-            label: 'Caisse',
-            route: '/main-dashboard'),
+          icon: Icons.point_of_sale,
+          label: 'Caisse',
+          route: '/main-dashboard',
+        ),
         for (final item in const [
           BottomNavItem(
-              icon: Icons.shopping_cart_outlined,
-              label: 'Ventes',
-              route: '/sales-order-processing'),
+            icon: Icons.shopping_cart_outlined,
+            label: 'Ventes',
+            route: '/sales-order-processing',
+          ),
           BottomNavItem(
-              icon: Icons.people_outline,
-              label: 'Clients',
-              route: '/customer-management'),
+            icon: Icons.people_outline,
+            label: 'Clients',
+            route: '/customer-management',
+          ),
           BottomNavItem(
-              icon: Icons.warehouse_outlined,
-              label: 'Stock',
-              route: '/inventory-management'),
+            icon: Icons.warehouse_outlined,
+            label: 'Stock',
+            route: '/inventory-management',
+          ),
         ])
           if (canAccess(item.route)) item,
       ];
@@ -313,109 +321,143 @@ class RoleService {
       case UserRole.admin:
         return [
           BottomNavItem(
-              icon: Icons.dashboard,
-              label: 'Dashboard',
-              route: '/admin-dashboard'),
+            icon: Icons.dashboard,
+            label: 'Dashboard',
+            route: '/admin-dashboard',
+          ),
           BottomNavItem(
-              icon: Icons.inventory_2,
-              label: 'Stock',
-              route: '/inventory-management'),
+            icon: Icons.inventory_2,
+            label: 'Stock',
+            route: '/inventory-management',
+          ),
           BottomNavItem(
-              icon: Icons.shopping_cart,
-              label: 'Ventes',
-              route: '/sales-order-processing'),
+            icon: Icons.shopping_cart,
+            label: 'Ventes',
+            route: '/sales-order-processing',
+          ),
           BottomNavItem(
-              icon: Icons.shopping_bag, label: 'Achats', route: '/purchases'),
+            icon: Icons.shopping_bag,
+            label: 'Achats',
+            route: '/purchases',
+          ),
           BottomNavItem(
-              icon: Icons.receipt_long, label: 'Dépenses', route: '/expenses'),
+            icon: Icons.receipt_long,
+            label: 'Dépenses',
+            route: '/expenses',
+          ),
           BottomNavItem(
-              icon: Icons.analytics,
-              label: 'Rapports',
-              route: '/reports-analytics'),
+            icon: Icons.analytics,
+            label: 'Rapports',
+            route: '/reports-analytics',
+          ),
         ];
       case UserRole.salesRep:
         return [
           BottomNavItem(
-              icon: Icons.dashboard,
-              label: 'Dashboard',
-              route: '/main-dashboard'),
+            icon: Icons.dashboard,
+            label: 'Dashboard',
+            route: '/main-dashboard',
+          ),
           BottomNavItem(
-              icon: Icons.shopping_cart,
-              label: 'Ventes',
-              route: '/sales-order-processing'),
+            icon: Icons.shopping_cart,
+            label: 'Ventes',
+            route: '/sales-order-processing',
+          ),
           BottomNavItem(
-              icon: Icons.people,
-              label: 'Clients',
-              route: '/customer-management'),
+            icon: Icons.people,
+            label: 'Clients',
+            route: '/customer-management',
+          ),
           BottomNavItem(
-              icon: Icons.local_shipping,
-              label: 'Livraisons',
-              route: '/delivery-tracking'),
+            icon: Icons.local_shipping,
+            label: 'Livraisons',
+            route: '/delivery-tracking',
+          ),
         ];
       case UserRole.warehouseStaff:
         return [
           BottomNavItem(
-              icon: Icons.inventory_2,
-              label: 'Stock',
-              route: '/inventory-management'),
+            icon: Icons.inventory_2,
+            label: 'Stock',
+            route: '/inventory-management',
+          ),
           BottomNavItem(
-              icon: Icons.qr_code_scanner,
-              label: 'Scanner',
-              route: '/barcode-scanner'),
+            icon: Icons.qr_code_scanner,
+            label: 'Scanner',
+            route: '/barcode-scanner',
+          ),
         ];
       case UserRole.customer:
         return [
           BottomNavItem(
-              icon: Icons.storefront,
-              label: 'Catalogue',
-              route: '/product-catalog'),
+            icon: Icons.storefront,
+            label: 'Catalogue',
+            route: '/product-catalog',
+          ),
           BottomNavItem(
-              icon: Icons.shopping_bag,
-              label: 'Commandes',
-              route: '/customer-portal'),
+            icon: Icons.shopping_bag,
+            label: 'Commandes',
+            route: '/customer-portal',
+          ),
         ];
       case UserRole.comptable:
         return [
           BottomNavItem(
-              icon: Icons.dashboard,
-              label: 'Dashboard',
-              route: '/main-dashboard'),
+            icon: Icons.dashboard,
+            label: 'Dashboard',
+            route: '/main-dashboard',
+          ),
           BottomNavItem(
-              icon: Icons.inventory_2,
-              label: 'Stock',
-              route: '/inventory-management'),
+            icon: Icons.inventory_2,
+            label: 'Stock',
+            route: '/inventory-management',
+          ),
           BottomNavItem(
-              icon: Icons.receipt_long, label: 'Dépenses', route: '/expenses'),
+            icon: Icons.receipt_long,
+            label: 'Dépenses',
+            route: '/expenses',
+          ),
           BottomNavItem(
-              icon: Icons.shopping_bag, label: 'Achats', route: '/purchases'),
+            icon: Icons.shopping_bag,
+            label: 'Achats',
+            route: '/purchases',
+          ),
           BottomNavItem(
-              icon: Icons.analytics,
-              label: 'Rapports',
-              route: '/reports-analytics'),
+            icon: Icons.analytics,
+            label: 'Rapports',
+            route: '/reports-analytics',
+          ),
         ];
       case UserRole.acheteur:
         return [
           BottomNavItem(
-              icon: Icons.shopping_bag, label: 'Achats', route: '/purchases'),
+            icon: Icons.shopping_bag,
+            label: 'Achats',
+            route: '/purchases',
+          ),
           BottomNavItem(
-              icon: Icons.storefront,
-              label: 'Catalogue',
-              route: '/product-catalog'),
+            icon: Icons.storefront,
+            label: 'Catalogue',
+            route: '/product-catalog',
+          ),
           BottomNavItem(
-              icon: Icons.inventory_2,
-              label: 'Stock',
-              route: '/inventory-management'),
+            icon: Icons.inventory_2,
+            label: 'Stock',
+            route: '/inventory-management',
+          ),
         ];
       case UserRole.deliveryAgent:
         return [
           BottomNavItem(
-              icon: Icons.local_shipping,
-              label: 'Livraisons',
-              route: '/delivery-tracking'),
+            icon: Icons.local_shipping,
+            label: 'Livraisons',
+            route: '/delivery-tracking',
+          ),
           BottomNavItem(
-              icon: Icons.notifications,
-              label: 'Alertes',
-              route: '/notifications-center'),
+            icon: Icons.notifications,
+            label: 'Alertes',
+            route: '/notifications-center',
+          ),
         ];
       case UserRole.unknown:
         return [];
@@ -427,6 +469,9 @@ class BottomNavItem {
   final IconData icon;
   final String label;
   final String route;
-  const BottomNavItem(
-      {required this.icon, required this.label, required this.route});
+  const BottomNavItem({
+    required this.icon,
+    required this.label,
+    required this.route,
+  });
 }

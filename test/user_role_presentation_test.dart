@@ -1,3 +1,4 @@
+import 'package:loliexpress_erp/services/role_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:loliexpress_erp/presentation/user_role_management/widgets/user_card_widget.dart';
@@ -5,6 +6,32 @@ import 'package:loliexpress_erp/presentation/user_role_management/widgets/user_s
 import 'package:loliexpress_erp/theme/app_theme.dart';
 
 void main() {
+  for (final hasSiteManager in [false, true]) {
+    test(
+        'cash and warehouse workspaces coexist with site manager=$hasSiteManager',
+        () {
+      final roles = RoleService.instance;
+      addTearDown(() => roles.setRole(null));
+      roles.setRole('warehouse_staff', permissions: {
+        'sales.pos',
+        'finance.expenses.pay_site_cash',
+        'finance.expenses.request',
+        'stock.manage',
+        'stock.read',
+        'invoices.issue_order',
+        if (hasSiteManager) 'finance.expenses.approve',
+        if (hasSiteManager) 'reports.site',
+      });
+
+      expect(roles.canUseCashWorkspace, isTrue);
+      expect(roles.canAccess('/inventory-management'), isTrue);
+      expect(roles.canAccess('/sales-order-processing'), isTrue);
+      expect(roles.canAccess('/invoice-generation'), isTrue);
+      expect(roles.canAccess('/expenses'), isTrue);
+      expect(roles.usesCashierDashboard, !hasSiteManager);
+    });
+  }
+
   testWidgets('compact user card separates editing from account actions',
       (tester) async {
     final calls = <String>[];

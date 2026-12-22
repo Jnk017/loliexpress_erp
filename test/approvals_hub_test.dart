@@ -56,6 +56,8 @@ void main() {
         'Stock · ouverture et clôture',
         'Déclarations et remises COD',
         'Coffre et banque',
+        'Transferts inter-sites',
+        'Transferts inter-sites de stock',
         'Demandes de change',
       }
     ),
@@ -68,11 +70,14 @@ void main() {
           'fx.requests.review'
         },
         queues: {
+          'Caisse · ouverture et clôture',
+          'Stock · ouverture et clôture',
           'Coffre et banque',
           'Demandes de modification',
           'Demandes de dépense',
           'Demandes de change',
           'Transferts inter-sites',
+          'Transferts inter-sites de stock',
           'Tarifs négociés',
         }
       ),
