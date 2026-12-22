@@ -196,14 +196,18 @@ class _PurchasesScreenState extends State<PurchasesScreen>
         detail['supplier_bills'] as List,
       );
       final currency = detail['currency'] as String;
-      final canReceive = (roles.hasPermission('purchases.receive') ||
+      final canReceive =
+          (roles.hasPermission('purchases.receive') ||
               roles.hasPermission('purchases.manage')) &&
           const ['pending', 'partial'].contains(detail['status']);
-      final canBill = roles.hasPermission('purchases.bill') &&
+      final canBill =
+          roles.hasPermission('purchases.bill') &&
           detail['status'] != 'cancelled';
-      final canPay = roles.hasPermission('purchases.settle') &&
+      final canPay =
+          roles.hasPermission('purchases.settle') &&
           detail['status'] != 'cancelled';
-      final canReadProof = (roles.hasPermission('purchases.manage') ||
+      final canReadProof =
+          (roles.hasPermission('purchases.manage') ||
           roles.hasPermission('purchases.settle'));
       final canAttachProof = roles.hasPermission('purchases.manage');
       if (!canReceive && !canBill && !canPay && !canReadProof) return;
@@ -382,16 +386,26 @@ class _PurchasesScreenState extends State<PurchasesScreen>
         await _submitPurchaseOperation(
           'Règlement fournisseur',
           ['Montant (${bill['currency']})', 'Référence du règlement'],
-          (values) => service.recordSupplierBillPayment(
-            billId: bill['id'] as String,
-            amount: _readOperationAmount(values[0]),
-            currency: bill['currency'] as String,
-            reference: values[1],
-            requestId: requestId,
-            accountKind: account.kind,
-            paymentMethod: account.method,
-            accountId: account.id,
-          ),
+          (values) async {
+            final amount = _readOperationAmount(values[0]);
+            final due = (bill['amount'] as num) - (bill['amount_paid'] as num);
+            if (amount > due) {
+              throw FormatException(
+                'Le montant dépasse le reste dû de $due ${bill['currency']}.',
+              );
+            }
+            await service.recordSupplierBillPayment(
+              billId: bill['id'] as String,
+              amount: amount,
+              currency: bill['currency'] as String,
+              reference: values[1],
+              requestId: requestId,
+              accountKind: account.kind,
+              paymentMethod: account.method,
+              accountId: account.id,
+            );
+          },
+          supplierSettlement: true,
         );
       }
       if (mounted) await _loadPurchases();
@@ -422,6 +436,30 @@ class _PurchasesScreenState extends State<PurchasesScreen>
       throw StateError('Application indisponible');
     }
   }
+
+  String _supplierSettlementError(PostgrestException error) => switch ((
+    error.code,
+    error.message,
+  )) {
+    ('55000', final message) => message,
+    ('42501', 'Treasury account and operation warehouse differ') =>
+      'Choisissez une caisse ou un compte autorisé pour le site de cet achat.',
+    ('42501', _) => 'Ce règlement fournisseur est hors de votre périmètre.',
+    ('22023', 'Bank account unavailable or insufficient balance') ||
+    (
+      '22023',
+      'Cash register unavailable or insufficient balance',
+    ) => 'Compte de règlement indisponible ou solde disponible insuffisant.',
+    ('22023', 'Payment exceeds supplier debt or currency differs') =>
+      'Le montant dépasse le reste dû ou la devise diffère de celle de la facture.',
+    ('22023', 'Payment request already used with different details') =>
+      'Une tentative existe avec des données différentes. Fermez puis rouvrez le règlement.',
+    ('22023', 'Supplier bill unavailable') || ('P0002', _) =>
+      'La facture fournisseur est introuvable ou ne peut plus être réglée.',
+    ('22023', _) =>
+      'Vérifiez le compte, la devise et les données du règlement.',
+    _ => 'Règlement non confirmé. Actualisez la facture avant de réessayer.',
+  };
 
   double _readOperationAmount(String value) {
     final text = value.replaceAll(',', '.');
@@ -464,8 +502,9 @@ class _PurchasesScreenState extends State<PurchasesScreen>
   Future<void> _submitPurchaseOperation(
     String title,
     List<String> fields,
-    Future<void> Function(List<String>) submit,
-  ) async {
+    Future<void> Function(List<String>) submit, {
+    bool supplierSettlement = false,
+  }) async {
     final values = List<String>.filled(fields.length, '');
     var busy = false;
     var submitted = false;
@@ -525,22 +564,24 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                           if (dialogContext.mounted) {
                             update(() {
                               busy = false;
-                              error = switch (e.code) {
-                                'P4301' =>
-                                  'L’entrepôt ne correspond pas à la destination de l’achat.',
-                                '42501' =>
-                                  'Vous n’avez pas accès à cet achat ou à son dépôt de réception.',
-                                '22023' =>
-                                  'Vérifiez le statut de l’achat, l’unité et la quantité restante.',
-                                'P0002' =>
-                                  'Cette ligne d’achat est introuvable.',
-                                'P4202' =>
-                                  'Rapprochez le solde et le journal de cet entrepôt avant la réception.',
-                                'P4204' =>
-                                  'La quantité convertie dépasse la capacité du stock.',
-                                _ =>
-                                  'Opération non confirmée. Vérifiez les données.',
-                              };
+                              error = supplierSettlement
+                                  ? _supplierSettlementError(e)
+                                  : switch (e.code) {
+                                      'P4301' =>
+                                        'L’entrepôt ne correspond pas à la destination de l’achat.',
+                                      '42501' =>
+                                        'Vous n’avez pas accès à cet achat ou à son dépôt de réception.',
+                                      '22023' =>
+                                        'Vérifiez le statut de l’achat, l’unité et la quantité restante.',
+                                      'P0002' =>
+                                        'Cette ligne d’achat est introuvable.',
+                                      'P4202' =>
+                                        'Rapprochez le solde et le journal de cet entrepôt avant la réception.',
+                                      'P4204' =>
+                                        'La quantité convertie dépasse la capacité du stock.',
+                                      _ =>
+                                        'Opération non confirmée. Vérifiez les données.',
+                                    };
                             });
                           }
                         } catch (_) {
@@ -649,33 +690,32 @@ class _PurchasesScreenState extends State<PurchasesScreen>
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : _errorMessage != null
-                ? ScreenStateView.error(
-                    message: _errorMessage!,
-                    onAction: _loadPurchases,
-                  )
-                : _purchases.isEmpty
-                    ? ScreenStateView(
-                        icon: Icons.inventory_2_outlined,
-                        title: 'Aucun article à réceptionner',
-                        message:
-                            'Les achats en attente de réception apparaîtront ici.',
-                        actionLabel: 'Actualiser',
-                        onAction: _loadPurchases,
-                      )
-                    : ListView(
-                        children: [
-                          for (final line in _purchases)
-                            ListTile(
-                              title: Text(line['product_name'] as String),
-                              subtitle: Text(
-                                '${line['purchase_number']} · '
-                                '${_receiptQuantityLabel(line, line['remaining_quantity'] as int)}',
-                              ),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => _receiveWarehouseLine(line),
-                            ),
-                        ],
+            ? ScreenStateView.error(
+                message: _errorMessage!,
+                onAction: _loadPurchases,
+              )
+            : _purchases.isEmpty
+            ? ScreenStateView(
+                icon: Icons.inventory_2_outlined,
+                title: 'Aucun article à réceptionner',
+                message: 'Les achats en attente de réception apparaîtront ici.',
+                actionLabel: 'Actualiser',
+                onAction: _loadPurchases,
+              )
+            : ListView(
+                children: [
+                  for (final line in _purchases)
+                    ListTile(
+                      title: Text(line['product_name'] as String),
+                      subtitle: Text(
+                        '${line['purchase_number']} · '
+                        '${_receiptQuantityLabel(line, line['remaining_quantity'] as int)}',
                       ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _receiveWarehouseLine(line),
+                    ),
+                ],
+              ),
       ),
     );
   }
@@ -968,11 +1008,12 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
   List<Map<String, dynamic>> _sites = [];
 
   List<String> get _destinations => List<String>.from(
-        _sites
+    _sites
                 .where((row) => row['id'] == _selectedSiteId)
-                .firstOrNull?['destinations'] as List? ??
-            const [],
-      );
+                .firstOrNull?['destinations']
+            as List? ??
+        const [],
+  );
 
   void _selectSite(String? site) {
     _selectedSiteId = site;
@@ -1010,8 +1051,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
       ]);
       if (!mounted) return;
       setState(() {
-        _suppliers =
-            results[0].where((row) => row['is_active'] == true).toList();
+        _suppliers = results[0]
+            .where((row) => row['is_active'] == true)
+            .toList();
         _catalogue = results[1];
         _sites = results[2];
         if (!_editing) return;
@@ -1087,8 +1129,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
   }
 
   Future<void> _editSupplier() async {
-    final supplier =
-        _suppliers.where((row) => row['id'] == _selectedSupplierId).firstOrNull;
+    final supplier = _suppliers
+        .where((row) => row['id'] == _selectedSupplierId)
+        .firstOrNull;
     if (supplier == null) return;
     Map<String, dynamic>? saved;
     final submitted = await showMasterRecordEditor(
@@ -1223,9 +1266,10 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
           'P4203' =>
             'Le conditionnement a changé. Sélectionnez à nouveau le produit.',
           'P4204' => 'La quantité convertie dépasse la capacité du stock.',
-          _ => _savedPurchaseId == null
-              ? 'L’achat n’a pas pu être enregistré.'
-              : 'L’achat est enregistré. Réessayez de joindre la facture.',
+          _ =>
+            _savedPurchaseId == null
+                ? 'L’achat n’a pas pu être enregistré.'
+                : 'L’achat est enregistré. Réessayez de joindre la facture.',
         };
       });
       if (error.code == 'P4201' || error.code == 'P4203') await _loadData();
@@ -1287,9 +1331,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                       onChanged: !_canChangeSupplier || _suppliers.isEmpty
                           ? null
                           : (value) => setState(() {
-                                _selectedSupplierId = value;
-                                _formError = null;
-                              }),
+                              _selectedSupplierId = value;
+                              _formError = null;
+                            }),
                     ),
                     if (_editing && !_canChangeSupplier)
                       const Text(
@@ -1336,9 +1380,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                       onChanged: !_editing
                           ? null
                           : (v) => setState(() {
-                                _currencySelected = true;
-                                _selectedCurrency = v ?? 'CDF';
-                              }),
+                              _currencySelected = true;
+                              _selectedCurrency = v ?? 'CDF';
+                            }),
                     ),
                     const SizedBox(height: AppTheme.spaceLarge),
                     DropdownButtonFormField<String>(
@@ -1501,11 +1545,11 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                             onPressed: _isSubmitting
                                 ? null
                                 : () => setState(() {
-                                      _proof = null;
-                                      if (_savedPurchaseId != null) {
-                                        _formError = null;
-                                      }
-                                    }),
+                                    _proof = null;
+                                    if (_savedPurchaseId != null) {
+                                      _formError = null;
+                                    }
+                                  }),
                             icon: const Icon(Icons.close),
                           ),
                         ),
@@ -1532,7 +1576,8 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                           ),
                         ),
                         FilledButton(
-                          onPressed: _isSubmitting ||
+                          onPressed:
+                              _isSubmitting ||
                                   (_lookupFailed && _savedPurchaseId == null)
                               ? null
                               : _submit,
@@ -1548,8 +1593,8 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                                   _savedPurchaseId == null
                                       ? 'Créer'
                                       : _proof == null
-                                          ? 'Terminer'
-                                          : 'Réessayer l’envoi',
+                                      ? 'Terminer'
+                                      : 'Réessayer l’envoi',
                                 ),
                         ),
                       ],
@@ -1562,8 +1607,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
   }
 
   Widget _buildItemRow(_PurchaseItem item, int index) {
-    final product =
-        _products.where((row) => row['id'] == item.productId).firstOrNull;
+    final product = _products
+        .where((row) => row['id'] == item.productId)
+        .firstOrNull;
     final stockUnit = product?['stock_unit'] as String?;
     final packaging = product?['inventory_packaging'] as Map?;
     final needsReconciliation =
@@ -1682,8 +1728,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                       isDense: true,
                     ),
                     keyboardType: TextInputType.number,
-                    initialValue:
-                        item.quantity > 0 ? item.quantity.toString() : '',
+                    initialValue: item.quantity > 0
+                        ? item.quantity.toString()
+                        : '',
                     onChanged: (v) {
                       setState(() {
                         item.quantity = int.tryParse(v) ?? 0;
@@ -1700,8 +1747,9 @@ class _CreatePurchaseDialogState extends State<_CreatePurchaseDialog> {
                       isDense: true,
                     ),
                     keyboardType: TextInputType.number,
-                    initialValue:
-                        item.unitCost > 0 ? item.unitCost.toString() : '',
+                    initialValue: item.unitCost > 0
+                        ? item.unitCost.toString()
+                        : '',
                     onChanged: (v) {
                       setState(() {
                         item.unitCost =

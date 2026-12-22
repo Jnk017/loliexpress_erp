@@ -50,7 +50,7 @@ class _VaultTransfersState extends State<VaultTransfers> {
           title: const Text('Créer le coffre central'),
           content: TextField(
             autofocus: true,
-            maxLength: 120,
+            maxLength: 100,
             decoration: const InputDecoration(
               labelText: 'Libellé du coffre',
               helperText: 'Coffre central · CDF et USD',
@@ -63,9 +63,8 @@ class _VaultTransfersState extends State<VaultTransfers> {
               child: const Text('Annuler'),
             ),
             FilledButton(
-              onPressed: label.isEmpty
-                  ? null
-                  : () => Navigator.pop(dialog, label),
+              onPressed:
+                  label.isEmpty ? null : () => Navigator.pop(dialog, label),
               child: const Text('Créer'),
             ),
           ],
@@ -77,8 +76,22 @@ class _VaultTransfersState extends State<VaultTransfers> {
       await _db.rpc('create_central_vault', params: {'p_name': name});
       if (!mounted) return;
       _refresh();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Coffre central créé en CDF et USD.')),
+      await showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Approvisionner le coffre central'),
+          content: const Text(
+            'Le coffre est ouvert à zéro en CDF et USD. Le Gérant ouvre Coffre et banque, '
+            'choisit Transfert caisse → coffre depuis une caisse ouverte, puis saisit '
+            'le billetage et le bordereau. Un autre responsable approuve le dépôt avant la première sortie.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Approvisionner plus tard'),
+            ),
+          ],
+        ),
       );
     } on PostgrestException catch (error) {
       if (!mounted) return;
@@ -121,12 +134,10 @@ class _VaultTransfersState extends State<VaultTransfers> {
 
   Future<List<Map<String, dynamic>>> _pending(String table) async {
     final relations = table == 'daily_cash_transfers'
-        ? 'drawer:cash_registers!daily_cash_transfers_source_id_fkey(name),bank:bank_accounts(account_name),requester:user_profiles!daily_cash_transfers_initiated_by_fkey(full_name)'
+        ? 'drawer:cash_registers!daily_cash_transfers_source_id_fkey(name),site:warehouse_locations!daily_cash_transfers_source_site_fkey(name),bank:bank_accounts(account_name),requester:user_profiles!daily_cash_transfers_initiated_by_fkey(full_name)'
         : 'drawer:cash_registers(name),bank:bank_accounts(account_name),requester:user_profiles!central_vault_outflows_initiated_by_fkey(full_name)';
-    var query = _db
-        .from(table)
-        .select('*,$relations')
-        .eq('status', 'pending_approval');
+    var query =
+        _db.from(table).select('*,$relations').eq('status', 'pending_approval');
     if (table == 'daily_cash_transfers') {
       query = query.inFilter('kind', ['coffre', 'banque']);
     }
@@ -186,9 +197,11 @@ class _VaultTransfersState extends State<VaultTransfers> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              error.code == '42501'
-                  ? 'Validation hors de votre périmètre.'
-                  : 'Décision impossible. Actualisez la file.',
+              switch (error.code) {
+                '42501' => 'Validation hors de votre périmètre.',
+                '55000' || '22023' => error.message,
+                _ => 'Décision impossible. Actualisez la file.',
+              },
             ),
           ),
         );
@@ -218,78 +231,80 @@ class _VaultTransfersState extends State<VaultTransfers> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Coffre et banque'),
-      actions: [
-        IconButton(
-          onPressed: _refresh,
-          tooltip: 'Actualiser',
-          icon: const Icon(Icons.refresh),
+        appBar: AppBar(
+          title: const Text('Coffre et banque'),
+          actions: [
+            IconButton(
+              onPressed: _refresh,
+              tooltip: 'Actualiser',
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
         ),
-      ],
-    ),
-    body: SafeArea(
-      child: FutureBuilder<Set<String>>(
-        future: _roles,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final roles = snapshot.data ?? {};
-          final deposits = roles.contains('site_manager');
-          final outgoing =
-              !roles.contains('cashier') &&
-              roles.intersection({'admin', 'manager', 'comptable'}).isNotEmpty;
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (roles.contains('admin'))
-                OutlinedButton.icon(
-                  onPressed: _createCentralVault,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Créer le coffre central'),
-                ),
-              if (!deposits && !outgoing)
-                const Text('Aucune opération de coffre autorisée.'),
-              if (deposits)
-                for (final (type, label) in const [
-                  ('coffre', 'Transfert caisse → coffre'),
-                  ('banque', 'Transfert caisse → banque'),
-                ])
-                  FilledButton(
-                    onPressed: () => _open(false, roles, type, label),
-                    child: Text(label),
-                  ),
-              if (outgoing)
-                for (final (type, label) in const [
-                  ('caisse', 'Sortie coffre → caisse'),
-                  ('banque', 'Sortie coffre → banque'),
-                ])
-                  FilledButton(
-                    onPressed: () => _open(true, roles, type, label),
-                    child: Text(label),
-                  ),
-              if (outgoing)
-                Card(
-                  child: ListTile(
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => const InterSiteTransfers(),
+        body: SafeArea(
+          child: FutureBuilder<Set<String>>(
+            future: _roles,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final roles = snapshot.data ?? {};
+              final deposits = roles.contains('site_manager');
+              final outgoing = !roles.contains('cashier') &&
+                  roles.intersection(
+                      {'admin', 'manager', 'comptable'}).isNotEmpty;
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (roles.contains('admin'))
+                    OutlinedButton.icon(
+                      onPressed: _createCentralVault,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Créer le coffre central'),
+                    ),
+                  if (!deposits && !outgoing)
+                    const Text('Aucune opération de coffre autorisée.'),
+                  if (deposits)
+                    for (final (type, label) in const [
+                      ('coffre', 'Transfert caisse → coffre'),
+                      ('banque', 'Transfert caisse → banque'),
+                    ])
+                      FilledButton(
+                        onPressed: () => _open(false, roles, type, label),
+                        child: Text(label),
+                      ),
+                  if (outgoing)
+                    for (final (type, label) in const [
+                      ('caisse', 'Sortie coffre → caisse'),
+                      ('banque', 'Sortie coffre → banque'),
+                    ])
+                      FilledButton(
+                        onPressed: () => _open(true, roles, type, label),
+                        child: Text(label),
+                      ),
+                  if (outgoing)
+                    Card(
+                      child: ListTile(
+                        onTap: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => const InterSiteTransfers(),
+                          ),
+                        ),
+                        leading: const Icon(Icons.swap_horiz),
+                        title: const Text('Transferts inter-sites'),
+                        trailing: const Icon(Icons.chevron_right),
                       ),
                     ),
-                    leading: const Icon(Icons.swap_horiz),
-                    title: const Text('Transferts inter-sites'),
-                    trailing: const Icon(Icons.chevron_right),
-                  ),
-                ),
-              if (roles.contains('comptable')) _queue(out: false, roles: roles),
-              if (outgoing) _queue(out: true, roles: roles),
-            ],
-          );
-        },
-      ),
-    ),
-  );
+                  if (roles
+                      .any(const {'comptable', 'manager', 'admin'}.contains))
+                    _queue(out: false, roles: roles),
+                  if (outgoing) _queue(out: true, roles: roles),
+                ],
+              );
+            },
+          ),
+        ),
+      );
 }
 
 class _VaultQueue extends StatefulWidget {
@@ -334,76 +349,83 @@ class _VaultQueueState extends State<_VaultQueue> {
   @override
   Widget build(
     BuildContext context,
-  ) => FutureBuilder<List<Map<String, dynamic>>>(
-    future: _rows,
-    builder: (context, snapshot) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 16),
-        Text(
-          widget.outgoing ? 'Sorties en attente' : 'Dépôts à approuver',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        if (snapshot.hasError)
-          const Text('File indisponible. Actualisez.')
-        else if (!snapshot.hasData)
-          const LinearProgressIndicator()
-        else if (snapshot.data!.isEmpty)
-          const Text('Aucune demande en attente.')
-        else
-          for (final row in snapshot.data!)
-            Card(
-              child: ListTile(
-                title: Text(
-                  CashCountGrid.money(
-                    row['amount'] as num,
-                    row['currency'] as String,
+  ) =>
+      FutureBuilder<List<Map<String, dynamic>>>(
+        future: _rows,
+        builder: (context, snapshot) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 16),
+            Text(
+              widget.outgoing ? 'Sorties en attente' : 'Dépôts à approuver',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            if (snapshot.hasError)
+              const Text('File indisponible. Actualisez.')
+            else if (!snapshot.hasData)
+              const LinearProgressIndicator()
+            else if (snapshot.data!.isEmpty)
+              const Text('Aucune demande en attente.')
+            else
+              for (final row in snapshot.data!)
+                Card(
+                  child: ListTile(
+                    title: Text(
+                      CashCountGrid.money(
+                        row['amount'] as num,
+                        row['currency'] as String,
+                      ),
+                    ),
+                    subtitle: Text(
+                      [
+                        if ((row['site'] as Map?)?['name']
+                            case final String site)
+                          'Site · $site',
+                        if (widget.outgoing)
+                          'Du coffre central'
+                        else
+                          'De ${(row['drawer'] as Map?)?['name'] ?? 'la caisse du site'}',
+                        if (widget.outgoing)
+                          'Vers ${(row['drawer'] as Map?)?['name'] ?? (row['bank'] as Map?)?['account_name'] ?? row['destination_type']}'
+                        else
+                          'Vers ${(row['bank'] as Map?)?['account_name'] ?? row['kind']}',
+                        if (row['deposit_reference']
+                            case final String reference)
+                          'Bordereau · $reference',
+                        'Billetage · ${CashCountGrid.summary(row['cash_notes'])}',
+                        if ((row['requester'] as Map?)?['full_name']
+                            case final String name)
+                          'Demandeur · $name',
+                        if (row['created_at'] case final String date)
+                          'Soumis le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}',
+                        row['motive'],
+                        if (row['approval_requires_admin'] == true)
+                          'Validation Super Admin requise · auto-approbation interdite',
+                      ].whereType<String>().join('\n'),
+                    ),
+                    trailing: _canDecide(row)
+                        ? Wrap(
+                            children: [
+                              IconButton(
+                                onPressed:
+                                    _busy ? null : () => _decide(row, false),
+                                tooltip: 'Rejeter',
+                                icon: const Icon(Icons.close),
+                              ),
+                              IconButton(
+                                onPressed:
+                                    _busy ? null : () => _decide(row, true),
+                                tooltip: 'Approuver',
+                                icon: const Icon(Icons.check),
+                              ),
+                            ],
+                          )
+                        : null,
                   ),
                 ),
-                subtitle: Text(
-                  [
-                    if (widget.outgoing)
-                      'Du coffre central'
-                    else
-                      'De ${(row['drawer'] as Map?)?['name'] ?? 'la caisse du site'}',
-                    if (widget.outgoing)
-                      'Vers ${(row['drawer'] as Map?)?['name'] ?? (row['bank'] as Map?)?['account_name'] ?? row['destination_type']}'
-                    else
-                      'Vers ${(row['bank'] as Map?)?['account_name'] ?? row['kind']}',
-                    if (row['deposit_reference'] case final String reference)
-                      'Bordereau · $reference',
-                    'Billetage · ${CashCountGrid.summary(row['cash_notes'])}',
-                    if ((row['requester'] as Map?)?['full_name']
-                        case final String name)
-                      'Demandeur · $name',
-                    if (row['created_at'] case final String date)
-                      'Soumis le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}',
-                    row['motive'],
-                    if (row['approval_requires_admin'] == true)
-                      'Validation Super Admin requise · auto-approbation interdite',
-                  ].whereType<String>().join('\n'),
-                ),
-                trailing: _canDecide(row)
-                    ? Wrap(
-                        children: [
-                          IconButton(
-                            onPressed: _busy ? null : () => _decide(row, false),
-                            tooltip: 'Rejeter',
-                            icon: const Icon(Icons.close),
-                          ),
-                          IconButton(
-                            onPressed: _busy ? null : () => _decide(row, true),
-                            tooltip: 'Approuver',
-                            icon: const Icon(Icons.check),
-                          ),
-                        ],
-                      )
-                    : null,
-              ),
-            ),
-      ],
-    ),
-  );
+          ],
+        ),
+      );
 }
 
 class _VaultForm extends StatefulWidget {
@@ -431,6 +453,7 @@ class _VaultFormState extends State<_VaultForm> {
   late String _date = CashSessions.kinshasaDay(DateTime.now());
   String _currency = 'CDF';
   String? _source;
+  num? _availableBalance;
   Map<String, dynamic>? _destination;
   late Future<List<Map<String, dynamic>>> _sources = _loadSources();
   late Future<List<Map<String, dynamic>>> _destinations = _loadDestinations();
@@ -450,7 +473,7 @@ class _VaultFormState extends State<_VaultForm> {
     final site = await CashSessions.assignedSite();
     if (site == null) return [];
     final rows = await _db.rpc(
-      'list_operational_site_cash',
+      'list_deposit_source_cash',
       params: {'p_site': site},
     );
     return List<Map<String, dynamic>>.from(
@@ -478,7 +501,10 @@ class _VaultFormState extends State<_VaultForm> {
     final reference = _reference.text.trim();
     final motive = _motive.text.trim();
     if (amount <= 0 ||
-        (!widget.outgoing && _source == null) ||
+        (!widget.outgoing &&
+            (_source == null ||
+                _availableBalance == null ||
+                amount > _availableBalance!)) ||
         ((!widget.outgoing || type == 'banque') && reference.isEmpty) ||
         (widget.outgoing && type == 'caisse' && motive.isEmpty)) {
       setState(
@@ -559,6 +585,17 @@ class _VaultFormState extends State<_VaultForm> {
   @override
   Widget build(BuildContext context) {
     final dual = widget.roles.containsAll({'comptable', 'manager'});
+    final type = _destination?['destination_type'] ?? _destination?['kind'];
+    final amount = CashCountGrid.total(_notes) / 100;
+    final needsReference = !widget.outgoing || type == 'banque';
+    final needsMotive = widget.outgoing && type == 'caisse';
+    final canSubmit = !_busy &&
+        _destination != null &&
+        amount > 0 &&
+        (widget.outgoing ||
+            (_availableBalance != null && amount <= _availableBalance!)) &&
+        (!needsReference || _reference.text.trim().isNotEmpty) &&
+        (!needsMotive || _motive.text.trim().isNotEmpty);
     return Scaffold(
       appBar: AppBar(title: Text(widget.label)),
       body: SafeArea(
@@ -583,6 +620,7 @@ class _VaultFormState extends State<_VaultForm> {
                       setState(() {
                         _currency = value;
                         _source = null;
+                        _availableBalance = null;
                         _destination = null;
                         _notes.clear();
                         _sources = _loadSources();
@@ -596,9 +634,24 @@ class _VaultFormState extends State<_VaultForm> {
                 title: 'Caisse source',
                 rows: _sources,
                 enabled: !_busy,
-                onChanged: (row) =>
-                    setState(() => _source = row?['id'] as String?),
+                onChanged: (row) => setState(() {
+                  _source = row?['id'] as String?;
+                  _availableBalance = row?['available_balance'] as num?;
+                }),
               ),
+            if (!widget.outgoing)
+              if (_availableBalance case final num balance)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Solde disponible · ${CashCountGrid.money(balance, _currency)}',
+                  ),
+                  subtitle: Text(
+                    balance < CashCountGrid.total(_notes) / 100
+                        ? 'Solde insuffisant : ${CashCountGrid.money(balance, _currency)} disponibles.'
+                        : 'Reste après transfert · ${CashCountGrid.money(balance - CashCountGrid.total(_notes) / 100, _currency)}',
+                  ),
+                ),
             _VaultPicker(
               key: ValueKey(('dest', _currency)),
               title: 'Destination',
@@ -618,6 +671,7 @@ class _VaultFormState extends State<_VaultForm> {
               ),
             TextField(
               controller: _reference,
+              onChanged: (_) => setState(() {}),
               enabled: !_busy,
               decoration: const InputDecoration(
                 labelText: 'Référence du bordereau',
@@ -625,6 +679,7 @@ class _VaultFormState extends State<_VaultForm> {
             ),
             TextField(
               controller: _motive,
+              onChanged: (_) => setState(() {}),
               enabled: !_busy,
               decoration: const InputDecoration(
                 labelText: 'Motif de l’opération',
@@ -644,7 +699,7 @@ class _VaultFormState extends State<_VaultForm> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             FilledButton(
-              onPressed: _busy || _destination == null ? null : _submit,
+              onPressed: canSubmit ? _submit : null,
               child: Text(_busy ? 'Envoi…' : 'Confirmer la demande'),
             ),
           ],
@@ -742,25 +797,25 @@ class _VaultAccessButtonState extends State<VaultAccessButton> {
   }
 
   void _open() => Navigator.of(
-    context,
-  ).push<void>(MaterialPageRoute(builder: (_) => const VaultTransfers()));
+        context,
+      ).push<void>(MaterialPageRoute(builder: (_) => const VaultTransfers()));
 
   @override
   Widget build(BuildContext context) => FutureBuilder<bool>(
-    future: _access,
-    builder: (context, snapshot) {
-      if (snapshot.data != true) return const SizedBox.shrink();
-      return widget.labeled
-          ? WorkspaceActionCard(
-              onPressed: _open,
-              icon: const Icon(Icons.account_balance_outlined),
-              label: 'Transferts coffre et banque',
-            )
-          : IconButton(
-              tooltip: 'Coffre et banque',
-              icon: const Icon(Icons.account_balance_outlined),
-              onPressed: _open,
-            );
-    },
-  );
+        future: _access,
+        builder: (context, snapshot) {
+          if (snapshot.data != true) return const SizedBox.shrink();
+          return widget.labeled
+              ? WorkspaceActionCard(
+                  onPressed: _open,
+                  icon: const Icon(Icons.account_balance_outlined),
+                  label: 'Transferts coffre et banque',
+                )
+              : IconButton(
+                  tooltip: 'Coffre et banque',
+                  icon: const Icon(Icons.account_balance_outlined),
+                  onPressed: _open,
+                );
+        },
+      );
 }

@@ -17,15 +17,27 @@ class SupplierRebateService {
 
   Future<Map<String, dynamic>> load(String month) async =>
       Map<String, dynamic>.from(
-          await _client.rpc('get_supplier_rebates', params: {
-        'p_period': month,
-      }) as Map);
+        await _client.rpc('get_supplier_rebates', params: {'p_period': month})
+            as Map,
+      );
 
-  Future<void> activate(String supplierId, String eligibleFrom) async {
-    await _client.rpc('activate_supplier_rebate', params: {
-      'p_supplier_id': supplierId,
-      'p_eligible_from': eligibleFrom,
-    });
+  Future<void> saveAgreement({
+    required String supplierId,
+    required String start,
+    String? end,
+    double? rate,
+    required bool close,
+  }) async {
+    await _client.rpc(
+      'save_supplier_rebate_agreement',
+      params: {
+        'p_supplier_id': supplierId,
+        'p_eligible_from': start,
+        'p_eligible_until': end,
+        'p_rate_percent': rate,
+        'p_close': close,
+      },
+    );
   }
 
   Future<String> uploadProof(PlatformFile file, String requestId) async {
@@ -39,11 +51,14 @@ class SupplierRebateService {
         bytes.isEmpty ||
         bytes.length > 5 * 1024 * 1024) {
       throw const FormatException(
-          'Choisissez un PDF ou une image de 5 Mo maximum.');
+        'Choisissez un PDF ou une image de 5 Mo maximum.',
+      );
     }
     final path = '${user.id}/$requestId.$extension';
     try {
-      await _client.storage.from(_bucket).uploadBinary(
+      await _client.storage
+          .from(_bucket)
+          .uploadBinary(
             path,
             bytes,
             fileOptions: FileOptions(contentType: type),
@@ -70,15 +85,18 @@ class SupplierRebateService {
     required String proofPath,
     required TreasuryAccount account,
   }) async {
-    await _client.rpc('receive_supplier_rebate', params: {
-      'p_request_id': requestId,
-      'p_supplier_id': supplierId,
-      'p_period': period,
-      'p_currency': currency,
-      'p_amount': amount,
-      'p_proof_path': proofPath,
-      'p_account_kind': account.kind,
-      'p_account_id': account.id,
-    });
+    await _client.rpc(
+      'receive_supplier_rebate',
+      params: {
+        'p_request_id': requestId,
+        'p_supplier_id': supplierId,
+        'p_period': period,
+        'p_currency': currency,
+        'p_amount': amount,
+        'p_proof_path': proofPath,
+        'p_account_kind': account.kind,
+        'p_account_id': account.id,
+      },
+    );
   }
 }

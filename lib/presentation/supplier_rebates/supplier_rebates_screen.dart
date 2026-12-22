@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/request_id.dart';
@@ -19,8 +20,10 @@ class SupplierRebatesScreen extends StatefulWidget {
 class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
   final _service = SupplierRebateService();
   final _date = DateFormat('yyyy-MM-dd');
-  final _amount =
-      NumberFormat.decimalPatternDigits(locale: 'fr', decimalDigits: 2);
+  final _amount = NumberFormat.decimalPatternDigits(
+    locale: 'fr',
+    decimalDigits: 2,
+  );
   late DateTime _period;
   late Future<Map<String, dynamic>> _data;
 
@@ -43,25 +46,130 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
   void _message(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-  Future<void> _activate(Map<String, dynamic> supplier) async {
-    final first = DateTime(2020);
-    final last = DateTime(DateTime.now().year + 1, 12, 31);
-    final start = await showDatePicker(
+  Future<void> _editAgreement(
+    Map<String, dynamic> supplier, {
+    bool close = false,
+  }) async {
+    final form = GlobalKey<FormState>();
+    String? start;
+    String? end;
+    double? rate;
+    final title = close
+        ? 'Clôturer l’accord'
+        : supplier['eligible_from'] == null
+        ? 'Créer un accord'
+        : 'Modifier l’accord';
+    final confirmed = await showDialog<bool>(
       context: context,
-      initialDate: _period.isBefore(first) || _period.isAfter(last)
-          ? DateTime.now()
-          : _period,
-      firstDate: first,
-      lastDate: last,
-      helpText: 'Date de début de l’accord à 5 %',
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(
+          child: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!close)
+                  TextFormField(
+                    decoration: const InputDecoration(labelText: 'Taux (%)'),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    validator: (value) {
+                      rate = double.tryParse(
+                        (value ?? '').trim().replaceAll(',', '.'),
+                      );
+                      if (rate == null ||
+                          !rate!.isFinite ||
+                          rate! <= 0 ||
+                          rate! > 100) {
+                        return 'Saisissez un taux supérieur à 0 et au plus égal à 100.';
+                      }
+                      return null;
+                    },
+                  ),
+                TextFormField(
+                  decoration: InputDecoration(
+                    labelText: close
+                        ? 'Premier jour hors accord'
+                        : 'Date de prise d’effet',
+                    hintText: 'AAAA-MM-JJ',
+                  ),
+                  keyboardType: TextInputType.datetime,
+                  validator: (value) {
+                    start = value?.trim();
+                    return _validDate(start)
+                        ? null
+                        : 'Saisissez une date valide.';
+                  },
+                ),
+                if (!close)
+                  TextFormField(
+                    decoration: const InputDecoration(
+                      labelText: 'Premier jour hors accord (facultatif)',
+                      hintText: 'AAAA-MM-JJ',
+                    ),
+                    keyboardType: TextInputType.datetime,
+                    validator: (value) {
+                      end = value?.trim();
+                      if (end == null || end!.isEmpty) {
+                        end = null;
+                        return null;
+                      }
+                      if (!_validDate(end)) return 'Saisissez une date valide.';
+                      if (_validDate(start) && end!.compareTo(start!) <= 0) {
+                        return 'La date doit suivre la prise d’effet.';
+                      }
+                      return null;
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) {
+                Navigator.pop(dialogContext, true);
+              }
+            },
+            child: Text(close ? 'Clôturer' : 'Enregistrer'),
+          ),
+        ],
+      ),
     );
-    if (!mounted || start == null) return;
+    if (!mounted || confirmed != true) return;
     try {
-      await _service.activate(supplier['id'] as String, _date.format(start));
+      await _service.saveAgreement(
+        supplierId: supplier['id'] as String,
+        start: start!,
+        end: end,
+        rate: rate,
+        close: close,
+      );
       if (mounted) _refresh();
+    } on PostgrestException catch (error) {
+      if (mounted) {
+        _message(
+          error.code == '22023'
+              ? error.message
+              : 'L’accord n’a pas pu être enregistré.',
+        );
+      }
     } catch (_) {
       if (mounted) _message('L’accord n’a pas pu être enregistré.');
     }
+  }
+
+  bool _validDate(String? value) {
+    if (value == null) return false;
+    final parsed = DateTime.tryParse(value);
+    return parsed != null && _date.format(parsed) == value;
   }
 
   Future<void> _receive(Map<String, dynamic> row) async {
@@ -69,11 +177,8 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _ReceiptDialog(
-        service: _service,
-        row: row,
-        period: period,
-      ),
+      builder: (_) =>
+          _ReceiptDialog(service: _service, row: row, period: period),
     );
     if (mounted && saved == true) _refresh();
   }
@@ -81,8 +186,10 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
   Future<void> _openProof(String path) async {
     try {
       final url = await _service.proofUrl(path);
-      if (!await launchUrl(Uri.parse(url),
-              mode: LaunchMode.externalApplication) &&
+      if (!await launchUrl(
+            Uri.parse(url),
+            mode: LaunchMode.externalApplication,
+          ) &&
           mounted) {
         _message('Le justificatif n’a pas pu être ouvert.');
       }
@@ -108,8 +215,11 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
                   tooltip: 'Mois précédent',
                 ),
                 Expanded(
-                  child: Text(DateFormat.yMMMM('fr').format(_period),
-                      style: text.titleMedium, textAlign: TextAlign.center),
+                  child: Text(
+                    DateFormat.yMMMM('fr').format(_period),
+                    style: text.titleMedium,
+                    textAlign: TextAlign.center,
+                  ),
                 ),
                 IconButton(
                   onPressed: () => _changeMonth(1),
@@ -133,22 +243,28 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
                   }
                   final data = snapshot.data!;
                   final suppliers = List<Map<String, dynamic>>.from(
-                      data['suppliers'] as List? ?? const []);
+                    data['suppliers'] as List? ?? const [],
+                  );
                   final lines = List<Map<String, dynamic>>.from(
-                      data['lines'] as List? ?? const []);
+                    data['lines'] as List? ?? const [],
+                  );
                   return ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      Text('5 % des marchandises facturées HT, hors livraison.',
-                          style: text.bodyMedium),
+                      Text(
+                        'Taux de chaque accord appliqué aux marchandises facturées HT, hors livraison.',
+                        style: text.bodyMedium,
+                      ),
                       const Text(
-                          'Les encaissements sont regroupés ici par mois d’accord. '
-                          'Le tableau de bord les regroupe par date de réception.'),
+                        'Les encaissements sont regroupés ici par mois d’accord. '
+                        'Le tableau de bord les regroupe par date de réception.',
+                      ),
                       if (((data['legacy_bill_count'] as num?) ?? 0) > 0)
                         const Padding(
                           padding: EdgeInsets.only(top: 8),
                           child: Text(
-                              'Certaines factures anciennes doivent être complétées avant d’être comptées.'),
+                            'Certaines factures anciennes doivent être complétées avant d’être comptées.',
+                          ),
                         ),
                       if (lines.isEmpty)
                         const ScreenStateView(
@@ -156,8 +272,9 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
                           message: 'Aucune facture admissible pour ce mois.',
                         ),
                       for (final row in lines) _buildRebateCard(row),
-                      if (RoleService.instance
-                              .hasPermission('finance.rebates.agreements') &&
+                      if (RoleService.instance.hasPermission(
+                            'finance.rebates.agreements',
+                          ) &&
                           suppliers.isNotEmpty) ...[
                         const SizedBox(height: 16),
                         Text('Accords fournisseurs', style: text.titleLarge),
@@ -166,18 +283,33 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
                             margin: const EdgeInsets.only(top: 8),
                             child: ListTile(
                               title: Text(supplier['name'] as String),
-                              subtitle: Text(supplier['eligible_from'] == null
-                                  ? 'Aucun accord'
-                                  : '5 % depuis le ${supplier['eligible_from']}'),
-                              onTap: supplier['eligible_from'] == null
-                                  ? () => _activate(supplier)
-                                  : null,
+                              subtitle: Text(
+                                supplier['eligible_from'] == null
+                                    ? 'Aucun accord'
+                                    : "${supplier['rate_percent']} % depuis le ${supplier['eligible_from']}"
+                                          "${supplier['eligible_until'] == null ? '' : ' · jusqu’au ${supplier['eligible_until']} exclu'}",
+                              ),
                               trailing: supplier['eligible_from'] == null
                                   ? TextButton(
-                                      onPressed: () => _activate(supplier),
+                                      onPressed: () => _editAgreement(supplier),
                                       child: const Text('Créer un accord'),
                                     )
-                                  : const Icon(Icons.verified_outlined),
+                                  : PopupMenuButton<bool>(
+                                      onSelected: (close) => _editAgreement(
+                                        supplier,
+                                        close: close,
+                                      ),
+                                      itemBuilder: (_) => const [
+                                        PopupMenuItem(
+                                          value: false,
+                                          child: Text('Modifier'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: true,
+                                          child: Text('Clôturer'),
+                                        ),
+                                      ],
+                                    ),
                             ),
                           ),
                       ],
@@ -200,10 +332,10 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
     final status = expected <= 0
         ? 'Sans montant dû'
         : received >= expected
-            ? 'Reçu'
-            : received > 0
-                ? 'Partiellement reçu'
-                : 'Attendu';
+        ? 'Reçu'
+        : received > 0
+        ? 'Partiellement reçu'
+        : 'Attendu';
     return Card(
       margin: const EdgeInsets.only(top: 12),
       child: Padding(
@@ -215,7 +347,8 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
             Text('$status · ${row['invoice_count']} facture(s)'),
             const SizedBox(height: 8),
             Text(
-                'Marchandises HT : ${_amount.format(row['net_basis'])} $currency'),
+              'Marchandises HT : ${_amount.format(row['net_basis'])} $currency',
+            ),
             Text('Attendu : ${_amount.format(expected)} $currency'),
             Text('Encaissé : ${_amount.format(received)} $currency'),
             for (final receipt in row['receipts'] as List)
@@ -223,8 +356,11 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.attachment_outlined),
                 title: Text('${_amount.format(receipt['amount'])} $currency'),
-                subtitle: Text(_date
-                    .format(DateTime.parse(receipt['received_at']).toLocal())),
+                subtitle: Text(
+                  _date.format(
+                    DateTime.parse(receipt['received_at']).toLocal(),
+                  ),
+                ),
                 onTap: () => _openProof(receipt['proof_path'] as String),
               ),
             if (expected > received)
@@ -241,8 +377,11 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
 }
 
 class _ReceiptDialog extends StatefulWidget {
-  const _ReceiptDialog(
-      {required this.service, required this.row, required this.period});
+  const _ReceiptDialog({
+    required this.service,
+    required this.row,
+    required this.period,
+  });
 
   final SupplierRebateService service;
   final Map<String, dynamic> row;
@@ -296,8 +435,10 @@ class _ReceiptDialogState extends State<_ReceiptDialog> {
     if (!RegExp(r'^\d{1,16}(?:\.\d{1,2})?$').hasMatch(amount) ||
         (double.tryParse(amount) ?? 0) <= 0 ||
         file == null) {
-      setState(() =>
-          _error = 'Saisissez un montant positif et joignez un justificatif.');
+      setState(
+        () =>
+            _error = 'Saisissez un montant positif et joignez un justificatif.',
+      );
       return;
     }
     setState(() {
@@ -327,8 +468,10 @@ class _ReceiptDialogState extends State<_ReceiptDialog> {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) {
-        setState(() => _error =
-            'Encaissement non confirmé. Réessayez pour vérifier le même enregistrement.');
+        setState(
+          () => _error =
+              'Encaissement non confirmé. Réessayez pour vérifier le même enregistrement.',
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -350,41 +493,46 @@ class _ReceiptDialogState extends State<_ReceiptDialog> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: !_busy && _proof == null,
-        child: AlertDialog(
-          title: const Text('Encaisser une ristourne'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: _amount,
-                  enabled: !_busy && _proof == null,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                      labelText: "Montant reçu (${widget.row['currency']})"),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: _busy || _proof != null ? null : _pick,
-                  icon: const Icon(Icons.attach_file),
-                  label: const Text('Joindre un justificatif'),
-                ),
-                if (_file case final file?)
-                  Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-                if (_error case final error?) Text(error),
-              ],
+    canPop: !_busy && _proof == null,
+    child: AlertDialog(
+      title: const Text('Encaisser une ristourne'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _amount,
+              enabled: !_busy && _proof == null,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: "Montant reçu (${widget.row['currency']})",
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: _busy ? null : _cancel, child: const Text('Fermer')),
-            FilledButton(
-                onPressed: _busy ? null : _submit,
-                child: const Text('Enregistrer')),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _busy || _proof != null ? null : _pick,
+              icon: const Icon(Icons.attach_file),
+              label: const Text('Joindre un justificatif'),
+            ),
+            if (_file case final file?)
+              Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+            if (_error case final error?) Text(error),
           ],
         ),
-      );
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : _cancel,
+          child: const Text('Fermer'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
+          child: const Text('Enregistrer'),
+        ),
+      ],
+    ),
+  );
 }

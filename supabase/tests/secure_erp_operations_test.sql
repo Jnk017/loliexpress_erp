@@ -554,7 +554,12 @@ BEGIN
   IF line.amount IS DISTINCT FROM 500000::numeric OR line.cost IS DISTINCT FROM 500000::numeric
     THEN RAISE EXCEPTION 'Negotiated sale or CMP did not reconcile: %',line; END IF;
 
-  PERFORM public.activate_supplier_rebate(supplier,period);
+  BEGIN
+    PERFORM public.save_supplier_rebate_agreement(supplier,period,NULL,NULL);
+    RAISE EXCEPTION 'Rebate agreement accepted an omitted rate';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  PERFORM public.save_supplier_rebate_agreement(supplier,period,NULL,5);
   PERFORM public.register_supplier_bill_with_tax_details(purchase,'RPC-PALETTE-BILL',day,510000,day,500000,10000);
   INSERT INTO storage.objects(bucket_id,name,owner) VALUES('supplier-rebate-proofs',proof,admin);
   SELECT current_balance INTO STRICT balance_before FROM public.cash_registers WHERE id=cash;
@@ -572,6 +577,14 @@ BEGIN
   ) OR (SELECT count(*) FROM public.operational_treasury_postings
         WHERE source_id=receipt AND signed_amount=25000) <> 1 THEN
     RAISE EXCEPTION 'Rebate failed to reconcile independently of sales';
+  END IF;
+  PERFORM public.save_supplier_rebate_agreement(
+    supplier,(period + interval '1 month')::date,NULL,7.5);
+  PERFORM public.save_supplier_rebate_agreement(
+    supplier,(period + interval '2 months')::date,NULL,NULL,true);
+  IF (SELECT expected FROM public.supplier_rebate_monthly_due(period)
+       WHERE supplier_id=supplier AND currency='CDF') IS DISTINCT FROM 25000::numeric THEN
+    RAISE EXCEPTION 'The rate revision or closure changed an already collected period';
   END IF;
 END;
 $$;
