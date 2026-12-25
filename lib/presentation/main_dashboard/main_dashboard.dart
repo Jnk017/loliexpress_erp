@@ -70,15 +70,15 @@ class _MainDashboardState extends State<MainDashboard>
       !RoleService.instance.hasPermission('sales.backoffice');
 
   List<_TabInfo> get _visibleTabs => [
-    const _TabInfo(label: 'Tableau de bord', route: '/main-dashboard'),
-    for (final tab in const [
-      _TabInfo(label: 'Inventaire', route: '/inventory-management'),
-      _TabInfo(label: 'Ventes', route: '/sales-order-processing'),
-      _TabInfo(label: 'Clients', route: '/customer-management'),
-      _TabInfo(label: 'Rapports', route: '/reports-analytics'),
-    ])
-      if (RoleService.instance.canAccess(tab.route)) tab,
-  ];
+        const _TabInfo(label: 'Tableau de bord', route: '/main-dashboard'),
+        for (final tab in const [
+          _TabInfo(label: 'Inventaire', route: '/inventory-management'),
+          _TabInfo(label: 'Ventes', route: '/sales-order-processing'),
+          _TabInfo(label: 'Clients', route: '/customer-management'),
+          _TabInfo(label: 'Rapports', route: '/reports-analytics'),
+        ])
+          if (RoleService.instance.canAccess(tab.route)) tab,
+      ];
 
   @override
   void initState() {
@@ -134,13 +134,18 @@ class _MainDashboardState extends State<MainDashboard>
             'icon': 'payments',
           },
           {
-            'title': 'Solde théorique de caisse',
+            'title': 'Solde comptable de caisse',
             'value': ReportFormat.money(
               row['balance'] as num,
               row['currency'] as String,
             ),
-            'subtitle':
-                'Fonds de caisse configuré · ${ReportFormat.money(row['opening'] as num, row['currency'] as String)}',
+            'subtitle': [
+              if (row['reserved_balance'] case final num reserved)
+                'Réservé · ${ReportFormat.money(reserved, row['currency'] as String)}',
+              if (row['available_balance'] case final num available)
+                'Disponible · ${ReportFormat.money(available, row['currency'] as String)}',
+              'Fonds de caisse configuré · ${ReportFormat.money(row['opening'] as num, row['currency'] as String)}',
+            ].join('\n'),
             'icon': 'account_balance_wallet',
           },
         ],
@@ -466,9 +471,8 @@ class _MainDashboardState extends State<MainDashboard>
                       labelColor: theme.colorScheme.primary,
                       unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
                       indicatorColor: theme.colorScheme.primary,
-                      tabs: _visibleTabs
-                          .map((t) => Tab(text: t.label))
-                          .toList(),
+                      tabs:
+                          _visibleTabs.map((t) => Tab(text: t.label)).toList(),
                     ),
                   ),
                 SizedBox(height: 2.h),
@@ -499,9 +503,9 @@ class _MainDashboardState extends State<MainDashboard>
                       icon: kpi['icon'],
                       onTap: kpi['route'] is String
                           ? () => Navigator.pushNamed(
-                              context,
-                              kpi['route'] as String,
-                            )
+                                context,
+                                kpi['route'] as String,
+                              )
                           : null,
                     ),
                 ],
@@ -529,20 +533,21 @@ class _MainDashboardState extends State<MainDashboard>
   }
 
   List<Widget> _forexReviewCards() => [
-    if (RoleService.instance.hasPermission('fx.requests.review') ||
-        RoleService.instance.hasPermission('finance.fx_report'))
-      WorkspaceActionCard(
-        label: 'Demandes de change',
-        icon: const Icon(Icons.fact_check_outlined),
-        onPressed: () async {
-          await openForexReview(
-            context,
-            readOnly: !RoleService.instance.hasPermission('fx.requests.review'),
-          );
-          if (mounted) await _refreshData();
-        },
-      ),
-  ];
+        if (RoleService.instance.hasPermission('fx.requests.review') ||
+            RoleService.instance.hasPermission('finance.fx_report'))
+          WorkspaceActionCard(
+            label: 'Demandes de change',
+            icon: const Icon(Icons.fact_check_outlined),
+            onPressed: () async {
+              await openForexReview(
+                context,
+                readOnly:
+                    !RoleService.instance.hasPermission('fx.requests.review'),
+              );
+              if (mounted) await _refreshData();
+            },
+          ),
+      ];
 
   Future<void> _showSiteCashSummary() async {
     final cash = Supabase.instance.client.rpc('get_cashier_dashboard');
@@ -569,7 +574,13 @@ class _MainDashboardState extends State<MainDashboard>
                         row['currency'] as String,
                       ),
                     ),
-                    subtitle: const Text('Solde actuel'),
+                    subtitle: Text([
+                      'Solde comptable',
+                      if (row['reserved_balance'] case final num reserved)
+                        'Réservé · ${ReportFormat.money(reserved, row['currency'] as String)}',
+                      if (row['available_balance'] case final num available)
+                        'Disponible · ${ReportFormat.money(available, row['currency'] as String)}',
+                    ].join('\n')),
                   ),
               ],
             );
@@ -586,53 +597,56 @@ class _MainDashboardState extends State<MainDashboard>
   }
 
   List<Widget> _managementCards() => [
-    const ApprovalsWorkspaceCard(),
-    const VaultAccessButton(labeled: true),
-    if (RoleService.instance.hasPermission('finance.reports'))
-      WorkspaceActionCard(
-        label: 'Sessions de caisse · tous les sites',
-        icon: const Icon(Icons.point_of_sale_outlined),
-        onPressed: () => Navigator.of(context).push<void>(
-          MaterialPageRoute(builder: (_) => const CashSessions(allSites: true)),
-        ),
-      ),
-    if (RoleService.instance.hasPermission('finance.reports'))
-      WorkspaceActionCard(
-        label: 'Sessions de stock · tous les sites',
-        icon: const Icon(Icons.inventory_2_outlined),
-        onPressed: () => Navigator.of(context).push<void>(
-          MaterialPageRoute(
-            builder: (_) => const StockSessions(allSites: true),
+        const ApprovalsWorkspaceCard(),
+        const VaultAccessButton(labeled: true),
+        if (RoleService.instance.hasPermission('finance.reports'))
+          WorkspaceActionCard(
+            label: 'Sessions de caisse · tous les sites',
+            icon: const Icon(Icons.point_of_sale_outlined),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                  builder: (_) => const CashSessions(allSites: true)),
+            ),
           ),
-        ),
-      ),
-    if (RoleService.instance.hasPermission('finance.expenses.pay_site_cash') &&
-        RoleService.instance.canApproveExpenses &&
-        !RoleService.instance.hasPermission('finance.reports'))
-      WorkspaceActionCard(
-        label: 'Caisse du site',
-        icon: const Icon(Icons.point_of_sale),
-        onPressed: _showSiteCashSummary,
-      ),
-    for (final (permission, route, label, icon) in const [
-      ('audit.read', '/audit-log', 'Audit', Icons.history_outlined),
-      (
-        'settings.manage',
-        '/settings-configuration',
-        'Paramètres',
-        Icons.settings_outlined,
-      ),
-    ])
-      if (RoleService.instance.hasPermission(permission))
-        WorkspaceActionCard(
-          label: label,
-          icon: Icon(icon),
-          onPressed: () => Navigator.pushNamed(context, route),
-        ),
-    if (MasterChanges.canReview) const MasterChangeReviewTile(workspace: true),
-    if (RoleService.instance.hasPermission('support.manage'))
-      const B2bSupportInboxAction(),
-  ];
+        if (RoleService.instance.hasPermission('finance.reports'))
+          WorkspaceActionCard(
+            label: 'Sessions de stock · tous les sites',
+            icon: const Icon(Icons.inventory_2_outlined),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => const StockSessions(allSites: true),
+              ),
+            ),
+          ),
+        if (RoleService.instance
+                .hasPermission('finance.expenses.pay_site_cash') &&
+            RoleService.instance.canApproveExpenses &&
+            !RoleService.instance.hasPermission('finance.reports'))
+          WorkspaceActionCard(
+            label: 'Caisse du site',
+            icon: const Icon(Icons.point_of_sale),
+            onPressed: _showSiteCashSummary,
+          ),
+        for (final (permission, route, label, icon) in const [
+          ('audit.read', '/audit-log', 'Audit', Icons.history_outlined),
+          (
+            'settings.manage',
+            '/settings-configuration',
+            'Paramètres',
+            Icons.settings_outlined,
+          ),
+        ])
+          if (RoleService.instance.hasPermission(permission))
+            WorkspaceActionCard(
+              label: label,
+              icon: Icon(icon),
+              onPressed: () => Navigator.pushNamed(context, route),
+            ),
+        if (MasterChanges.canReview)
+          const MasterChangeReviewTile(workspace: true),
+        if (RoleService.instance.hasPermission('support.manage'))
+          const B2bSupportInboxAction(),
+      ];
 
   Widget _buildCashierActions(
     ThemeData theme, {
@@ -691,8 +705,7 @@ class _MainDashboardState extends State<MainDashboard>
                 WorkspaceActionCard(
                   label: title,
                   icon: Icon(icon),
-                  onPressed:
-                      !cashOpen &&
+                  onPressed: !cashOpen &&
                           (route == '/sales-order-processing' ||
                               route == '/invoice-generation')
                       ? _openCashSessions
@@ -719,27 +732,28 @@ class _MainDashboardState extends State<MainDashboard>
   }
 
   Widget _buildRecentReceipts(ThemeData theme) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        'Derniers encaissements espèces',
-        style: theme.textTheme.titleMedium,
-      ),
-      if (_recentCashReceipts.isEmpty)
-        const ListTile(
-          title: Text('Aucun encaissement enregistré sur ce site.'),
-        ),
-      for (final row in _recentCashReceipts)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(row['name'] as String),
-          subtitle: Text(ReportFormat.date(row['created_at'])),
-          trailing: Text(
-            ReportFormat.money(row['amount'] as num, row['currency'] as String),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Derniers encaissements espèces',
+            style: theme.textTheme.titleMedium,
           ),
-        ),
-    ],
-  );
+          if (_recentCashReceipts.isEmpty)
+            const ListTile(
+              title: Text('Aucun encaissement enregistré sur ce site.'),
+            ),
+          for (final row in _recentCashReceipts)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(row['name'] as String),
+              subtitle: Text(ReportFormat.date(row['created_at'])),
+              trailing: Text(
+                ReportFormat.money(
+                    row['amount'] as num, row['currency'] as String),
+              ),
+            ),
+        ],
+      );
 
   Widget _buildAdministrationSection(ThemeData theme) {
     final items = [

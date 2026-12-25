@@ -1,3 +1,4 @@
+import '../../widgets/cash_count_grid.dart';
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
@@ -195,11 +196,24 @@ class _RestaurantWorkflowScreenState extends State<RestaurantWorkflowScreen> {
         ),
       );
       if (!mounted || account == null) return;
-      final invoice = await _client.rpc('settle_restaurant_ticket', params: {
-        'p_id': id,
-        'p_kind': account['kind'],
-        'p_account_id': account['id'],
-      }) as Map;
+      final cash = account['kind'] == 'cash';
+      final notes = cash
+          ? await confirmCashDenominations(context,
+              currency: ticket['currency'] as String,
+              amount: ticket['amount'] as num,
+              title: 'Billetage de l’encaissement Restaurant')
+          : null;
+      if (!mounted || (cash && notes == null)) return;
+      final invoice = await _client.rpc(
+          cash
+              ? 'settle_restaurant_ticket_with_notes'
+              : 'settle_restaurant_ticket',
+          params: {
+            'p_id': id,
+            if (!cash) 'p_kind': account['kind'],
+            if (cash) 'p_notes': notes,
+            'p_account_id': account['id'],
+          }) as Map;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content:

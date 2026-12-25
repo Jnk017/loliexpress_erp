@@ -8,6 +8,7 @@ import '../../widgets/session_account_action.dart';
 import '../reports_analytics/widgets/chart_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../services/admin_report_service.dart';
 import '../../models/report_format.dart';
@@ -33,6 +34,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
   final _numbers = NumberFormat.decimalPattern('fr')..maximumFractionDigits = 6;
   late DateTimeRange _period;
   late Future<Map<String, dynamic>> _report;
+  late Future<List<dynamic>> _vault;
   late Future<({double buyer, double seller})?> _rate;
   bool _editingRate = false;
   bool _exporting = false;
@@ -57,13 +59,25 @@ class _AdminDashboardState extends State<AdminDashboard> {
       ),
     );
     _rate = _currency.loadExchangeQuote();
+    _vault = _loadVault();
     _report.then<void>((_) {}, onError: (Object _) {});
+    _vault.then<void>((_) {}, onError: (Object _) {});
+  }
+
+  Future<List<dynamic>> _loadVault() async {
+    try {
+      return await Supabase.instance.client.rpc('get_central_vault_balances')
+          as List;
+    } on PostgrestException catch (error) {
+      if (error.code == '42501') return [];
+      rethrow;
+    }
   }
 
   Future<void> _refresh() async {
     setState(_load);
     try {
-      await Future.wait<Object?>([_report, _rate]);
+      await Future.wait<Object?>([_report, _rate, _vault]);
     } catch (_) {
       // Each card displays its own error.
     }
@@ -205,10 +219,22 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   final margin = report['gross_margin'] as Map? ?? {};
                   return _metrics('Synthèse financière', [
                     (
-                      'Caisse',
+                      'Caisse · solde comptable',
                       operations['cash_balance_cdf'],
                       Icons.point_of_sale,
                     ),
+                    if (operations['cash_reserved_cdf'] != null)
+                      (
+                        'Caisse · réservé',
+                        operations['cash_reserved_cdf'],
+                        Icons.pending_actions
+                      ),
+                    if (operations['cash_available_cdf'] != null)
+                      (
+                        'Caisse · disponible',
+                        operations['cash_available_cdf'],
+                        Icons.account_balance_wallet_outlined
+                      ),
                     (
                       'Banques',
                       operations['bank_balance_cdf'],
@@ -240,6 +266,26 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       Icons.trending_up,
                     ),
                   ]);
+                },
+              ),
+              FutureBuilder<List<dynamic>>(
+                future: _vault,
+                builder: (context, snapshot) {
+                  final accounts = snapshot.data;
+                  if (accounts == null || accounts.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.lock_outline),
+                      title: const Text('Coffre central'),
+                      subtitle: Text(accounts
+                          .map((account) => ReportFormat.money(
+                              account['balance'] as num?,
+                              account['currency'] as String))
+                          .join(' · ')),
+                    ),
+                  );
                 },
               ),
               _rateCard(),
@@ -309,9 +355,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                   backgroundColor: AppTheme.loliexpressRed,
                                   foregroundColor: Colors.white,
                                 ),
-                                onPressed: _exporting
-                                    ? null
-                                    : () => _export(report),
+                                onPressed:
+                                    _exporting ? null : () => _export(report),
                                 icon: const Icon(Icons.picture_as_pdf_outlined),
                                 label: const Text('Exporter le PDF'),
                               ),
@@ -342,78 +387,78 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }
 
   Widget _rateCard() => _section(
-    'Taux de change',
-    FutureBuilder<({double buyer, double seller})?>(
-      future: _rate,
-      builder: (context, snapshot) {
-        final rate = snapshot.data;
-        final busy = snapshot.connectionState != ConnectionState.done;
-        return Wrap(
-          spacing: 16,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (busy)
-              const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            else
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  snapshot.hasError
-                      ? 'Taux indisponible'
-                      : rate == null
-                      ? 'Taux USD/CDF non défini'
-                      : 'Acheteur · ${_numbers.format(rate.buyer)} CDF    Vendeur · ${_numbers.format(rate.seller)} CDF',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                  maxLines: 1,
-                ),
-              ),
-            if (RoleService.instance.hasPermission('fx.rates.manage'))
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: busy || _editingRate
-                          ? null
-                          : () => _editRate(rate),
-                      child: const Text('Fixer le taux'),
+        'Taux de change',
+        FutureBuilder<({double buyer, double seller})?>(
+          future: _rate,
+          builder: (context, snapshot) {
+            final rate = snapshot.data;
+            final busy = snapshot.connectionState != ConnectionState.done;
+            return Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (busy)
+                  const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      snapshot.hasError
+                          ? 'Taux indisponible'
+                          : rate == null
+                              ? 'Taux USD/CDF non défini'
+                              : 'Acheteur · ${_numbers.format(rate.buyer)} CDF    Vendeur · ${_numbers.format(rate.seller)} CDF',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                      maxLines: 1,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppTheme.loliexpressRed,
-                        foregroundColor: Colors.white,
+                if (RoleService.instance.hasPermission('fx.rates.manage'))
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: busy || _editingRate
+                              ? null
+                              : () => _editRate(rate),
+                          child: const Text('Fixer le taux'),
+                        ),
                       ),
-                      icon: const Icon(Icons.swap_horiz),
-                      label: const Text('Convertir'),
-                      onPressed: busy || rate == null
-                          ? null
-                          : () async {
-                              if (await showCashExchangeDialog(
-                                        context,
-                                        execute: true,
-                                      ) ==
-                                      true &&
-                                  mounted) {
-                                await _refresh();
-                              }
-                            },
-                    ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppTheme.loliexpressRed,
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: const Icon(Icons.swap_horiz),
+                          label: const Text('Convertir'),
+                          onPressed: busy || rate == null
+                              ? null
+                              : () async {
+                                  if (await showCashExchangeDialog(
+                                            context,
+                                            execute: true,
+                                          ) ==
+                                          true &&
+                                      mounted) {
+                                    await _refresh();
+                                  }
+                                },
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-          ],
-        );
-      },
-    ),
-  );
+              ],
+            );
+          },
+        ),
+      );
 
   static num? _kpi(Map report, String section, String key) =>
       (report[section] as Map?)?[key] as num?;
@@ -434,27 +479,27 @@ class _AdminDashboardState extends State<AdminDashboard> {
     final detail = net == null
         ? 'Rapprochez les coûts de sortie pour connaître votre résultat net.'
         : net < 0
-        ? 'Le résultat net est de ${ReportFormat.money(net, 'CDF')}. Vérifiez les charges et le coût des marchandises vendues.'
-        : 'Le résultat net de la période atteint ${ReportFormat.money(net, 'CDF')}.';
+            ? 'Le résultat net est de ${ReportFormat.money(net, 'CDF')}. Vérifiez les charges et le coût des marchandises vendues.'
+            : 'Le résultat net de la période atteint ${ReportFormat.money(net, 'CDF')}.';
     return [if (trend != null) trend, detail].join(' ');
   }
 
   Widget _insightCard() => FutureBuilder<Map<String, dynamic>>(
-    future: _report,
-    builder: (context, snapshot) => Card(
-      child: ListTile(
-        leading: const Icon(Icons.auto_awesome),
-        title: const Text('Mariel'),
-        subtitle: Text(
-          _insight(snapshot.data),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
+        future: _report,
+        builder: (context, snapshot) => Card(
+          child: ListTile(
+            leading: const Icon(Icons.auto_awesome),
+            title: const Text('Mariel'),
+            subtitle: Text(
+              _insight(snapshot.data),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.pushNamed(context, '/ai-assistant'),
+          ),
         ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.pushNamed(context, '/ai-assistant'),
-      ),
-    ),
-  );
+      );
 
   List<Widget> _reportCards(Map<String, dynamic> report) {
     final sales = report['sales'] as Map? ?? {};
@@ -463,8 +508,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     final priorFinance = previous['finance'] as Map? ?? {};
     final operations = report['operations'] as Map? ?? {};
     final margin = report['gross_margin'] as Map?;
-    final marginIncomplete =
-        margin != null &&
+    final marginIncomplete = margin != null &&
         ((margin['missing_costs'] as num? ?? 0) > 0 ||
             (margin['missing_exchange_rates'] as num? ?? 0) > 0);
     final unvaluedStock = operations['stock_unvalued_positions'] as num? ?? 0;
@@ -615,8 +659,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
     final changeColor = amount == previous
         ? colors.onSurfaceVariant
         : change?.startsWith('-') == true
-        ? colors.error
-        : AppTheme.positive(context);
+            ? colors.error
+            : AppTheme.positive(context);
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -676,10 +720,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }
 
   Widget _salesChart(List<Map<String, dynamic>> daily) => ChartWidget(
-    title: 'Commandes par jour (équivalent CDF)',
-    data: [
-      for (final row in daily)
-        {'date': row['day'], 'amount': row['revenue_cdf']},
-    ],
-  );
+        title: 'Commandes par jour (équivalent CDF)',
+        data: [
+          for (final row in daily)
+            {'date': row['day'], 'amount': row['revenue_cdf']},
+        ],
+      );
 }

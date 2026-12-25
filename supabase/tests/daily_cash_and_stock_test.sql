@@ -1,7 +1,7 @@
 BEGIN;
 CREATE TEMP TABLE expected_phase1(result text);
 DO $$
-DECLARE admin_id uuid; manager_id uuid; accountant_id uuid; cashier_a uuid:=gen_random_uuid();
+DECLARE admin_id uuid; manager_id uuid; accountant_id uuid; other_accountant uuid:=gen_random_uuid(); cashier_a uuid:=gen_random_uuid();
  cashier_b uuid:=gen_random_uuid(); site_manager_id uuid:=gen_random_uuid(); keeper uuid:=gen_random_uuid();
  site_a uuid; site_b uuid; register_a uuid; register_b uuid; sid_a uuid:=gen_random_uuid();
  sid_b uuid:=gen_random_uuid(); dep uuid:=gen_random_uuid(); inter uuid:=gen_random_uuid();
@@ -24,10 +24,11 @@ BEGIN
  INSERT INTO public.warehouse_locations(name,is_active,stock_purpose)
  VALUES ('UAT jour B '||left(sid_b::text,8),true,'resale') RETURNING id INTO site_b;
  INSERT INTO auth.users(id,email,email_confirmed_at)
- SELECT fixture,fixture::text||'@daily-fixture.test',now() FROM unnest(ARRAY[cashier_a,cashier_b,site_manager_id,keeper]) fixture;
+ SELECT fixture,fixture::text||'@daily-fixture.test',now() FROM unnest(ARRAY[cashier_a,cashier_b,site_manager_id,keeper,other_accountant]) fixture;
  PERFORM public.admin_update_user_access(cashier_a,'Caissier A',NULL,NULL,NULL,ARRAY['cashier'],ARRAY[site_a]);
  PERFORM public.admin_update_user_access(cashier_b,'Caissier B',NULL,NULL,NULL,ARRAY['cashier'],ARRAY[site_b]);
  PERFORM public.admin_update_user_access(site_manager_id,'Gérant A',NULL,NULL,NULL,ARRAY['site_manager'],ARRAY[site_a]);
+ PERFORM public.admin_update_user_access(other_accountant,'Comptable distinct',NULL,NULL,'comptable',ARRAY['comptable'],ARRAY[]::uuid[]);
  PERFORM public.admin_update_user_access(keeper,'Magasinier A',NULL,NULL,'warehouse_staff',ARRAY['warehouse_staff'],ARRAY[site_a]);
  BEGIN
    INSERT INTO public.user_roles(user_id,role_code) VALUES(cashier_a,'comptable');
@@ -92,8 +93,8 @@ BEGIN
    PERFORM * FROM public.get_central_vault_balances();
    RAISE EXCEPTION 'Caissier voit le solde du coffre';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- PERFORM public.submit_daily_control_opening(sid_a,'cash',site_a,jsonb_build_object(register_a,'[{"denomination":1000,"quantity":1}]'::jsonb));
- PERFORM public.submit_daily_control_opening(usd_session_a,'cash',site_a,jsonb_build_object(usd_a,'[{"denomination":100,"quantity":1}]'::jsonb));
+ PERFORM public.submit_daily_control_opening(sid_a,'cash',site_a,jsonb_build_object(register_a,'[{"denomination":25,"quantity":1},{"denomination":100,"quantity":3},{"denomination":50,"quantity":1},{"denomination":625,"quantity":1}]'::jsonb));
+ PERFORM public.submit_daily_control_opening(usd_session_a,'cash',site_a,jsonb_build_object(usd_a,'[{"denomination":20,"quantity":5}]'::jsonb));
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_b,'role','authenticated')::text,true);
  PERFORM public.submit_daily_control_opening(sid_b,'cash',site_b,jsonb_build_object(register_b,'[{"denomination":100,"quantity":1}]'::jsonb));
  PERFORM public.submit_daily_control_opening(usd_session_b,'cash',site_b,jsonb_build_object(usd_b,'[{"denomination":10,"quantity":1}]'::jsonb));
@@ -120,14 +121,29 @@ BEGIN
  IF (SELECT balance FROM public.get_central_vault_balances() WHERE currency='CDF')<>100
    OR (SELECT current_balance FROM public.cash_registers WHERE id=register_a)<>875
    OR (SELECT count(*) FROM public.central_vault_postings WHERE transfer_id=dep)<>1
+   OR (SELECT notes->>'62500' FROM public.cash_drawer_denomination_state
+       WHERE cash_register_id=register_a AND NOT needs_reconciliation) IS DISTINCT FROM '1'
  THEN RAISE EXCEPTION 'Dépôt coffre non rapproché'; END IF;
  PERFORM public.submit_daily_cash_transfer(inter,'inter_sites',register_a,register_b,200,'Réassort',current_date);
  PERFORM public.submit_daily_cash_transfer(usd_inter,'inter_sites',usd_a,usd_b,20,'Réassort USD',current_date);
  PERFORM public.submit_daily_cash_transfer(disputed,'inter_sites',register_a,register_b,50,'Réassort',current_date);
+ BEGIN
+   PERFORM public.review_daily_cash_transfer(inter,true);
+   RAISE EXCEPTION 'Auto-approbation Comptable autorisée';
+ EXCEPTION WHEN insufficient_privilege THEN
+   IF SQLERRM NOT LIKE '%autre responsable%' THEN RAISE; END IF;
+ END;
+ BEGIN
+   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',other_accountant,'role','authenticated')::text,true);
+   PERFORM public.approve_inter_site_cash_transfer_with_notes(inter,'[{"denomination":100,"quantity":2}]');
+   IF NOT EXISTS(SELECT FROM public.daily_cash_transfers WHERE id=inter AND approved_by=other_accountant)
+   THEN RAISE EXCEPTION 'Un autre Comptable doit pouvoir approuver'; END IF;
+   RAISE EXCEPTION USING ERRCODE='P8801',MESSAGE='Décision Comptable vérifiée et annulée';
+ EXCEPTION WHEN SQLSTATE 'P8801' THEN NULL; END;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',manager_id,'role','authenticated')::text,true);
- PERFORM public.review_daily_cash_transfer(inter,true);
- PERFORM public.review_daily_cash_transfer(disputed,true);
- PERFORM public.review_daily_cash_transfer(usd_inter,true);
+ PERFORM public.approve_inter_site_cash_transfer_with_notes(inter,'[{"denomination":100,"quantity":2}]');
+ PERFORM public.approve_inter_site_cash_transfer_with_notes(disputed,'[{"denomination":50,"quantity":1}]');
+ PERFORM public.approve_inter_site_cash_transfer_with_notes(usd_inter,'[{"denomination":20,"quantity":1}]');
  IF NOT EXISTS(SELECT FROM public.treasury_usd_cost_basis b WHERE b.account_id=usd_b
     AND b.usd_balance=30 AND b.cost_cdf=68000 AND NOT b.needs_reconciliation)
    OR NOT EXISTS(SELECT FROM public.treasury_usd_cost_basis b WHERE b.account_id=usd_a
@@ -142,13 +158,36 @@ BEGIN
    RAISE EXCEPTION 'Fonds réservés dépensables';
  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_b,'role','authenticated')::text,true);
- PERFORM public.receive_daily_cash_transfer(inter,200);
- PERFORM public.receive_daily_cash_transfer(inter,200);
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ IF NOT EXISTS(SELECT FROM public.list_cash_transfers_to_receive() id WHERE id=inter)
+    OR NOT EXISTS(SELECT FROM public.operation_journal WHERE source_id=inter AND warehouse_id=site_b AND direction='in')
+    OR EXISTS(SELECT FROM public.operation_journal WHERE source_id=inter AND warehouse_id=site_a)
+ THEN RAISE EXCEPTION 'Cloisonnement réception ou journal destinataire incorrect'; END IF;
+ EXECUTE 'RESET ROLE';
+ IF NOT EXISTS(SELECT FROM public.notification_queue WHERE recipient_id=cashier_b AND related_entity_id=inter)
+ THEN RAISE EXCEPTION 'Notification réception absente'; END IF;
+ IF public.daily_cash_reserved(register_b)<>250 THEN RAISE EXCEPTION 'Réservation source erronée'; END IF;
+ PERFORM public.receive_daily_cash_transfer_with_notes(inter,'[{"denomination":100,"quantity":2}]');
+ PERFORM public.receive_daily_cash_transfer_with_notes(inter,'[{"denomination":100,"quantity":2}]');
  PERFORM public.receive_daily_cash_transfer(usd_inter,20);
  PERFORM public.receive_daily_cash_transfer(disputed,40,'Billet manquant');
  IF (SELECT status FROM public.daily_cash_transfers WHERE id=inter)<>'received'
     OR (SELECT status FROM public.daily_cash_transfers WHERE id=disputed)<>'disputed'
  THEN RAISE EXCEPTION 'Statuts de réception incorrects'; END IF;
+ IF public.daily_cash_reserved(register_b)<>50
+    OR (SELECT notes->>'10000' FROM public.cash_drawer_denomination_state
+         WHERE cash_register_id=register_b AND NOT needs_reconciliation) IS DISTINCT FROM '3'
+ THEN
+   RAISE EXCEPTION 'Réception confirmée n’a pas libéré le montant attendu';
+ END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_a,'role','authenticated')::text,true);
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ IF NOT EXISTS(SELECT FROM public.operation_journal WHERE source_id=inter AND warehouse_id=site_a
+      AND direction='out' AND actor_user_id=manager_id)
+    OR EXISTS(SELECT FROM public.operation_journal WHERE source_id=inter AND warehouse_id=site_b)
+ THEN RAISE EXCEPTION 'Cloisonnement ou traçabilité du débit source incorrect'; END IF;
+ EXECUTE 'RESET ROLE';
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',cashier_b,'role','authenticated')::text,true);
  BEGIN
    UPDATE public.cash_registers SET current_balance=49 WHERE id=register_b;
    RAISE EXCEPTION 'Fonds litigieux dépensables';

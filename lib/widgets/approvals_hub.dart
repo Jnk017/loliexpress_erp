@@ -85,8 +85,7 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
     final accountant = values[0];
     final manager = values[1] || values[2];
     final roles = RoleService.instance;
-    final cashier = roles.hasPermission('finance.expenses.pay_site_cash') &&
-        await VaultTransfers.hasRole('cashier');
+    final cashier = await VaultTransfers.hasRole('cashier');
     final site = cashier ? await CashSessions.assignedSite() : null;
     final actions = <_Queue>[
       if (cashier && site != null) ...[
@@ -99,17 +98,14 @@ class _ApprovalsHubState extends State<ApprovalsHub> {
               .eq('warehouse_id', site)
               .eq('status', 'awaiting_handoff'),
         ),
+      ],
+      if (cashier)
         (
           label: 'Transferts inter-sites · à recevoir',
-          screen: const InterSiteTransfers(),
-          load: () => _db
-              .from('daily_cash_transfers')
-              .select('id')
-              .eq('kind', 'inter_sites')
-              .eq('destination_site', site)
-              .eq('status', 'approved'),
+          screen: const InterSiteTransfers(receiptsOnly: true),
+          load: () async =>
+              await _db.rpc('list_cash_transfers_to_receive') as List,
         ),
-      ],
       if (MasterChanges.canReview)
         (
           label: 'Demandes de modification',

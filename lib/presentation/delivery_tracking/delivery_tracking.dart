@@ -1,3 +1,4 @@
+import '../../widgets/cash_count_grid.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../cod_cash/cod_cash.dart';
 import 'package:flutter/foundation.dart';
@@ -501,6 +502,13 @@ class _MissionPageState extends State<_MissionPage> {
               ],
             ));
     if (!mounted || confirmed != true) return;
+    final notes = _cash > 0
+        ? await confirmCashDenominations(context,
+            currency: _currency,
+            amount: _cash,
+            title: 'Billetage encaissé à la livraison')
+        : null;
+    if (!mounted || (_cash > 0 && notes == null)) return;
     await _run(() async {
       if (_cash > 0) {
         await Supabase.instance.client.rpc(
@@ -508,8 +516,8 @@ class _MissionPageState extends State<_MissionPage> {
           params: {'p_delivery_id': _id},
         );
       }
-      await DeliveryService.instance
-          .updateDeliveryStatus(_id, 'delivered', collected: _cash);
+      await DeliveryService.instance.updateDeliveryStatus(_id, 'delivered',
+          collected: _cash, cashNotes: notes);
       if (mounted) setState(() => _delivered = true);
     }, 'Livraison confirmée.');
   }

@@ -56,9 +56,7 @@ class SupplierRebateService {
     }
     final path = '${user.id}/$requestId.$extension';
     try {
-      await _client.storage
-          .from(_bucket)
-          .uploadBinary(
+      await _client.storage.from(_bucket).uploadBinary(
             path,
             bytes,
             fileOptions: FileOptions(contentType: type),
@@ -84,9 +82,12 @@ class SupplierRebateService {
     required String amount,
     required String proofPath,
     required TreasuryAccount account,
+    List<Map<String, num>>? cashNotes,
   }) async {
     await _client.rpc(
-      'receive_supplier_rebate',
+      cashNotes == null
+          ? 'receive_supplier_rebate'
+          : 'receive_supplier_rebate_with_notes',
       params: {
         'p_request_id': requestId,
         'p_supplier_id': supplierId,
@@ -94,7 +95,8 @@ class SupplierRebateService {
         'p_currency': currency,
         'p_amount': amount,
         'p_proof_path': proofPath,
-        'p_account_kind': account.kind,
+        if (cashNotes == null) 'p_account_kind': account.kind,
+        if (cashNotes != null) 'p_notes': cashNotes,
         'p_account_id': account.id,
       },
     );

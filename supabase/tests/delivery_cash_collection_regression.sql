@@ -85,9 +85,9 @@ BEGIN
    OR public.accept_cod_delivery(mission) IS DISTINCT FROM cod_session THEN
    RAISE EXCEPTION 'Acceptation COD non idempotente';
  END IF;
- result:=public.confirm_delivery_mission(mission,100);
+ result:=public.confirm_cod_delivery_with_notes(mission,'[{"denomination":100,"quantity":1}]');
  IF result->>'success' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Handover failed: %',result; END IF;
- IF public.confirm_delivery_mission(mission,100)->>'success' IS DISTINCT FROM 'true'
+ IF public.confirm_cod_delivery_with_notes(mission,'[{"denomination":100,"quantity":1}]')->>'success' IS DISTINCT FROM 'true'
  THEN RAISE EXCEPTION 'Idempotent retry failed'; END IF;
  IF (SELECT payment_status::text FROM public.invoices WHERE id=invoice) IS DISTINCT FROM 'paid'
     OR (SELECT count(*) FROM public.payments WHERE invoice_id=invoice)<>1
