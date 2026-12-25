@@ -7,7 +7,9 @@ import '../cash_sessions/cash_sessions.dart';
 import 'vault_transfers.dart';
 
 class InterSiteTransfers extends StatefulWidget {
-  const InterSiteTransfers({super.key});
+  const InterSiteTransfers({super.key, this.receiptsOnly = false});
+
+  final bool receiptsOnly;
 
   @override
   State<InterSiteTransfers> createState() => _InterSiteTransfersState();
@@ -16,19 +18,29 @@ class InterSiteTransfers extends StatefulWidget {
 class _InterSiteTransfersState extends State<InterSiteTransfers> {
   SupabaseClient get _db => Supabase.instance.client;
   late Future<
-    ({bool create, bool review, bool receive, List<Map<String, dynamic>> rows})
-  >
-  _data = _load();
+      ({
+        bool create,
+        bool review,
+        bool receive,
+        List<Map<String, dynamic>> rows
+      })> _data = _load();
   bool _busy = false;
 
   Future<
-    ({bool create, bool review, bool receive, List<Map<String, dynamic>> rows})
-  >
-  _load() async {
+      ({
+        bool create,
+        bool review,
+        bool receive,
+        List<Map<String, dynamic>> rows
+      })> _load() async {
     final roles = await Future.wait(
       ['comptable', 'admin', 'manager', 'cashier'].map(VaultTransfers.hasRole),
     );
-    if (!roles.contains(true)) {
+    final receiptIds = roles[3]
+        ? Set<String>.from(
+            await _db.rpc('list_cash_transfers_to_receive') as List)
+        : const <String>{};
+    if (!roles.contains(true) || (widget.receiptsOnly && receiptIds.isEmpty)) {
       return (
         create: false,
         review: false,
@@ -36,22 +48,25 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
         rows: <Map<String, dynamic>>[],
       );
     }
-    final rows = await _db
+    var query = _db
         .from('daily_cash_transfers')
         .select(
-          'id,source_site,destination_site,currency,amount,status,motive,desired_date,reason,created_at,'
+          'id,initiated_by,source_site,destination_site,currency,amount,status,motive,desired_date,reason,created_at,'
           'requester:user_profiles!daily_cash_transfers_initiated_by_fkey(full_name),'
           'source_cash:cash_registers!daily_cash_transfers_source_id_fkey(name),'
           'destination_cash:cash_registers!daily_cash_transfers_destination_cash_id_fkey(name),'
           'source:warehouse_locations!daily_cash_transfers_source_site_fkey(name),'
           'destination:warehouse_locations!daily_cash_transfers_destination_site_fkey(name)',
         )
-        .eq('kind', 'inter_sites')
-        .order('created_at', ascending: false)
-        .limit(100);
+        .eq('kind', 'inter_sites');
+    if (widget.receiptsOnly) query = query.inFilter('id', receiptIds.toList());
+    final rows = await query.order('created_at', ascending: false).limit(100);
+    for (final row in rows) {
+      row['can_receive'] = receiptIds.contains(row['id']);
+    }
     return (
-      create: roles[0],
-      review: roles[0] || roles[1] || roles[2],
+      create: roles[0] && !widget.receiptsOnly,
+      review: !widget.receiptsOnly && (roles[0] || roles[1] || roles[2]),
       receive: roles[3],
       rows: rows,
     );
@@ -75,6 +90,7 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
     final amount = row['amount'] as num;
     var reason = '';
     num? received;
+    final notes = <int, int>{};
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => StatefulBuilder(
@@ -83,47 +99,50 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
             receipt
                 ? 'Confirmer la réception'
                 : approve
-                ? 'Approuver le transfert'
-                : 'Rejeter le transfert',
+                    ? 'Approuver le transfert'
+                    : 'Rejeter le transfert',
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Montant attendu · ${CashCountGrid.money(amount, row['currency'] as String)}',
-              ),
-              if (receipt)
-                TextField(
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+          scrollable: true,
+          content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Montant attendu · ${CashCountGrid.money(amount, row['currency'] as String)}',
                   ),
-                  decoration: const InputDecoration(
-                    labelText: 'Montant réellement reçu',
-                  ),
-                  onChanged: (value) => refresh(() {
-                    received = _amount(value);
-                  }),
-                ),
-              if (approve == false || receipt && received != amount)
-                TextField(
-                  decoration: const InputDecoration(
-                    labelText: 'Motif obligatoire',
-                  ),
-                  onChanged: (value) => refresh(() => reason = value.trim()),
-                ),
-            ],
-          ),
+                  if (receipt || approve == true)
+                    CashCountGrid(
+                      currency: row['currency'] as String,
+                      title: receipt
+                          ? 'Billetage reçu'
+                          : 'Billetage de la caisse source',
+                      counts: notes,
+                      onChanged: (denomination, quantity) => refresh(() {
+                        notes[denomination] = quantity;
+                        received = CashCountGrid.total(notes) / 100;
+                      }),
+                    ),
+                  if (approve == false || receipt && received != amount)
+                    TextField(
+                      decoration: const InputDecoration(
+                        labelText: 'Motif obligatoire',
+                      ),
+                      onChanged: (value) =>
+                          refresh(() => reason = value.trim()),
+                    ),
+                ],
+              )),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialog),
               child: const Text('Annuler'),
             ),
             FilledButton(
-              onPressed:
-                  (receipt
+              onPressed: (receipt
                       ? received != null &&
-                            (received == amount || reason.isNotEmpty)
-                      : approve || reason.isNotEmpty)
+                          (received == amount || reason.isNotEmpty)
+                      : (approve ? received == amount : reason.isNotEmpty))
                   ? () => Navigator.pop(dialog, true)
                   : null,
               child: Text(
@@ -140,10 +159,17 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
     setState(() => _busy = true);
     try {
       await _db.rpc(
-        receipt ? 'receive_daily_cash_transfer' : 'review_daily_cash_transfer',
+        receipt
+            ? 'receive_daily_cash_transfer_with_notes'
+            : approve
+                ? 'approve_inter_site_cash_transfer_with_notes'
+                : 'review_daily_cash_transfer',
         params: {
           'p_id': row['id'],
-          if (receipt) 'p_received': received else 'p_approve': approve,
+          if (receipt || approve == true)
+            'p_notes': CashCountGrid.payload(notes)
+          else
+            'p_approve': false,
           if (reason.isNotEmpty) 'p_reason': reason,
         },
       );
@@ -151,7 +177,7 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
     } on PostgrestException catch (error) {
       if (mounted) {
         final message = switch (error.code) {
-          '55000' => error.message,
+          '55000' || '42501' => error.message,
           '22023'
               when error.message ==
                   'Cash register unavailable or insufficient balance' =>
@@ -180,113 +206,122 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Transferts inter-sites'),
-      actions: [
-        IconButton(
-          onPressed: _busy ? null : _reload,
-          tooltip: 'Actualiser',
-          icon: const Icon(Icons.refresh),
+        appBar: AppBar(
+          title: const Text('Transferts inter-sites'),
+          actions: [
+            IconButton(
+              onPressed: _busy ? null : _reload,
+              tooltip: 'Actualiser',
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
         ),
-      ],
-    ),
-    body: SafeArea(
-      child: FutureBuilder(
-        future: _data,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const Center(child: Text('Transferts indisponibles.'));
-          }
-          final data = snapshot.data;
-          if (data == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (data.create)
-                FilledButton(
-                  onPressed: _busy ? null : _create,
-                  child: const Text('Demander un transfert'),
-                ),
-              if (data.rows.isEmpty)
-                const Text('Aucun transfert dans votre périmètre.'),
-              for (final row in data.rows)
-                Card(
-                  child: ListTile(
-                    title: Text(
-                      CashCountGrid.money(
-                        row['amount'] as num,
-                        row['currency'] as String,
+        body: SafeArea(
+          child: FutureBuilder(
+            future: _data,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Center(child: Text('Transferts indisponibles.'));
+              }
+              final data = snapshot.data;
+              if (data == null) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (data.create)
+                    FilledButton(
+                      onPressed: _busy ? null : _create,
+                      child: const Text('Demander un transfert'),
+                    ),
+                  if (data.rows.isEmpty)
+                    const Text('Aucun transfert dans votre périmètre.'),
+                  for (final row in data.rows)
+                    Card(
+                      child: ListTile(
+                        title: Text(
+                          CashCountGrid.money(
+                            row['amount'] as num,
+                            row['currency'] as String,
+                          ),
+                        ),
+                        subtitle: Text(
+                          [
+                            switch (row['status']) {
+                              'approved' => 'À réceptionner · fonds réservés',
+                              'received' => 'Réception confirmée',
+                              'disputed' => 'En litige · fonds réservés',
+                              'rejected' => 'Rejeté',
+                              _ => 'En attente d’approbation',
+                            },
+                            if (row['source_site'] != null &&
+                                row['destination_site'] != null)
+                              "${(row['source'] as Map?)?['name'] ?? row['source_site']} → "
+                                  "${(row['destination'] as Map?)?['name'] ?? row['destination_site']}",
+                            if ((row['source_cash'] as Map?)?['name']
+                                case final String source)
+                              'Caisse source · $source',
+                            if ((row['destination_cash'] as Map?)?['name']
+                                case final String destination)
+                              'Caisse destinataire · $destination',
+                            if ((row['requester'] as Map?)?['full_name']
+                                case final String author)
+                              'Demandeur · $author',
+                            if (row['created_at'] case final String date)
+                              'Soumis le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}',
+                            if (row['desired_date']
+                                case final String desiredDate
+                                when !(row['created_at']?.toString().startsWith(
+                                          desiredDate,
+                                        ) ??
+                                    false))
+                              'Date souhaitée · $desiredDate',
+                            if (row['status'] == 'pending_approval' &&
+                                row['initiated_by'] == _db.auth.currentUser?.id)
+                              'Vous ne pouvez pas approuver votre propre demande.',
+                            row['motive'],
+                            row['reason'],
+                          ].whereType<String>().join(' · '),
+                        ),
+                        trailing: data.review &&
+                                row['status'] == 'pending_approval' &&
+                                row['initiated_by'] != _db.auth.currentUser?.id
+                            ? Wrap(
+                                children: [
+                                  IconButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _decide(row, approve: false),
+                                    tooltip: 'Rejeter',
+                                    icon: const Icon(Icons.close),
+                                  ),
+                                  IconButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _decide(row, approve: true),
+                                    tooltip: 'Approuver',
+                                    icon: const Icon(Icons.check),
+                                  ),
+                                ],
+                              )
+                            : data.receive &&
+                                    row['can_receive'] == true &&
+                                    row['status'] == 'approved'
+                                ? TextButton(
+                                    onPressed:
+                                        _busy ? null : () => _decide(row),
+                                    child: const Text('Réceptionner'),
+                                  )
+                                : null,
                       ),
                     ),
-                    subtitle: Text(
-                      [
-                        switch (row['status']) {
-                          'approved' => 'À réceptionner · fonds réservés',
-                          'received' => 'Reçu',
-                          'disputed' => 'En litige · fonds réservés',
-                          'rejected' => 'Rejeté',
-                          _ => 'En attente d’approbation',
-                        },
-                        if (row['source_site'] != null &&
-                            row['destination_site'] != null)
-                          "${(row['source'] as Map?)?['name'] ?? row['source_site']} → "
-                              "${(row['destination'] as Map?)?['name'] ?? row['destination_site']}",
-                        if ((row['source_cash'] as Map?)?['name']
-                            case final String source)
-                          'Caisse source · $source',
-                        if ((row['destination_cash'] as Map?)?['name']
-                            case final String destination)
-                          'Caisse destinataire · $destination',
-                        if ((row['requester'] as Map?)?['full_name']
-                            case final String author)
-                          'Demandeur · $author',
-                        if (row['created_at'] case final String date)
-                          'Soumis le ${DateTime.tryParse(date)?.toLocal().toString().substring(0, 16) ?? date}',
-                        if (row['desired_date'] case final String desiredDate
-                            when !(row['created_at']?.toString().startsWith(
-                                  desiredDate,
-                                ) ??
-                                false))
-                          'Date souhaitée · $desiredDate',
-                        row['motive'],
-                        row['reason'],
-                      ].whereType<String>().join(' · '),
-                    ),
-                    trailing: data.review && row['status'] == 'pending_approval'
-                        ? Wrap(
-                            children: [
-                              IconButton(
-                                onPressed: _busy
-                                    ? null
-                                    : () => _decide(row, approve: false),
-                                tooltip: 'Rejeter',
-                                icon: const Icon(Icons.close),
-                              ),
-                              IconButton(
-                                onPressed: _busy
-                                    ? null
-                                    : () => _decide(row, approve: true),
-                                tooltip: 'Approuver',
-                                icon: const Icon(Icons.check),
-                              ),
-                            ],
-                          )
-                        : data.receive && row['status'] == 'approved'
-                        ? TextButton(
-                            onPressed: _busy ? null : () => _decide(row),
-                            child: const Text('Réceptionner'),
-                          )
-                        : null,
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
-    ),
-  );
+                ],
+              );
+            },
+          ),
+        ),
+      );
 }
 
 num? _amount(String value) {
@@ -307,14 +342,12 @@ class _InterSiteRequestState extends State<_InterSiteRequest> {
   final _motive = TextEditingController();
   final _value = TextEditingController();
   late final Future<List<Map<String, dynamic>>> _accounts = Supabase
-      .instance
-      .client
+      .instance.client
       .from('cash_registers')
       .select('id,name,currency,warehouse_id,warehouse_locations(name)')
       .eq('is_active', true)
       .isFilter('delivery_driver_id', null)
-      .inFilter('currency', ['CDF', 'USD'])
-      .order('name');
+      .inFilter('currency', ['CDF', 'USD']).order('name');
   Map<String, dynamic>? _source;
   Map<String, dynamic>? _destination;
   late String _date = CashSessions.kinshasaDay(DateTime.now());
@@ -388,90 +421,91 @@ class _InterSiteRequestState extends State<_InterSiteRequest> {
     Map<String, dynamic>? selected,
     ValueChanged<Map<String, dynamic>?> changed, {
     Key? key,
-  }) => DropdownButtonFormField<Map<String, dynamic>>(
-    key: key,
-    initialValue: selected,
-    isExpanded: true,
-    decoration: InputDecoration(labelText: label),
-    items: [
-      for (final row in accounts)
-        DropdownMenuItem(
-          value: row,
-          child: Text(
-            "${row['name']} · ${(row['warehouse_locations'] as Map?)?['name'] ?? row['warehouse_id']} · ${row['currency']}",
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-    ],
-    onChanged: _busy || accounts.isEmpty ? null : changed,
-  );
+  }) =>
+      DropdownButtonFormField<Map<String, dynamic>>(
+        key: key,
+        initialValue: selected,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: label),
+        items: [
+          for (final row in accounts)
+            DropdownMenuItem(
+              value: row,
+              child: Text(
+                "${row['name']} · ${(row['warehouse_locations'] as Map?)?['name'] ?? row['warehouse_id']} · ${row['currency']}",
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+        onChanged: _busy || accounts.isEmpty ? null : changed,
+      );
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Demander un transfert')),
-    body: SafeArea(
-      child: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _accounts,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const Center(child: Text('Caisses indisponibles.'));
-          }
-          final accounts = snapshot.data;
-          if (accounts == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              _picker(
-                'Caisse source',
-                accounts,
-                _source,
-                (row) => setState(() {
-                  _source = row;
-                  _destination = null;
-                }),
-              ),
-              _picker(
-                'Caisse de destination',
-                [
-                  for (final row in accounts)
-                    if (_source != null &&
-                        row['currency'] == _source!['currency'] &&
-                        row['warehouse_id'] != _source!['warehouse_id'])
-                      row,
+        appBar: AppBar(title: const Text('Demander un transfert')),
+        body: SafeArea(
+          child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: _accounts,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Center(child: Text('Caisses indisponibles.'));
+              }
+              final accounts = snapshot.data;
+              if (accounts == null) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  _picker(
+                    'Caisse source',
+                    accounts,
+                    _source,
+                    (row) => setState(() {
+                      _source = row;
+                      _destination = null;
+                    }),
+                  ),
+                  _picker(
+                    'Caisse de destination',
+                    [
+                      for (final row in accounts)
+                        if (_source != null &&
+                            row['currency'] == _source!['currency'] &&
+                            row['warehouse_id'] != _source!['warehouse_id'])
+                          row,
+                    ],
+                    _destination,
+                    (row) => setState(() => _destination = row),
+                    key: ValueKey(_source?['id']),
+                  ),
+                  TextField(
+                    controller: _value,
+                    enabled: !_busy,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(labelText: 'Montant'),
+                  ),
+                  TextField(
+                    controller: _motive,
+                    enabled: !_busy,
+                    decoration: const InputDecoration(labelText: 'Motif'),
+                  ),
+                  ListTile(
+                    title: const Text('Date souhaitée'),
+                    subtitle: Text(_date),
+                    onTap: _busy ? null : _chooseDate,
+                  ),
+                  if (_error != null) Text(_error!),
+                  FilledButton(
+                    onPressed: _busy ? null : _submit,
+                    child: const Text('Soumettre au Manager'),
+                  ),
                 ],
-                _destination,
-                (row) => setState(() => _destination = row),
-                key: ValueKey(_source?['id']),
-              ),
-              TextField(
-                controller: _value,
-                enabled: !_busy,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(labelText: 'Montant'),
-              ),
-              TextField(
-                controller: _motive,
-                enabled: !_busy,
-                decoration: const InputDecoration(labelText: 'Motif'),
-              ),
-              ListTile(
-                title: const Text('Date souhaitée'),
-                subtitle: Text(_date),
-                onTap: _busy ? null : _chooseDate,
-              ),
-              if (_error != null) Text(_error!),
-              FilledButton(
-                onPressed: _busy ? null : _submit,
-                child: const Text('Soumettre au Manager'),
-              ),
-            ],
-          );
-        },
-      ),
-    ),
-  );
+              );
+            },
+          ),
+        ),
+      );
 }

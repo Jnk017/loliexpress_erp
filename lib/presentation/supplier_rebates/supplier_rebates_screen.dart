@@ -1,3 +1,4 @@
+import '../../widgets/cash_count_grid.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -57,8 +58,8 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
     final title = close
         ? 'Clôturer l’accord'
         : supplier['eligible_from'] == null
-        ? 'Créer un accord'
-        : 'Modifier l’accord';
+            ? 'Créer un accord'
+            : 'Modifier l’accord';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -287,7 +288,7 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
                                 supplier['eligible_from'] == null
                                     ? 'Aucun accord'
                                     : "${supplier['rate_percent']} % depuis le ${supplier['eligible_from']}"
-                                          "${supplier['eligible_until'] == null ? '' : ' · jusqu’au ${supplier['eligible_until']} exclu'}",
+                                        "${supplier['eligible_until'] == null ? '' : ' · jusqu’au ${supplier['eligible_until']} exclu'}",
                               ),
                               trailing: supplier['eligible_from'] == null
                                   ? TextButton(
@@ -332,10 +333,10 @@ class _SupplierRebatesScreenState extends State<SupplierRebatesScreen> {
     final status = expected <= 0
         ? 'Sans montant dû'
         : received >= expected
-        ? 'Reçu'
-        : received > 0
-        ? 'Partiellement reçu'
-        : 'Attendu';
+            ? 'Reçu'
+            : received > 0
+                ? 'Partiellement reçu'
+                : 'Attendu';
     return Card(
       margin: const EdgeInsets.only(top: 12),
       child: Padding(
@@ -453,6 +454,14 @@ class _ReceiptDialogState extends State<_ReceiptDialog> {
         includeMobileMoney: true,
       );
       if (!mounted || _account == null) return;
+      final cash = _account!.kind == 'cash';
+      final notes = cash
+          ? await confirmCashDenominations(context,
+              currency: widget.row['currency'] as String,
+              amount: num.parse(amount),
+              title: 'Billetage de la ristourne reçue')
+          : null;
+      if (!mounted || (cash && notes == null)) return;
       _proof ??= await widget.service.uploadProof(file, _requestId);
       await widget.service.receive(
         requestId: _requestId,
@@ -462,6 +471,7 @@ class _ReceiptDialogState extends State<_ReceiptDialog> {
         amount: amount,
         proofPath: _proof!,
         account: _account!,
+        cashNotes: notes,
       );
       if (mounted) Navigator.pop(context, true);
     } on FormatException catch (error) {
@@ -493,46 +503,46 @@ class _ReceiptDialogState extends State<_ReceiptDialog> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_busy && _proof == null,
-    child: AlertDialog(
-      title: const Text('Encaisser une ristourne'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: _amount,
-              enabled: !_busy && _proof == null,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText: "Montant reçu (${widget.row['currency']})",
-              ),
+        canPop: !_busy && _proof == null,
+        child: AlertDialog(
+          title: const Text('Encaisser une ristourne'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _amount,
+                  enabled: !_busy && _proof == null,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: "Montant reçu (${widget.row['currency']})",
+                  ),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _busy || _proof != null ? null : _pick,
+                  icon: const Icon(Icons.attach_file),
+                  label: const Text('Joindre un justificatif'),
+                ),
+                if (_file case final file?)
+                  Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                if (_error case final error?) Text(error),
+              ],
             ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _busy || _proof != null ? null : _pick,
-              icon: const Icon(Icons.attach_file),
-              label: const Text('Joindre un justificatif'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: _busy ? null : _cancel,
+              child: const Text('Fermer'),
             ),
-            if (_file case final file?)
-              Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-            if (_error case final error?) Text(error),
+            FilledButton(
+              onPressed: _busy ? null : _submit,
+              child: const Text('Enregistrer'),
+            ),
           ],
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : _cancel,
-          child: const Text('Fermer'),
-        ),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: const Text('Enregistrer'),
-        ),
-      ],
-    ),
-  );
+      );
 }

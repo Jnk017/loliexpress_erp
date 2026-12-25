@@ -207,17 +207,23 @@ class PurchaseService {
     required String accountKind,
     required String paymentMethod,
     required String accountId,
+    List<Map<String, num>>? cashNotes,
   }) async {
-    await _client.rpc('pay_supplier_bill_from_account', params: {
-      'p_bill_id': billId,
-      'p_amount': amount,
-      'p_currency': currency,
-      'p_reference': reference,
-      'p_request_id': requestId,
-      'p_kind': accountKind,
-      'p_method': paymentMethod,
-      'p_account_id': accountId,
-    });
+    await _client.rpc(
+        cashNotes == null
+            ? 'pay_supplier_bill_from_account'
+            : 'pay_supplier_bill_with_notes',
+        params: {
+          'p_bill_id': billId,
+          'p_amount': amount,
+          'p_currency': currency,
+          'p_reference': reference,
+          'p_request_id': requestId,
+          if (cashNotes == null) 'p_kind': accountKind,
+          if (cashNotes == null) 'p_method': paymentMethod,
+          if (cashNotes != null) 'p_notes': cashNotes,
+          'p_account_id': accountId,
+        });
   }
 
   // Stats

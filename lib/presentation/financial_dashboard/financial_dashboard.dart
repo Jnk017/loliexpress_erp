@@ -205,6 +205,18 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                     ),
                 ],
               ),
+              if (_rows('accounts').any((row) => row['channel'] == 'coffre'))
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.lock_outline),
+                    title: const Text('Coffre central'),
+                    subtitle: Text(_rows('accounts')
+                        .where((row) => row['channel'] == 'coffre')
+                        .map((row) => ReportFormat.money(
+                            row['balance'] as num?, row['currency'] as String))
+                        .join(' · ')),
+                  ),
+                ),
               if (_loading) ...[
                 const SizedBox(height: 12),
                 const LinearProgressIndicator(),
@@ -476,9 +488,19 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
                 for (final row in accounts)
                   ListTile(
                     title: Text(row['name'] as String),
-                    subtitle: Text(_channel(row['channel'])),
-                    trailing: Text(ReportFormat.money(
-                        row['balance'] as num?, row['currency'] as String)),
+                    subtitle: Text([
+                      _channel(row['channel']),
+                      if (row['reserved_balance'] case final num reserved)
+                        'Réservé · ${ReportFormat.money(reserved, row['currency'] as String)}',
+                      if (row['available_balance'] case final num available)
+                        'Disponible · ${ReportFormat.money(available, row['currency'] as String)}',
+                    ].join('\n')),
+                    trailing: Text(
+                      row['channel'] == 'cash'
+                          ? 'Comptable · ${ReportFormat.money(row['balance'] as num?, row['currency'] as String)}'
+                          : ReportFormat.money(row['balance'] as num?,
+                              row['currency'] as String),
+                    ),
                   ),
               ]),
               actions: [
@@ -613,6 +635,7 @@ class _FinancialDashboardState extends State<FinancialDashboard> {
 
   static String _channel(Object? value) => switch (value) {
         'cash' => 'Caisse',
+        'coffre' => 'Coffre central',
         'mobile_money' => 'Mobile Money',
         _ => 'Banque',
       };

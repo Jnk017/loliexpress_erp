@@ -39,7 +39,10 @@ void main() {
                 'id': 'cash',
                 'name': 'Caisse du site',
                 'currency': 'CDF',
-                'available_balance': 100000
+                'available_balance': 100000,
+                'accounting_balance': 120000,
+                'reserved_balance': 20000,
+                'denominations': {'2000000': 5}
               }
             ];
           case 'list_cash_deposit_destinations':
@@ -125,6 +128,18 @@ void main() {
     await tester.enterText(
         find.widgetWithText(TextField, 'Référence du bordereau'), 'B-42');
     final quantities = find.widgetWithText(TextFormField, 'Qté');
+    expect(find.text('Disponibles · 5'), findsOneWidget);
+    expect(find.textContaining('Solde comptable'), findsOneWidget);
+    expect(find.textContaining('En attente de réception'), findsOneWidget);
+    await tester.enterText(quantities.first, '6');
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Confirmer la demande'),
+            )
+            .onPressed,
+        isNull);
     await tester.enterText(quantities.first, '1');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Confirmer la demande'));

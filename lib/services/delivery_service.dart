@@ -136,7 +136,7 @@ class DeliveryService {
   }
 
   Future<void> updateDeliveryStatus(String deliveryId, String status,
-      {num? collected}) async {
+      {num? collected, List<Map<String, num>>? cashNotes}) async {
     if (status != 'delivered') {
       throw ArgumentError.value(
         status,
@@ -144,10 +144,15 @@ class DeliveryService {
         'Seule la confirmation de livraison est disponible via ce service',
       );
     }
-    final result = await _client.rpc('confirm_delivery_mission', params: {
-      'p_delivery_id': deliveryId,
-      if (collected != null) 'p_collected': collected,
-    });
+    final result = await _client.rpc(
+        cashNotes == null
+            ? 'confirm_delivery_mission'
+            : 'confirm_cod_delivery_with_notes',
+        params: {
+          'p_delivery_id': deliveryId,
+          if (cashNotes == null && collected != null) 'p_collected': collected,
+          if (cashNotes != null) 'p_notes': cashNotes,
+        });
     if (result is! Map || result['success'] != true) {
       throw StateError(result is Map
           ? result['error']?.toString() ?? 'Remise refusée'

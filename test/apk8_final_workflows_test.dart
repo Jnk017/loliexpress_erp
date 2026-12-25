@@ -28,6 +28,7 @@ void main() {
         final Object? response = switch (endpoint) {
           'daily_control_has_role' =>
             (jsonDecode(request.body)['p_roles'] as List).contains('cashier'),
+          'list_cash_transfers_to_receive' => ['transfer'],
           'daily_cash_transfers' => [
               {
                 'id': 'transfer',
@@ -49,7 +50,9 @@ void main() {
           'list_operational_site_cash' => [
               {'id': 'site-cash', 'name': 'Caisse du site', 'currency': 'CDF'}
             ],
-          'receive_daily_cash_transfer' || 'receive_cod_cash' => null,
+          'receive_daily_cash_transfer_with_notes' ||
+          'receive_cod_cash' =>
+            null,
           _ => throw StateError('Unexpected request: $endpoint'),
         };
         if (endpoint.startsWith('receive_')) {
@@ -65,12 +68,16 @@ void main() {
   testWidgets('an inter-site shortage needs a reason before declaring it',
       (tester) async {
     writes.clear();
-    await tester.pumpWidget(const MaterialApp(home: InterSiteTransfers()));
+    await tester.binding.setSurfaceSize(const Size(520, 1500));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+        const MaterialApp(home: InterSiteTransfers(receiptsOnly: true)));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Réceptionner'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-        find.widgetWithText(TextField, 'Montant réellement reçu'), '450');
+    final quantities = find.widgetWithText(TextFormField, 'Qté');
+    await tester.enterText(quantities.at(5), '2');
+    await tester.enterText(quantities.at(7), '1');
     await tester.pumpAndSettle();
     final dispute = find.widgetWithText(FilledButton, 'Signaler l’écart');
     expect(tester.widget<FilledButton>(dispute).onPressed, isNull);
@@ -81,7 +88,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(writes.single, {
       'p_id': 'transfer',
-      'p_received': 450,
+      'p_notes': [
+        {'denomination': 200, 'quantity': 2},
+        {'denomination': 50, 'quantity': 1},
+      ],
       'p_reason': 'Écart constaté',
     });
   });

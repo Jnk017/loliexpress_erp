@@ -31,6 +31,7 @@ class VaultTransfers extends StatefulWidget {
 class _VaultTransfersState extends State<VaultTransfers> {
   SupabaseClient get _db => Supabase.instance.client;
   late Future<Set<String>> _roles = _loadRoles();
+  int _queueRevision = 0;
 
   Future<Set<String>> _loadRoles() async {
     const names = ['site_manager', 'comptable', 'manager', 'admin', 'cashier'];
@@ -129,10 +130,12 @@ class _VaultTransfersState extends State<VaultTransfers> {
   void _refresh() {
     setState(() {
       _roles = _loadRoles();
+      _queueRevision++;
     });
   }
 
-  Future<List<Map<String, dynamic>>> _pending(String table) async {
+  Future<List<Map<String, dynamic>>> _pending(String table,
+      {bool own = false}) async {
     final relations = table == 'daily_cash_transfers'
         ? 'drawer:cash_registers!daily_cash_transfers_source_id_fkey(name),site:warehouse_locations!daily_cash_transfers_source_site_fkey(name),bank:bank_accounts(account_name),requester:user_profiles!daily_cash_transfers_initiated_by_fkey(full_name)'
         : 'drawer:cash_registers(name),bank:bank_accounts(account_name),requester:user_profiles!central_vault_outflows_initiated_by_fkey(full_name)';
@@ -140,6 +143,11 @@ class _VaultTransfersState extends State<VaultTransfers> {
         _db.from(table).select('*,$relations').eq('status', 'pending_approval');
     if (table == 'daily_cash_transfers') {
       query = query.inFilter('kind', ['coffre', 'banque']);
+    }
+    if (own) {
+      final actor = _db.auth.currentUser?.id;
+      if (actor == null) return [];
+      query = query.eq('initiated_by', actor);
     }
     return query.order('created_at').limit(100);
   }
@@ -219,12 +227,16 @@ class _VaultTransfersState extends State<VaultTransfers> {
     }
   }
 
-  Widget _queue({required bool out, required Set<String> roles}) {
+  Widget _queue(
+      {required bool out, required Set<String> roles, bool own = false}) {
     return _VaultQueue(
+      key: ValueKey((out, own, _queueRevision)),
       outgoing: out,
+      own: own,
       roles: roles,
-      load: () =>
-          _pending(out ? 'central_vault_outflows' : 'daily_cash_transfers'),
+      load: () => _pending(
+          out ? 'central_vault_outflows' : 'daily_cash_transfers',
+          own: own),
       review: (row, approve) => _review(row, out, approve),
     );
   }
@@ -299,6 +311,7 @@ class _VaultTransfersState extends State<VaultTransfers> {
                       .any(const {'comptable', 'manager', 'admin'}.contains))
                     _queue(out: false, roles: roles),
                   if (outgoing) _queue(out: true, roles: roles),
+                  if (deposits) _queue(out: false, roles: roles, own: true),
                 ],
               );
             },
@@ -309,12 +322,15 @@ class _VaultTransfersState extends State<VaultTransfers> {
 
 class _VaultQueue extends StatefulWidget {
   const _VaultQueue({
+    super.key,
     required this.outgoing,
+    required this.own,
     required this.roles,
     required this.load,
     required this.review,
   });
   final bool outgoing;
+  final bool own;
   final Set<String> roles;
   final Future<List<Map<String, dynamic>>> Function() load;
   final Future<void> Function(Map<String, dynamic>, bool) review;
@@ -328,6 +344,7 @@ class _VaultQueueState extends State<_VaultQueue> {
   bool _busy = false;
 
   bool _canDecide(Map<String, dynamic> row) {
+    if (widget.own) return false;
     if (row['initiated_by'] == Supabase.instance.client.auth.currentUser?.id) {
       return false;
     }
@@ -357,7 +374,11 @@ class _VaultQueueState extends State<_VaultQueue> {
           children: [
             const SizedBox(height: 16),
             Text(
-              widget.outgoing ? 'Sorties en attente' : 'Dépôts à approuver',
+              widget.own
+                  ? 'Mes demandes en attente d’approbation'
+                  : widget.outgoing
+                      ? 'Sorties en attente'
+                      : 'Dépôts à approuver',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             if (snapshot.hasError)
@@ -454,6 +475,9 @@ class _VaultFormState extends State<_VaultForm> {
   String _currency = 'CDF';
   String? _source;
   num? _availableBalance;
+  num? _accountingBalance;
+  num? _reservedBalance;
+  Map<int, int>? _availableNotes;
   Map<String, dynamic>? _destination;
   late Future<List<Map<String, dynamic>>> _sources = _loadSources();
   late Future<List<Map<String, dynamic>>> _destinations = _loadDestinations();
@@ -590,6 +614,7 @@ class _VaultFormState extends State<_VaultForm> {
     final needsReference = !widget.outgoing || type == 'banque';
     final needsMotive = widget.outgoing && type == 'caisse';
     final canSubmit = !_busy &&
+        (widget.outgoing || _availableNotes != null) &&
         _destination != null &&
         amount > 0 &&
         (widget.outgoing ||
@@ -621,6 +646,9 @@ class _VaultFormState extends State<_VaultForm> {
                         _currency = value;
                         _source = null;
                         _availableBalance = null;
+                        _accountingBalance = null;
+                        _reservedBalance = null;
+                        _availableNotes = null;
                         _destination = null;
                         _notes.clear();
                         _sources = _loadSources();
@@ -637,6 +665,14 @@ class _VaultFormState extends State<_VaultForm> {
                 onChanged: (row) => setState(() {
                   _source = row?['id'] as String?;
                   _availableBalance = row?['available_balance'] as num?;
+                  _accountingBalance = row?['accounting_balance'] as num?;
+                  _reservedBalance = row?['reserved_balance'] as num?;
+                  final notes = row?['denominations'];
+                  _availableNotes = notes is Map
+                      ? notes.map((key, value) => MapEntry(
+                          int.parse(key.toString()), (value as num).toInt()))
+                      : null;
+                  _notes.clear();
                 }),
               ),
             if (!widget.outgoing)
@@ -646,11 +682,15 @@ class _VaultFormState extends State<_VaultForm> {
                   title: Text(
                     'Solde disponible · ${CashCountGrid.money(balance, _currency)}',
                   ),
-                  subtitle: Text(
+                  subtitle: Text([
+                    if (_accountingBalance case final num accounting)
+                      'Solde comptable · ${CashCountGrid.money(accounting, _currency)}',
+                    if (_reservedBalance case final num reserved)
+                      'En attente de réception · ${CashCountGrid.money(reserved, _currency)}',
                     balance < CashCountGrid.total(_notes) / 100
                         ? 'Solde insuffisant : ${CashCountGrid.money(balance, _currency)} disponibles.'
                         : 'Reste après transfert · ${CashCountGrid.money(balance - CashCountGrid.total(_notes) / 100, _currency)}',
-                  ),
+                  ].join('\n')),
                 ),
             _VaultPicker(
               key: ValueKey(('dest', _currency)),
@@ -685,12 +725,16 @@ class _VaultFormState extends State<_VaultForm> {
                 labelText: 'Motif de l’opération',
               ),
             ),
+            if (!widget.outgoing && _source != null && _availableNotes == null)
+              const Text(
+                  'Billetage à rapprocher. Demandez au Caissier de vérifier les coupures de cette caisse.'),
             CashCountGrid(
-              key: ValueKey(_currency),
+              key: ValueKey((_currency, _source)),
+              availableCounts: widget.outgoing ? null : _availableNotes,
               title: 'Billetage du transfert',
               currency: _currency,
               counts: _notes,
-              enabled: !_busy,
+              enabled: !_busy && (widget.outgoing || _availableNotes != null),
               onChanged: (note, count) => setState(() => _notes[note] = count),
             ),
             if (_error != null)
