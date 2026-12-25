@@ -228,7 +228,9 @@ class _CashSessionsState extends State<CashSessions> {
           title: Text('Rapprocher le billetage · ${register['name']}'),
           content: SizedBox(
               width: 420,
-              child: Column(
+              height: 420,
+              child: SingleChildScrollView(
+                  child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
@@ -256,7 +258,7 @@ class _CashSessionsState extends State<CashSessions> {
                         style: TextStyle(
                             color: Theme.of(context).colorScheme.error)),
                 ],
-              )),
+              ))),
           actions: [
             TextButton(
               onPressed: submitting ? null : () => Navigator.pop(dialog),

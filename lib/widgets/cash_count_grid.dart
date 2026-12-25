@@ -221,7 +221,9 @@ Future<List<Map<String, num>>?> confirmCashDenominations(
         title: Text(title),
         content: SizedBox(
             width: 420,
-            child: Column(
+            height: 420,
+            child: SingleChildScrollView(
+                child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
@@ -234,7 +236,7 @@ Future<List<Map<String, num>>?> confirmCashDenominations(
                       update(() => counts[denomination] = quantity),
                 ),
               ],
-            )),
+            ))),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog),

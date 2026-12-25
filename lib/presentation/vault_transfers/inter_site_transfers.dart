@@ -105,7 +105,9 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
           scrollable: true,
           content: SizedBox(
               width: 420,
-              child: Column(
+              height: approve == false ? null : 420,
+              child: SingleChildScrollView(
+                  child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
@@ -132,7 +134,7 @@ class _InterSiteTransfersState extends State<InterSiteTransfers> {
                           refresh(() => reason = value.trim()),
                     ),
                 ],
-              )),
+              ))),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialog),
